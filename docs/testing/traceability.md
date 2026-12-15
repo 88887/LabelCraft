@@ -103,7 +103,7 @@ REQ-FILE-01、REQ-DES-05：TC-DS-01a。
 
 ## T2.7-RC1-g 治理工具追溯
 
-工作流第 6 节与文档检查规则 ↔ T2.7-RC1-g ↔ TC-DOC-01、TC-DOC-02、TC-DOC-03、TC-DOC-04。四项验证工具自身，不对应产品 REQ，不计入产品验收。
+工作流第 6、9 节与文档检查规则 ↔ T2.7-RC1-g ↔ TC-DOC-01、TC-DOC-02、TC-DOC-03、TC-DOC-04。第二阶段索引检查 ↔ TC-DOC-05、TC-DOC-06、TC-DOC-07、TC-DOC-08。仅验证治理工具，不对应产品 REQ，不计入产品验收。
 
 
 ## T2.7-RC2 数据源分类追溯（待执行）

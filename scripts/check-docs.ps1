@@ -8,7 +8,7 @@
     evidence files, docs/ root hygiene, authoritative ID definitions (REQ, T main
     tasks, UI, TC product main cases, TC-DOC governance cases, lowercase TC
     substeps), range/shorthand expansion, deprecated TC replacement targets, and
-    bidirectional RTM traceability.
+    bidirectional RTM traceability, and current task index consistency.
 
 .PARAMETER Root
     Optional repository or isolated documentation root directory.
@@ -490,6 +490,7 @@ if (Test-Path -LiteralPath $prdPath -PathType Leaf) {
 # 3b. Main task (T<m>.<n>) and subtask definitions in task-plan.md
 $mainTaskDefs = @{}   # T1.1 -> lineNo
 $subTaskDefs = @{}    # T2.4-RC1 -> lineNo
+$governanceDefs = @{}
 if (Test-Path -LiteralPath $taskPlanPath -PathType Leaf) {
     $lines = Read-LinesUtf8 $taskPlanPath
     for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -519,7 +520,10 @@ if (Test-Path -LiteralPath $taskPlanPath -PathType Leaf) {
                 $subTaskDefs[$subId] = $lineNo
             }
         }
-        elseif ($line -match '^##\s+(T\d+\.\d+-[A-Za-z0-9-]+)(?=\s|$|[（(：:])') {
+        elseif ($line -match '^##\s+(?!T\d+\.)(.+?)（(?:治理，)?\d{4}-\d{2}-\d{2}）$') {
+            $governanceDefs[$Matches[1]] = $lineNo
+        }
+        elseif ($line -match '^#{2,3}\s+(T\d+\.\d+-[A-Za-z0-9-]+)(?=\s|$|[（(：:])') {
             $subId = $Matches[1]
             if (-not $subTaskDefs.ContainsKey($subId)) {
                 $subTaskDefs[$subId] = $lineNo
@@ -904,7 +908,103 @@ foreach ($checkDoc in @($taskPlanPath, $uiCoveragePath, $testCasesPath)) {
 }
 
 # ==============================================================================
-# 6. Summary & Exit
+# 6. Current task index. Only the rows present before the migration can omit new fields.
+function Test-TaskIndex {
+    $path = Join-Path $RootPath 'docs/governance/status-now.md'
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
+        Add-CheckError $path 0 'INDEX-FORMAT' 'Missing task index'
+        return
+    }
+    $legacy = 'T2.9','T2.8-RC1','T3.5','T2.4-RC6','T2.4-RC7','T2.4-RC8','T2.1-RC2','T2.7-RC4','T2.8','T2.7-RC3','T2.7-RC2','T2.7-RC1','T3 Code 协作优化第一阶段'
+    $columns = '任务|状态|下一动作|主线程|交接入口|复杂度|阶段|方案依据|执行模型|例外依据|开发委派|复核委派|复核|案例|文档'
+    $models = @{ '协调'='主线'; '拆解'='Terra'; '开发'='Neon'; '整改'='Neon'; '复核'='Terra'; '复验'='Terra' }
+    $seen = @{}
+    $owners = @{}
+    $unknown = @()
+    $header = $false
+    $n = 0
+    $link = '\[[^\]]+\]\((?![a-z]+:)[^)]+\.md(?:#[^)]+)?\)'
+    foreach ($line in (Read-LinesUtf8 $path)) {
+        $n++
+        if ($line -notmatch '^\s*\|') { continue }
+        $fields = @(($line.Trim() -replace '^\||\|$','') -split '\|' | ForEach-Object { $_.Trim().Trim([char]96) })
+        if (($fields -join '|') -ceq $columns) { $header = $true; continue }
+        if ($line -match '^[\s|:-]+$') { continue }
+        $id = $fields[0]
+        $old = $id -in $legacy
+        if ($old -and $fields.Count -eq 5) { $fields += @('待核对') * 10 }
+        if ($fields.Count -ne 15) {
+            Add-CheckError $path $n 'INDEX-FORMAT' "Expected 15 fields: $id"
+            continue
+        }
+        $id,$state,$next,$thread,$entry,$level,$phase,$approval,$model,$exception,$dev,$review,$verdict,$cases,$docs = $fields
+        if ($seen.ContainsKey($id)) { Add-CheckError $path $n 'TASK-01' "Duplicate $id (line $($seen[$id]))" }
+        $seen[$id] = $n
+        if (!$mainTaskDefs.ContainsKey($id) -and !$subTaskDefs.ContainsKey($id) -and !$governanceDefs.ContainsKey($id)) {
+            Add-CheckError $path $n 'TASK-02' "No exact plan definition: $id"
+        }
+        if ($state -eq '进行中' -and $next -match '^(|无|-|待核对)$') { Add-CheckError $path $n 'TASK-03' "$id missing next action" }
+        if ($entry -notmatch $link) { Add-CheckError $path $n 'TASK-04' "$id missing handoff link" }
+        foreach ($m in [regex]::Matches($entry, '\]\(([^)#]+\.md)(?:#[^)]+)?\)')) {
+            if (!(Test-Path -LiteralPath (Join-Path (Split-Path $path) $m.Groups[1].Value) -PathType Leaf)) {
+                Add-CheckError $path $n 'TASK-04' "$id missing handoff file: $($m.Groups[1].Value)"
+            }
+        }
+        if ($state -notin '待开始','进行中','已实现','待验证','待复核','需整改','已阻塞','已完成','已取消') {
+            Add-CheckError $path $n 'TASK-05' "$id invalid state: $state"
+        }
+        if ($thread -match '^t3-thread://v2/[^/\s]+/[^/\s]+$') {
+            if ($state -notin '已完成','已取消') {
+                if ($owners.ContainsKey($thread)) { Write-Warning "[TASK-06] status-now.md:$n $id shares thread with $($owners[$thread])" }
+                $owners[$thread] = $id
+            }
+        } elseif (!$old -or $thread -notin '','待核对') { Add-CheckError $path $n 'INDEX-FORMAT' "$id invalid main thread" }
+
+        $missing = @($fields[5..14] | Where-Object { $_ -in '','待核对' })
+        if ($old -and ($missing.Count -or $thread -in '','待核对')) { $unknown += $id }
+        if (!$old -and $missing.Count) { Add-CheckError $path $n 'INDEX-FORMAT' "$id incomplete new fields" }
+        if ($level -cnotin 'L1','L2','L3' -and !($old -and $level -in '','待核对')) {
+            Add-CheckError $path $n 'PLAN-02' "$id invalid complexity: $level"
+        }
+        if ($level -eq 'L3' -and ($approval -notmatch $link -or $approval -match '待确认|未确认|已拒绝') -and !($old -and $approval -in '','待核对')) {
+            Add-CheckError $path $n 'PLAN-01' "$id missing confirmed plan"
+        }
+        $authorized = $exception -match $link -and $exception -match '用户授权'
+        if ($model -eq 'Carbon' -and ($exception -notmatch $link -or $exception -notmatch '额度不足')) {
+            if (!$old -or $exception -notin '','待核对') { Add-CheckError $path $n 'MODEL-02' "$id missing Terra quota evidence" }
+        }
+        if ($model -notin '','待核对','Terra','Neon','Carbon','主线' -and !$authorized) {
+            Add-CheckError $path $n 'MODEL-01' "$id unknown model: $model"
+        }
+        elseif (!$old -or $phase -notin '','待核对') {
+            $fallback = $model -eq 'Carbon' -and $models[$phase] -eq 'Terra'
+            if (!$models.ContainsKey($phase) -or ($model -ne $models[$phase] -and !$fallback -and !$authorized -and !($old -and $model -in '','待核对'))) {
+                Add-CheckError $path $n 'MODEL-01' "$id invalid phase/model: $phase/$model"
+            }
+        }
+        if ($dev -notin '','无','待核对' -and $dev -eq $review) { Add-CheckError $path $n 'MODEL-03' "$id reused implementation delegation" }
+        if ($verdict -eq '豁免' -and !$authorized -and !($old -and $exception -in '','待核对')) {
+            Add-CheckError $path $n 'DONE-02' "$id missing review exemption evidence"
+        }
+        if ($state -eq '已完成') {
+            if ($entry -notmatch '\]\(\.\./testing/executions/exec-\d{4}-\d{2}-\d{2}-[^/)]+\.md(?:#[^)]+)?\)') {
+                Add-CheckError $path $n 'DONE-01' "$id missing execution evidence"
+            }
+            if (!($old -and $verdict -in '','待核对') -and $verdict -ne '豁免' -and
+                ($verdict -ne '通过' -or $review -eq '无' -or $dev -eq '无')) {
+                Add-CheckError $path $n 'DONE-02' "$id incomplete independent review"
+            }
+            if ($cases -ne '通过' -and !($old -and $cases -in '','待核对')) { Add-CheckError $path $n 'DONE-03' "$id tests: $cases" }
+            if ($docs -notin '已同步','无影响' -and !($old -and $docs -in '','待核对')) { Add-CheckError $path $n 'DONE-04' "$id documents: $docs" }
+        }
+    }
+    if (!$header -or !$seen.Count) { Add-CheckError $path 1 'INDEX-FORMAT' 'Missing task index header or rows' }
+    if ($unknown.Count) { Write-Warning "[INDEX-LEGACY] 待核对存量任务：$($unknown -join ', ')" }
+}
+Test-TaskIndex
+
+# ==============================================================================
+# 7. Summary & Exit
 # ==============================================================================
 Write-Output "AutoLabel Documentation Check"
 Write-Output "Root: $RootPath"

@@ -1,5 +1,29 @@
 # 项目变更记录
 
+## 2026-12-15 第三阶段 Worktree 与只读调度
+
+按方案 A 更新 AGENTS 和工作流，明确工作区选择、冲突回退和交接，配置每天文档检查、工作日日报和周五周报。无产品需求变化。TC-DOC-01～08 隔离回归 35/35，[执行记录](../testing/executions/exec-2026-12-15-t3-worktree.md)列出调度回读及首次时间。未实际投递或实跑多工作区。
+
+## 2026-12-15 第三阶段方案 A 启动
+
+登记独立工作区选择与三个只读计划，保留既有 12 个待提交文件。基线结构检查通过，待实施、验证与本地提交。
+
+## 2026-12-15 第二阶段方案 A 落地
+
+精简 AGENTS，详细规范移至工作流，索引增加授权、模型与验收字段。扩展文档检查器及隔离测试，关联 TC-DOC-05～08 与追溯。新增重复登记用例先失败后通过，35 项隔离回归全部通过。[执行记录](../testing/executions/exec-2026-12-15-t3-index.md)保留版本和验证边界。原 13 条记录待核对新字段，无产品需求变化。
+
+## 2026-12-15 第二阶段方案 A 启动
+
+保留第一阶段索引并扩充字段，历史未知项待核对。计划增补治理案例和隔离回归。原检查通过，新增规则待实施。
+
+## 2026-12-15 T3 Code 协作优化第一阶段落地
+
+为避免重复派发和跨任务覆盖，更新 AGENTS、workflow、计划与全局索引，按 L1/L2/L3 处理授权，采用任务独立交接、简报及串行回写。无产品需求或案例变化。[自检](../testing/executions/exec-2026-12-15-t3-coordination.md)核对 12 项待办及原有引用，T3 地址格式修正后文档检查通过。并发仅模拟，存量主线归属待核实。
+
+## 2026-12-15 T3 Code 协作优化第一阶段启动
+
+按用户延时指令登记治理范围和验证计划，基线结构检查通过，待主线实施及自检。无产品需求变化。
+
 ## 2026-12-15：完成 T3.5 SDK 预览图与缩略图渲染接口（`RenderPreviewAsync`）实现、双目标回归与二次独立复核通过（0 阻断，转入待验证）
 
 - **修改内容与原因**：响应用户需求「SDK 暴露缩略图/预览图接口」（经方案确认：单一 `RenderPreviewAsync`、`StrictValidation` 默认 `true` 可切 `false`、本轮仅做 SDK）：① 在 `IAutoLabelClient` / `SdkModels` / `AutoLabelClient` 新增 `RenderPreviewAsync(SdkPreviewRequest, CancellationToken)` 及 `SdkPreviewRequest`/`SdkPreviewResult`，支持 `Dpi`（默认 203）、`MaxWidthPx`/`MaxHeightPx` 等比缩小（`max(1, floor(src * s))`，绝不放大）、`Use1bpp`（彩色预览 / 纯黑白二值缩放重二值化）与 `StrictValidation`（默认严格；非严格模式对缺失必填、文本溢出、条码清晰度不足、空串条码占位及 RC3 子字符串长度约束记录 `ValidationErrors` 并继续出图，文件不存在/损坏/高版本/缺字体/非法参数/重复或未知字段/非空非法码制数据/`DataTypeMismatch`/`ObjectReferenceInvalid` 仍硬失败不出图）；② 新增稳定错误码 `AutoLabelErrorCode.InvalidArgument`（`INVALID_ARGUMENT`）；③ 在 `CrossProcessTemplateLockProvider` 新增只读锁 `IReadOnlyTemplateLockProvider.AcquireReadOnlyAsync`，保证缺失路径不创建目录与 `.lock` 且不空转，只读目录/只读 `.lock` 下正常预览，绝不写回 `.albl` 运行态、流水号或 `preview.png`。
