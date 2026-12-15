@@ -1,5 +1,25 @@
 # 项目变更记录
 
+## 2026-12-15 结项与定期报告增加每个子任务的 Token 统计
+
+按方案 A 增加只读统计脚本、专项测试、结项模板与日报周报提示。按运行去重，保留中断、重试和同模型各子任务，实际、估算、未知分列。7 项专项测试与实样核对通过，[执行记录](../testing/executions/exec-2026-12-15-task-tokens.md)注明部分用量及采集边界。无产品变更。未验证定时实际投递。
+
+## 2026-12-15：完成 T3.7 桌面端 MCP 状态显示、双模式开关与内嵌本机回环 HTTP MCP 服务实现、Stitch 同步与独立复核 R1 通过（0 阻断，转入待验证）
+
+- **修改内容与原因**：响应用户需求「在标签制作软件打开时增加 MCP 状态显示与功能开关」（选定方案 A + 默认关闭可手动开启 + 日常打印/设计双模式均可操作）：① `AutoLabel.Core` 扩展 `LocalAppConfig.Mcp`（`McpServerSettings`：默认 `Enabled=false`、`AutoStart=false`、`Port=18765`、`WorkspaceRoot=""`，兼容无 `mcp` 节点的历史 `config.json` 并校验端口 `1024..65535`）；② `AutoLabel.Mcp` 抽离共用 `McpJsonRpcProcessor` 并新增基于 .NET 内置 `HttpListener` 的本机回环 `McpHttpServer`（零新增第三方包，仅绑定 `http://127.0.0.1:<port>/mcp/`，校验回环 `Host`/`Origin`、仅 `POST`、`application/json` 与 16 MB 流式体上限，完整复用 7 工具/PNG 返回/PrintPipeline/TOCTOU 与脱敏；保留 `AutoLabel.Mcp.exe` stdio 零回归）；③ `AutoLabel.Desktop` 经 Stitch 归档 `UI-09`（`screens/d3b9d205505f4e6a801699e6e56c0ca6`），新增 `McpHostController`（`Stopped`/`Running`/`Faulted` 三态与退出释放端口）、`MainWindow` 双模式常驻 MCP 状态徽章与 `UI-09` `McpSettingsDialog`（开关、自动启动、目录浏览、端口热重启、一键复制 HTTP/stdio 配置），日常打印模式对模板/画布的只读防误触守卫不变。
+- **受影响文件与关联需求/测试**：`LocalAppConfigService.cs`、`WorkspacePathGuard.cs`、`McpJsonRpcProcessor.cs`、`McpStdioServer.cs`、`McpHttpServer.cs`、`AutoLabel.Desktop.csproj`、`McpHostController.cs`、`McpSettingsDialog.xaml(.cs)`、`MainWindow.xaml(.cs)`、`App.xaml.cs`、`LocalAppConfigServiceTests.cs`、`McpHttpServerTests.cs`、`McpDesktopHostAndUiTests.cs`、`UI-09-mcp-settings.png`、`prd.md`、`architecture.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`exec-2026-12-15-t3-7.md`、`deployment-and-migration.md`（草稿）、`user-manual.md`（草稿）及状态三件套；关联 `REQ-MCP-05`、`UI-09` 与 `TC-MCP-09`～`12`。
+- **验证与复核结果**：Release 全量编译 0 警告 0 错误，`Mcp.Tests` **13/13**、`Core.Tests` **75/75**、`Rendering.Tests` **47/47**、`Desktop.Tests` **166/166**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19** 全通过；因主模型 Codex 6.1 Terra 明确报告额度不足，依规由 **Gemini 4 Carbon（Medium）** 执行独立复核 R1 **通过（0 阻断，2 项非阻断建议）**；Windows 10/11 交互实窗与高 DPI、物理热敏打印机实打、跨会话/两机与独立整体测试 `TC-E2E-01/02` 待补验，保持「待验证（未结项）」。
+
+## 2026-12-15：完成 T3.6 MCP 标签服务（创建、调整、直出图片与打印）实现、自动化回归与 R2 独立复核通过（0 阻断，转入待验证）
+
+- **修改内容与原因**：响应用户需求「增加 MCP 功能（创建/调整标签、创建后直出实际图片、执行打印，且不设份数上限、无需 `confirm` 参数）」：① 新增 `src/AutoLabel.Mcp`（`net10.0-windows` 本地 stdio JSON-RPC 2.0 控制台服务，零新增第三方 NuGet 依赖）与 `tests/AutoLabel.Mcp.Tests` 并接入 `AutoLabel.sln`；② 提供 7 个 MCP 工具：`get_label_schema`、`inspect_label`、`create_label`、`update_label`、`render_label_preview`、`list_printers`、`print_label`；`create_label`/`update_label`/`render_label_preview` 通过 `SkiaLabelRenderer` 直出标准 MCP `image`（`image/png` Base64）实际渲染图；`update_label` 强制要求 `expectedDesignFingerprint` 并在跨进程锁内合并最新磁盘 `runtime-state.json`（保留流水号进度）后原子落盘；`print_label` 直接复用 `PrintPipeline`（无份数上限、无 `confirm`、先原子落盘后入队、队列拒绝不回退）；③ 落实 `--workspace-root` / `AUTOLABEL_MCP_ROOT` 白名单、获锁后二次路径链与硬链接/悬空重解析点校验（防 TOCTOU）、7 工具严格 `additionalProperties: false`、协议版本协商收敛与 `AutoLabelErrorCode` 错误脱敏；未改动 `AutoLabel.Core`/`Sdk`/`Printing`/`Rendering`/`Desktop`、`.albl` 格式及原始 `.btw` 样本。
+- **受影响文件与关联需求/测试**：`AutoLabel.sln`、`src/AutoLabel.Mcp/**`、`tests/AutoLabel.Mcp.Tests/**`、`prd.md`、`architecture.md`、`ADR-0006-mcp-server-integration.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`exec-2026-12-15-t3-6.md`、`deployment-and-migration.md`（草稿）、`user-manual.md`（草稿）及状态三件套；关联 `REQ-MCP-01`～`REQ-MCP-04` 与 `TC-MCP-01`～`TC-MCP-08`。
+- **验证与复核结果**：Win11 `net10.0-windows` x64 下 Release 构建 0 警告 0 错误，`AutoLabel.Mcp.Tests` **11/11**、`Core.Tests` **74/74**、`Rendering.Tests` **47/47**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19** 全通过；经 **Codex 6.1 Terra（Medium）** R1 复核提出 5 项阻断（`R1-01`～`R1-05`）并全部整改复验，R2 复核因主模型明确报告额度不足按规启用 **Gemini 4 Carbon（Medium）** 只读独立复核 **0 阻断通过**；物理热敏打印机实打、跨 Windows 会话/两机共享断网、Windows 10 与独立整体测试 `TC-E2E-01/02` 尚未执行，保持「待验证（未结项）」。
+
+## 2026-12-15 任务 Token 统计启动
+
+用户确认方案 A，按主线及每个子任务逐项统计，拟更新结项与既有报告。文档基线通过，专项场景待验证。
+
 ## 2026-12-15 第三阶段 Worktree 与只读调度
 
 按方案 A 更新 AGENTS 和工作流，明确工作区选择、冲突回退和交接，配置每天文档检查、工作日日报和周五周报。无产品需求变化。TC-DOC-01～08 隔离回归 35/35，[执行记录](../testing/executions/exec-2026-12-15-t3-worktree.md)列出调度回读及首次时间。未实际投递或实跑多工作区。

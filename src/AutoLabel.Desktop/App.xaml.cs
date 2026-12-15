@@ -8,5 +8,14 @@ namespace AutoLabel.Desktop
         {
             base.OnStartup(e);
         }
+
+        protected override void OnExit(ExitEventArgs e)
+        {
+            if (MainWindow is MainWindow main)
+            {
+                main.McpHostControllerForTest.Dispose();
+            }
+            base.OnExit(e);
+        }
     }
 }

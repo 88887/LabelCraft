@@ -101,6 +101,12 @@
                     <Border Background="#F8FAFC" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
                         <TextBlock x:Name="PageSpecText" Text="未打开模板" Foreground="#334155" FontSize="11.5" FontWeight="Medium"/>
                     </Border>
+                    <Button x:Name="McpStatusBadgeBtn" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" Padding="10,4" Margin="0,0,8,0" ToolTip="本机 MCP 服务状态 — 点击打开 MCP 服务设置" Click="OnOpenMcpSettingsClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse x:Name="McpStatusDot" Width="8" Height="8" Fill="#94A3B8" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="McpStatusBadgeText" Text="MCP 已关闭" Foreground="#475569" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="ToggleModeBtn" Content="返回日常打印" Padding="12,5" Click="OnToggleModeClick"/>
                 </StackPanel>
             </DockPanel>

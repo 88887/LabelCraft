@@ -1,6 +1,6 @@
 # AutoLabel 首期详细技术架构与实现设计
 
-> **对应需求**：[PRD](prd.md) · **关联决策**：[ADR-0001](adr/ADR-0001-new-templates-in-new-software.md)、[ADR-0002](adr/ADR-0002-windows-desktop-printing.md)、[ADR-0003](adr/ADR-0003-data-source-substrings.md)、[ADR-0004](adr/ADR-0004-barcode-bartender-alignment.md)、[ADR-0005](adr/ADR-0005-shape-library-extension.md) · **ZPL 参考**：[zpl-engine-reference.md](../reference/zpl-engine-reference.md)
+> **对应需求**：[PRD](prd.md) · **关联决策**：[ADR-0001](adr/ADR-0001-new-templates-in-new-software.md)、[ADR-0002](adr/ADR-0002-windows-desktop-printing.md)、[ADR-0003](adr/ADR-0003-data-source-substrings.md)、[ADR-0004](adr/ADR-0004-barcode-bartender-alignment.md)、[ADR-0005](adr/ADR-0005-shape-library-extension.md)、[ADR-0006](adr/ADR-0006-mcp-server-integration.md) · **ZPL 参考**：[zpl-engine-reference.md](../reference/zpl-engine-reference.md)
 
 ---
 
@@ -11,7 +11,8 @@
 ```mermaid
 flowchart TB
     subgraph Entry["入口层"]
-        Desktop["AutoLabel.Desktop (WPF net10.0-windows)"]
+        Desktop["AutoLabel.Desktop (WPF net10.0-windows + 内嵌 HTTP MCP 托管)"]
+        Mcp["AutoLabel.Mcp (stdio CLI & 127.0.0.1 Streamable HTTP)"]
         Sdk["AutoLabel.Sdk (net472;net10.0-windows)"]
         Migrator["AutoLabel.Migrator (BarTender 2016 辅助迁移)"]
     end
@@ -28,6 +29,8 @@ flowchart TB
     end
     Desktop --> Pipe
     Desktop --> Rend
+    Desktop -.进程内托管启停.-> Mcp
+    Mcp --> Pipe & Repo & Val & Rend
     Sdk --> Pipe
     Migrator -.草稿.-> Repo
     Pipe --> Repo & Val & Exp & Win
@@ -40,20 +43,54 @@ flowchart TB
 ```text
 AutoLabel.sln
 ├── src/
-│   ├── AutoLabel.Core/          # netstandard2.0：领域模型、.albl 仓储、展开器、规则校验、错误码
+│   ├── AutoLabel.Core/          # netstandard2.0：领域模型、.albl 仓储、展开器、规则校验、本地配置、错误码
 │   ├── AutoLabel.Rendering/     # netstandard2.0：SkiaSharp 1bpp 渲染、换行溢出测量、ZXing.Net + GS1
 │   ├── AutoLabel.Printing/      # net472;net10.0-windows：PrintPipeline、Windows 驱动后端、ZPL/TSPL 预留
 │   ├── AutoLabel.Sdk/           # net472;net10.0-windows：第三方 C# 公开契约与分批回调
-│   ├── AutoLabel.Desktop/       # net10.0-windows (WPF)：双模式主界面、UI-01~07 及 UI-08 属性窗（Stitch 待补）
+│   ├── AutoLabel.Mcp/           # net10.0-windows：独立 stdio CLI 与本机回环 Streamable HTTP MCP 服务
+│   ├── AutoLabel.Desktop/       # net10.0-windows (WPF)：双模式主界面、UI-01~09 及内嵌 HTTP MCP 状态/开关宿主
 │   └── AutoLabel.Migrator/      # BarTender 2016 只读解析辅助迁移工具
 └── tests/
     ├── AutoLabel.Core.Tests/
     ├── AutoLabel.Rendering.Tests/
+    ├── AutoLabel.Desktop.Tests/
+    ├── AutoLabel.Mcp.Tests/
     └── AutoLabel.Sdk.Net472Tests/   # 独立验证 net472 (含 x86 与 x64) 真实兼容性
 ```
 
 > **P0 工程硬约束（SDK x86/x64 原生依赖）**：
 > `SkiaSharp` 依赖原生 `libSkiaSharp.dll`。由于老旧 `.NET Framework 4.7.2` 业务程序常以 **x86** 编译，`AutoLabel.Sdk` 必须编译为 `AnyCPU` 并在打包产物中**同时包含 `runtimes/win-x86/native/libSkiaSharp.dll` 与 `runtimes/win-x64/native/libSkiaSharp.dll`**，确保 x86/x64 调用方均零 `BadImageFormatException` / `DllNotFoundException`。
+
+---
+
+### 1.2 MCP 入口层与桌面端内嵌本机回环 HTTP 承载（T3.6 / T3.7）
+
+新增 `src/AutoLabel.Mcp` 与 `tests/AutoLabel.Mcp.Tests`，作为独立 stdio 入口并同时提供可供桌面端进程内托管的本机回环 Streamable HTTP 承载，统一复用核心、渲染与打印层，不修改 `AutoLabel.Sdk` 契约或 `.albl` 格式。无需新增外部依赖，使用 JSON-RPC 2.0 实现 MCP 握手、发现与工具调用；stdio 模式下标准输出只承载协议消息。工具契约如下，具体参数及字段以工具 schema 为准：
+
+| 工具 | 职责与结果 |
+| --- | --- |
+| `get_label_schema` | 返回标签创建与调整所需结构及约束 |
+| `inspect_label` | 只读检查模板结构、字段与属性 |
+| `create_label` | 创建并安全保存模板，返回标准 MCP image 内容块 PNG |
+| `update_label` | 增量修改并安全保存模板，返回标准 MCP image 内容块 PNG |
+| `render_label_preview` | 只读渲染单张预览，返回标准 MCP image 内容块 PNG，不推进运行态 |
+| `list_printers` | 枚举本机打印机 |
+| `print_label` | 复用 `PrintPipeline` 校验、流水进度落盘及队列提交 |
+
+以 `--workspace-root`、`AUTOLABEL_MCP_ROOT` 或桌面端配置传入的工作区目录设定白名单（`WorkspacePathGuard`）；访问路径须规范化并验证处于本机固定磁盘 NTFS 根目录内，拒绝路径穿越、同名前缀、硬链接及重解析点等绕过，并遵循 §2.2 路径与存储限制，不能仅凭字符串前缀判断。创建和更新使用既有跨进程锁与原子替换；更新锁内重读最新文件，保护最新运行态并在设计态冲突、损坏或高版本时 fail-closed。打印不增加份数上限或 `confirm` 参数，沿用原有数量校验及先落盘再入队、队列失败不回退。协议错误遵循 JSON-RPC；业务错误通过稳定 `AutoLabelErrorCode` 脱敏返回，不暴露敏感路径或堆栈。stdio 基础决策详见 [ADR-0006](adr/ADR-0006-mcp-server-integration.md)。
+
+#### 1.2.1 本机回环 Streamable HTTP 承载与 `AutoLabel.Desktop` 生命周期设计（T3.7，方案 A，已实现与独立复核通过，待实窗/实机验证）
+
+1. **零新增第三方包与传输共享**：在 `AutoLabel.Mcp` 中抽离传输无关的 JSON-RPC 2.0 请求/通知处理核心（供 `McpStdioServer` 与新增 `McpHttpServer` 共用），基于 .NET 内置 `System.Net.HttpListener` 实现本机回环 Streamable HTTP 承载；`AutoLabel.Desktop`（`net10.0-windows`）直接工程引用 `AutoLabel.Mcp` 在进程内托管 `McpHttpServer`，同时完整保留 `AutoLabel.Mcp.exe` 独立 stdio 可执行入口，`AutoLabel.Sdk`（`net472;net10.0-windows`）不引用 `AutoLabel.Mcp`。
+2. **回环监听边界与本地 HTTP 防护**：
+   - `HttpListener` 前缀固定注册 `http://127.0.0.1:<port>/mcp/`（默认端口 `18765`，合法端口范围 `1024`~`65535`，Windows 普通非管理员账户可直接启动，严禁注册 `+`、`*`、`0.0.0.0` 或非回环网卡）。
+   - 请求路径仅允许 `/mcp`（兼容 `/mcp/`），其余子路径返回 `404 Not Found`；校验 `Host` 请求头属于本机回环地址（`127.0.0.1` / `localhost`），且当请求包含 `Origin` 头时仅放行本机回环 `Origin`（外部网页 `Origin` 返回 `403 Forbidden`，防止浏览器跨源请求与 DNS Rebinding）；限制单次请求体字节上限（如 `16 MB`，超限返回 `413 Payload Too Large`）。
+   - **MCP Streamable HTTP（`2025-03-26` / `2024-11-05`）方法语义**：`POST /mcp` 要求 `Content-Type` 为 `application/json`（不符返回 `415 Unsupported Media Type`）；携带 `id` 的 JSON-RPC 请求（及包含请求的 JSON-RPC 批量请求）返回 `200 OK` 与 `application/json; charset=utf-8` 响应体；仅含无 `id` 通知（如 `notifications/initialized`）时返回 `202 Accepted` 空响应体；本服务为无状态请求—响应承载，对 `GET /mcp`、`DELETE /mcp` 等非 `POST` 方法返回 `405 Method Not Allowed`（附 `Allow: POST` 响应头），兼容标准 Streamable HTTP MCP 客户端探测。
+3. **桌面端宿主状态机与双模式交互（`UI-01` / `UI-02` / `UI-09`）**：
+   - `AutoLabel.Desktop` 内置宿主服务维护 `Stopped`（已关闭，默认）、`Running`（运行中，含活动端口与 `http://127.0.0.1:<port>/mcp` 地址）、`Faulted`（异常，含脱敏中文错误摘要）三种状态，并驱动 `MainWindow` 顶部栏右侧 MCP 状态徽章（模板设计模式与日常打印模式均可见、均可点击打开 `UI-09` `McpSettingsDialog`）。
+   - **启动阶段**：加载 `LocalAppConfig.Mcp`；默认 `autoStart = false` 时保持 `Stopped` 不开启监听；仅当 `autoStart = true` 时校验已保存端口与白名单目录并尝试启动 `McpHttpServer`。若遇到端口已被占用（`HttpListenerException`）、白名单目录为空/不存在/非本机固定 NTFS/含重解析点等异常，捕获并转入 `Faulted` 状态、写入 `%LocalAppData%\AutoLabel\logs\` 诊断日志，绝不阻塞或崩溃主窗体启动。
+   - **运行期启停与热重载**：在 `UI-09` 中启用服务或勾选自动启动时，前置校验端口（`1024`~`65535`）及白名单目录合法性（须为已存在的本机固定磁盘 NTFS 目录且无重解析点）；运行中修改端口或白名单目录并点击「保存并应用」时，先原子持久化 `config.json` 再优雅停止旧实例并在新配置上重启 `McpHttpServer`（若新端口冲突则转入 `Faulted` 并脱敏提示）；关闭开关时立即停止监听并切回 `Stopped`。日常打印模式下打开 `UI-09` 启停或保存 MCP 设置仅更新本机 MCP 宿主与 `config.json`，不解锁画布编辑、不改动当前打开模板内存态或绕过未保存修改门禁；HTTP 工作线程通过独立仓储与 §2.2 跨进程锁读写磁盘 `.albl`。
+   - **退出阶段**：主窗体关闭与应用退出（`MainWindow.OnClosed` / `Application.OnExit`）时幂等取消后台监听循环并关闭 `HttpListener`，确保立即释放 TCP 端口且无后台线程残留。
 
 ---
 
@@ -82,7 +119,7 @@ Y00001_33.albl (标准 ZIP)
    - `schemaVersion` 高于当前软件支持版本 → 返回 `TEMPLATE_VERSION_UNSUPPORTED` 并提示升级软件，禁止静默丢字段覆盖保存；
    - 向下兼容：读取旧 `schemaVersion` 时按显式迁移器补齐默认值。
    - **按需升版（2026-12-12 v2 / 2026-12-14 RC3 v3 / 2026-12-15 形状扩展 v4，[ADR-0003](adr/ADR-0003-data-source-substrings.md)、[ADR-0005](adr/ADR-0005-shape-library-extension.md)）**：当前软件最大支持 `schemaVersion=4`；保存时无扩展特性写 `1`，仅使用 v2 扩展特性写 `2`，使用 RC3/T2.8 新特性（`Date`/`Time`、`SuppressLeadingZero`/`NegativeFormat`、偏移/抑制/Trim/丢弃/字符数补齐/仅首次替换、`SerialRule` 步长≠1/不补零/自动重置、T2.8 扩展条码选项）写 `3`，使用 T2.9 扩展形状特性（`ShapeKind != Rectangle`、`DashStyle != Solid`、`IsFilled` 或新增几何参数）按需写 `4`（旧 v1~v3 阅读器 fail-closed），`v5+` 拒绝加载。`v1`/`v2`/`v3` 历史边框文件无需迁移，新属性缺省即原矩形/圆角边框行为。
-3. **本机独立配置（不写进 `.albl`）**：`%LocalAppData%\AutoLabel\config.json` 存储「模板 → 本机上次打印机」（`templatePrinterBindings`）与「最近使用模板」（`recentTemplates`）。2026-12-15 `T2.1-RC2` 取消设计模式密码后，新建或保存配置不再生成/写入密码哈希；读取含历史 `designPasswordSaltBase64`、`designPasswordHashBase64`、`passwordIterations` 字段的旧版 `config.json` 时自动忽略冗余字段并完整保留既有打印机绑定与最近模板（配置文件 JSON 损坏仍 fail-closed 返回稳定错误码，不静默吞错）。
+3. **本机独立配置（不写进 `.albl`）**：`%LocalAppData%\AutoLabel\config.json` 存储「模板 → 本机上次打印机」（`templatePrinterBindings`）、「最近使用模板」（`recentTemplates`）以及可选的桌面端内嵌 MCP 服务配置节点 `mcp`（`LocalAppConfig.Mcp` / `McpServerSettings`：`autoStart` 默认 `false`、`port` 默认 `18765`、`workspaceRoot` 默认空，2026-12-15 `T3.7` 新增）。2026-12-15 `T2.1-RC2` 取消设计模式密码后，新建或保存配置不再生成/写入密码哈希；读取含历史 `designPasswordSaltBase64`、`designPasswordHashBase64`、`passwordIterations` 字段或不含 `mcp` 节点的旧版 `config.json` 时自动忽略冗余字段、将缺失的 `mcp` 节点补齐为默认关闭状态，并完整保留既有打印机绑定与最近模板；同样，`RememberPrinterForTemplate` 与 `RecordRecentTemplate` 更新配置时完整保留已保存的 `mcp` 节点（配置文件 JSON 损坏仍 fail-closed 返回稳定错误码 `TEMPLATE_CORRUPTED`，不静默吞错）。
 
 ---
 

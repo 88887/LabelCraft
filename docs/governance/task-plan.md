@@ -42,6 +42,8 @@
 | **T3.3** | 同模板并发排队与 10 万张分批回调 | `AutoLabel.Sdk` | 跨进程/进程内串行排队（前错不阻后）与 `onLabelBatchResolved` 分批流式回调 | T1.8, T3.2 | `TC-SDK-10`, `11` |
 | **T3.4** | `net472`(x86/x64) & `net10.0` 打包实测 | `AutoLabel.Sdk` / `Tests` | 验证双原生 `libSkiaSharp.dll` 打包并在 x86/x64 `net472` 与 `net10.0` 下无 UI 实测通过 | T3.3 | `TC-SDK-12` |
 | **T3.5** | SDK 预览图与缩略图 | `AutoLabel.Sdk` | 单张 PNG、等比缩小、严格/非严格校验、只读并发及双目标 | T1.2, T3.1, T3.2, T3.4 | `TC-SDK-13`~`16` |
+| **T3.6** | MCP 标签服务 | `AutoLabel.Mcp` / `AutoLabel.Mcp.Tests` | stdio 七工具、PNG image、白名单、并发安全保存及复用打印流水线 | T1.2, T1.3, T1.5, T1.7, T1.8 | `TC-MCP-01`~`08` |
+| **T3.7** | 桌面端 MCP 状态与开关（`UI-09`） | `AutoLabel.Core` / `AutoLabel.Mcp` / `AutoLabel.Desktop` / `Tests` | 内嵌本机 `127.0.0.1` Streamable HTTP MCP 承载、默认关闭与 `config.json` 持久化兼容、双模式顶部状态徽章与 `UI-09` 设置弹窗启停、stdio 零回归 | T2.1-RC2, T3.6 | `TC-MCP-09`~`12` |
 
 ## M4：实机多型号验收与迁移辅助（1~2 周）
 
@@ -275,3 +277,35 @@ L3。用户对方案 A 回复「是的 继续 自己修改」，本轮授权主�
 L3，用户在第三阶段方案后回复「a」，选定 A。授权主线自行修改与自检，合并前两阶段治理变更为一次本地 Git 提交，不推送。仅制定 Worktree 使用规则，不为演示创建工作区。新增北京时间每天 08:30 文档检查、周一至周五 18:00 日报、周五 18:30 周报，独立新会话只读汇报。
 
 验收先核对基线和既有计划，再走查单任务、并行独立、交叉写入、未提交依赖和复核版本差异，回读三项调度的运行时间与权限约束，执行 TC-DOC-01～08 及隔离回归。最终核对暂存清单、提交与工作区。异常时暂停受影响操作，保留现场，不覆盖用户改动或清理已有工作区。
+
+
+<a id="t3-6"></a>
+### T3.6 MCP 标签服务（2026-12-15，已实现与 R2 独立复核通过，待验证）
+
+- **确认依据与范围**：L3 跨模块、打印及安全边界变更；用户于 2026-12-15 明确确认调整后方案，见 [ADR-0006](../design/adr/ADR-0006-mcp-server-integration.md)。覆盖 `REQ-MCP-01`~`REQ-MCP-04` 与 `TC-MCP-01`~`TC-MCP-08`；新增服务和测试工程，不改 `.albl` 格式、SDK 或 Desktop。
+- **依赖**：T1.2/T1.3 仓储与锁、T1.5 渲染、T1.7 校验及错误码、T1.8 打印流水线；遵循架构 §2.2 的存储与并发边界。
+- **阶段与验收**：① 已确认需求与架构决策，开发前补齐案例和追溯；② 已实现 stdio 握手及七工具、标准 PNG image、白名单、锁内 TOCTOU 复验、严格 schema 校验与脱敏；③ 已执行 `AutoLabel.Mcp.Tests`（11/11）及 Core/Rendering/SDK 双目标回归，记录于 [exec-2026-12-15-t3-6.md](../testing/executions/exec-2026-12-15-t3-6.md)；④ 已完成 R1 整改闭环、R2 独立复核 0 阻断通过（Gemini 4 Carbon Medium，因 Codex 6.1 Terra 额度不足按规降级）及部署/用户手册草稿同步；物理设备打印、跨会话/两机、Windows 10 与独立整体测试仍待验证，未结项。
+- **兼容与回归**：`TC-FILE-04/05/08/10/13/14`、`TC-BATCH-03/08`、`TC-VAL-09/10/14/15`、`TC-SDK-01~16`，核对旧模板保存重开、运行态、损坏和高版本拒绝、SDK 双目标及 x86/x64 原生依赖、打印保真和队列失败不回退；跨会话、两机与实际设备单独登记，模拟不替代。原始 `.btw` 样本只读。
+- **文档同步登记**：PRD、架构、ADR-0006、计划、案例、追溯、执行记录、用户与部署手册草稿及状态三件套已同步；UI / Stitch 无影响（无页面变化），SDK 手册无影响（SDK 契约不变），术语及参考资料无影响（无新增业务概念或原始资料修改）。
+
+<a id="task-tokens"></a>
+## 任务 Token 统计（2026-12-15）
+
+L3。用户选 A 并追加「每个子任务也统计出来」。本次由主线亲自实施、自检，不委派。先核对本地用量及映射，再编写只读汇总与测试，接入执行记录、最终回复及既有日报周报。依赖 Python 标准库、T3 本地运行标识和对应供应商计量。无产品变更。
+
+验收覆盖主线与同模型多个子任务、重试和中断、运行去重、缓存不重复、缺数估算与未知、跨线程接续、报告日期范围和只读性。用本地已有委派样本与本轮交叉核对，不为采集调用模型，不写入 T3 数据库，不输出对话或密钥。
+
+<a id="t3-7"></a>
+### T3.7 桌面端 MCP 状态与开关（2026-12-15，已实现与 R1 独立复核通过，待验证）
+
+- **确认依据、分级与模型分工**：L3 复杂任务（跨 `AutoLabel.Core` 本地配置持久化、`AutoLabel.Mcp` 本机回环 HTTP 传输与安全防护、`AutoLabel.Desktop` 双模式 UI 与进程生命周期）；用户于 2026-12-15 明确确认选定**方案 A**：桌面端内嵌基于 .NET 内置 `HttpListener` 的本机回环 Streamable HTTP MCP 服务（`http://127.0.0.1:<port>/mcp`，零新增第三方包），默认关闭、可手动开关并支持勾选「打开软件时自动启动 MCP 服务」持久化至 `%LocalAppData%\AutoLabel\config.json` 的可选 `mcp` 节点（向下兼容旧配置），日常打印模式与模板设计模式均显示顶部 MCP 状态徽章且均可打开 `UI-09` 设置弹窗，同时完整保留 `AutoLabel.Mcp.exe` stdio 入口。覆盖 `REQ-MCP-05`（关联 `REQ-MCP-01`~`04`、`REQ-AUTH-01/02`、`REQ-FILE-03`）与 `TC-MCP-09`~`12`。因主拆解模型 Codex 6.1 Terra（Medium）于 2026-12-15 15:24:02 明确提示额度不足，按 [AGENTS.md 模型分工](../../AGENTS.md#model-roles) 降级启用 **Gemini 4 Carbon（Medium）** 完成本次开发前拆解与基线文档同步；开发实现委派 **Gemini 4 Neon（Medium）**，独立复核与开发分离委派。
+- **Stitch 设计基线**：已在 Stitch 项目 `projects/958565078278369753`（统一设计系统 `assets/d1383cc39e114a84b304d636321230ab`）生成并归档 `UI-09`（`screens/d3b9d205505f4e6a801699e6e56c0ca6`，`files/6cd9f23adb414b128ee7e62650a12671`，本地原图 [UI-09-mcp-settings.png](../design/ui/UI-09-mcp-settings.png)），详见 [UI 覆盖清单](../design/ui-coverage.md)。
+
+| 子项 / 页面 / 阶段 / 优先级 | 需求与依赖 | 范围及验收 | 任务案例与回归 |
+| --- | --- | --- | --- |
+| T3.7-a / — / M3 / P0 | REQ-MCP-05、REQ-AUTH-02、REQ-FILE-03；依赖既有 `LocalAppConfigService` | Core 配置扩展与向下兼容：`LocalAppConfig` 新增可选 `Mcp` 节点（`McpServerSettings`：`AutoStart` 默认 `false`、`Port` 默认 `18765`、`WorkspaceRoot` 默认空，含端口 `1024`~`65535` 范围校验）；无文件或不含 `mcp` 节点的历史 `config.json`（含历史废弃密码字段）平滑反序列化为默认关闭状态并保留 `templatePrinterBindings` 与 `recentTemplates`；更新打印机记忆与最近模板时完整保留既有 `mcp` 配置；损坏 JSON 仍 fail-closed 抛 `TemplateCorrupted` 且脱敏 | `TC-MCP-10`；回归 `TC-UI-09a`、`TC-FILE-07` |
+| T3.7-b / — / M3 / P0 | REQ-MCP-01~05；依赖 `T3.6` 既有 `McpStdioServer`、`McpLabelToolDispatcher`、`WorkspacePathGuard` | Mcp 本机回环 Streamable HTTP 承载：零新增外部依赖，抽离共用 JSON-RPC 2.0 处理器并基于 `HttpListener` 实现 `McpHttpServer`，仅绑定 `http://127.0.0.1:<port>/mcp/`（禁止通配或非回环绑定）；校验 `/mcp` 路径（其余 `404`）、回环 `Host` 与可选 `Origin`（外部 `Origin` 返回 `403`）、`application/json`（不符返回 `415`）、请求体上限（超限返回 `413`），非 `POST`（`GET`/`DELETE`）返回 `405`（`Allow: POST`）；`POST /mcp` 完整支持协议握手、通知（`202 Accepted`）与 7 项工具（标准 PNG `image` 块、`PrintPipeline` 1:1 DPI/1bpp/先落盘后入队、`WorkspacePathGuard` 白名单与 TOCTOU 防护、`McpErrorSanitizer` 脱敏）、并发请求安全及关闭时立即释放端口；`AutoLabel.Mcp.exe` stdio 入口零回归 | `TC-MCP-09`、`TC-MCP-12`；回归 `TC-MCP-01`~`08` |
+| T3.7-c / UI-01、UI-02、UI-09 / M3 / P0 | REQ-MCP-05、REQ-AUTH-01/02；依赖 `T3.7-a`、`T3.7-b`、`T2.1-RC2` 及 Stitch `UI-09` | Desktop 生命周期宿主、双模式顶部徽章与 `UI-09` 弹窗：`AutoLabel.Desktop` 进程内托管 `McpHttpServer`，维护 `Stopped`（默认）/ `Running` / `Faulted` 三态；启动仅在 `mcp.autoStart == true` 时自动尝试启动，端口冲突或白名单目录无效时转入 `Faulted`、写诊断日志且不阻塞/崩溃桌面启动；`MainWindow` 顶部栏右侧在日常打印模式与模板设计模式均显示状态徽章且均可点击打开 `UI-09`（`McpSettingsDialog`），支持运行期开关、自动启动勾选、白名单目录校验与浏览、端口校验与保存热重启、Streamable HTTP 地址与 stdio JSON 一键复制及脱敏错误提示；日常打印模式下操作 `UI-09` 绝不破坏画布/模板只读守卫与未保存修改门禁；主窗体关闭及应用退出时幂等停止服务释放端口 | `TC-MCP-11`；回归 `TC-UI-01a`、`TC-UI-02a`、`TC-UI-09a`、`TC-UI-14` |
+| T3.7-d / — / M3 / P0 | REQ-MCP-01~05、REQ-SDK-01；依赖 `T3.7-a`~`c` | 验证、手册草稿同步与独立复核：执行 `Core.Tests`、`Mcp.Tests`、`Desktop.Tests`、`Rendering.Tests` 及 `Sdk.Net472Tests`（x64 & x86）自动化回归；同步 `user-manual.md` 与 `deployment-and-migration.md` 草稿并运行 `scripts/check-docs.ps1` 确认 0 issues；提交与实现分离的独立复核并逐项闭环意见；Windows 10/11 交互实窗、物理热敏打印机实打、跨会话/两机及独立整体 `TC-E2E-01/02` 按实际环境分别记录，未执行不得标为完成 | `TC-MCP-09`~`12`、`TC-MCP-01`~`08`、`TC-SDK-12/16`；实窗/实机/`TC-E2E-01/02` 单列 |
+
+- **文档同步评估登记（workflow §6）**：① 需求 `prd.md`：已同步（新增 `REQ-MCP-05`）；② 架构 `architecture.md`：已同步（补充 §1.2.1 HTTP 承载与宿主生命周期、§2.2 `config.json` `mcp` 节点），`ADR-0006` 保持 T3.6 stdio 决策基线；③ UI 设计 `ui-coverage.md`：已同步（登记 `UI-09` Stitch 原图）；④ 计划/案例/追溯 `task-plan.md`/`test-cases.md`/`traceability.md`：本次开发前拆解同步；⑤ 交付手册 `user-manual.md`/`deployment-and-migration.md`：开发阶段待同步（`sdk-guide.md` 无影响，SDK 契约未变）；⑥ 术语与参考资料 `CONTEXT.md`/`docs/reference/`：无影响（无新增业务概念，不改原始参考样本）；⑦ 执行记录与状态三件套：由主线按阶段回写。

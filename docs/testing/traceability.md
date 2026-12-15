@@ -38,6 +38,11 @@
 | **REQ-SDK-03** | 大小写/查重/未知字段/同名校验/不写回/流水号不递增 | — | T3.2 | `TC-SDK-03`~`09` | 未执行 |
 | **REQ-SDK-04** | 同模板并发排队（前错不阻后）与 10 万张分批回调 | — | T3.3 | `TC-SDK-10`, `TC-SDK-11` | 未执行 |
 | **REQ-SDK-05** | SDK 单张预览、缩略图、严格校验与只读并发 | — | T3.5 | `TC-SDK-13`~`16` | 部分通过（Win11 `net10`/`net472` x86/x64 自动化与二次独立复核通过；Win10/跨会话/整体待验） |
+| **REQ-MCP-01** | stdio MCP 协议与七工具 | — | T3.6 | `TC-MCP-01`, `TC-MCP-02` | 部分通过（Win11 `net10` 自动化与 R1 整改复验通过，见 `exec-2026-12-15-t3-6.md`；R2 独立复核/Win10/整体待验） |
+| **REQ-MCP-02** | 模板检查、创建、调整及 PNG 预览 | — | T3.6 | `TC-MCP-02`, `TC-MCP-03`, `TC-MCP-04`, `TC-MCP-08` | 部分通过（Win11 `net10` 自动化与 R1 整改复验通过，见 `exec-2026-12-15-t3-6.md`；R2 独立复核/Win10/跨会话/整体待验） |
+| **REQ-MCP-03** | 打印机枚举及打印流水线 | — | T3.6 | `TC-MCP-05`, `TC-MCP-06` | 部分通过（Win11 `net10` Mock 打印自动化与 R1 整改复验通过，见 `exec-2026-12-15-t3-6.md`；物理打印机实打/R2 独立复核/Win10/整体待验） |
+| **REQ-MCP-04** | 白名单、并发安全及脱敏 | — | T3.6 | `TC-MCP-03`, `TC-MCP-07`, `TC-MCP-08` | 部分通过（Win11 `net10` 自动化含受控并发与 TOCTOU 测试通过，见 `exec-2026-12-15-t3-6.md`；跨会话/两机/R2 独立复核/Win10/整体待验） |
+| **REQ-MCP-05** | 桌面端双模式 MCP 状态徽章、`UI-09` 开关设置、内嵌 `127.0.0.1` HTTP 承载与默认关闭持久化兼容 | UI-01, UI-02, UI-09 | T3.7 | `TC-MCP-09`~`12` | 部分通过（Win11 `net10`/`net472` x64&x86 自动化通过，见 `exec-2026-12-15-t3-7.md`；独立复核/Win10&11交互实窗/物理实打/跨会话/整体待验） |
 | **REQ-MIG-01** | BarTender 2016 只读解析辅助迁移与旧进度人工核实 | UI-07 | T4.3 | `TC-HW-05` | 未执行 |
 | **REQ-ACC-01** | ±1 mm 实机打印保真（1bpp 1:1 DPI）与 12 码制扫码 | — | T1.5, T1.6, T1.8, T2.8, T4.1, T4.2 | `TC-VAL-09`, `10`, `14`, `TC-BC-01`~`06`, `TC-BC-08`, `TC-HW-01`~`04` | 未执行 |
 
@@ -53,6 +58,18 @@
 | TC-VAL-01~15 | REQ-DES-01、REQ-DES-02、REQ-DES-04、REQ-VAL-01~03、REQ-ACC-01；TC-VAL-15 同时验证工程错误码与脱敏 |
 | TC-SDK-01~12 | REQ-SDK-01~04、REQ-SCOPE-01 |
 | TC-SDK-13~16 | REQ-SDK-05、REQ-SDK-01、REQ-SDK-03；T3.5 |
+| TC-MCP-01 | REQ-MCP-01；T3.6 |
+| TC-MCP-02 | REQ-MCP-01、REQ-MCP-02；T3.6 |
+| TC-MCP-03 | REQ-MCP-02、REQ-MCP-04；T3.6 |
+| TC-MCP-04 | REQ-MCP-02；T3.6 |
+| TC-MCP-05 | REQ-MCP-03；T3.6 |
+| TC-MCP-06 | REQ-MCP-03；T3.6 |
+| TC-MCP-07 | REQ-MCP-04；T3.6 |
+| TC-MCP-08 | REQ-MCP-02、REQ-MCP-04；T3.6 |
+| TC-MCP-09 | REQ-MCP-05、REQ-MCP-01~04；T3.7 |
+| TC-MCP-10 | REQ-MCP-05、REQ-AUTH-02、REQ-FILE-03；T3.7 |
+| TC-MCP-11 | REQ-MCP-05、REQ-AUTH-01、REQ-AUTH-02；T3.7 / UI-01、UI-02、UI-09 |
+| TC-MCP-12 | REQ-MCP-05、REQ-MCP-01~04；T3.7 |
 | TC-UI-01~09 | REQ-AUTH-01~02、REQ-FILE-03、REQ-DES-01、REQ-DES-03、REQ-PRT-01~02、REQ-PRT-05 |
 | TC-HW-01~05 | REQ-ACC-01、REQ-MIG-01、REQ-SCOPE-01；TC-HW-04 为按需触发的工程方案验证 |
 
@@ -227,3 +244,37 @@ TC-BC-09～TC-BC-12 均反查 REQ-DES-02；TC-BC-11/12 同时覆盖 REQ-VAL-02�
 | TC-SHP-08 | REQ-DES-02、REQ-DES-10、REQ-ACC-01 | T2.9 / — |
 
 所有案例待执行；真实设备及整体测试不能由自动化渲染比较替代。
+
+## T3.6 MCP 标签服务执行状态追溯（2026-12-15 R2 独立复核通过，待实机与跨会话验证）
+
+证据见 [exec-2026-12-15-t3-6.md](executions/exec-2026-12-15-t3-6.md)（Win11 `net10.0-windows` x64，11/11 自动化通过，含 `net472` x64/x86 与 Core/Rendering 回归；R2 独立复核 0 阻断通过）。
+
+| 案例 | 需求 | 自动化执行状态与未执行边界 |
+| --- | --- | --- |
+| `TC-MCP-01` | `REQ-MCP-01` | 自动化通过 + R2 复核通过（真实子进程 stdio、版本协商、7 工具 schema 与 JSON-RPC 错误）；Win10/整体待验 |
+| `TC-MCP-02` | `REQ-MCP-01`、`REQ-MCP-02` | 自动化通过 + R2 复核通过（schema 文档、创建与真 PNG 解码、非法结构 fail-closed）；Win10/整体待验 |
+| `TC-MCP-03` | `REQ-MCP-02`、`REQ-MCP-04` | 自动化通过 + R2 复核通过（增量修改、必填设计态指纹冲突检测、受控并发打印+更新保留流水号进度）；跨会话/Win10/整体待验 |
+| `TC-MCP-04` | `REQ-MCP-02` | 自动化通过 + R2 复核通过（只读预览、缩略图/1bpp 与硬错误不出图）；Win10/整体待验 |
+| `TC-MCP-05` | `REQ-MCP-03` | 自动化部分通过 + R2 复核通过（Mock 打印管道、1:1 DPI、先落盘后提交、严格 schema 拒绝未知参数）；**物理热敏打印机实打**/Win10/整体待验 |
+| `TC-MCP-06` | `REQ-MCP-03` | 自动化通过 + R2 复核通过（Mock 队列拒绝不回退、250 份无上限无 `confirm`）；**物理热敏打印机实打**/Win10/整体待验 |
+| `TC-MCP-07` | `REQ-MCP-04` | 自动化通过 + R2 复核通过（白名单绕过、TOCTOU 硬链接与目录联接锁等待竞态、脱敏与环境变量）；Win10/整体待验 |
+| `TC-MCP-08` | `REQ-MCP-02`、`REQ-MCP-04` | 自动化通过 + R2 复核通过（锁超时、双子进程并发串行与指纹冲突、损坏与高版本 fail-closed）；**跨 Windows 会话/两机共享断网**/Win10/整体待验 |
+
+## T3.7 桌面端 MCP 状态与开关双向追溯（2026-12-15，Win11 自动化通过，待独立复核与实窗/实机验证）
+
+证据见 [exec-2026-12-15-t3-7.md](executions/exec-2026-12-15-t3-7.md)（Win11 `net10.0-windows` x64，全仓 Release 编译 0 警告 0 错误，`Mcp.Tests` 13/13、`Core.Tests` 75/75、`Rendering.Tests` 47/47、`Desktop.Tests` 166/166、`Sdk.Net472Tests` x64 & x86 均 19/19 通过）。
+
+| 需求 | 关联任务 / 页面 | 对应案例 | 状态 |
+| --- | --- | --- | --- |
+| `REQ-MCP-05` | `T3.7`（`T3.7-a`~`T3.7-d`） / `UI-01`、`UI-02`、`UI-09` | `TC-MCP-09`、`TC-MCP-10`、`TC-MCP-11`、`TC-MCP-12` | 部分通过（自动化通过，待独立复核/实窗/实机/整体） |
+| `REQ-MCP-01`~`04` | `T3.7-b`、`T3.7-d` / — | `TC-MCP-09`、`TC-MCP-12`；回归 `TC-MCP-01`~`08` | 部分通过（自动化通过，待独立复核/实机/跨会话/整体） |
+| `REQ-AUTH-01`、`REQ-AUTH-02`、`REQ-FILE-03` | `T3.7-a`、`T3.7-c` / `UI-01`、`UI-02`、`UI-09` | `TC-MCP-10`、`TC-MCP-11`；回归 `TC-UI-01a`、`TC-UI-02a`、`TC-UI-09a`、`TC-FILE-07` | 部分通过（自动化通过，待独立复核/实窗/整体） |
+
+| 案例 | 需求 | 关联任务 / 页面与自动化执行状态 |
+| --- | --- | --- |
+| `TC-MCP-09` | `REQ-MCP-05`、`REQ-MCP-01`~`04` | `T3.7-b` / —：自动化通过（本机回环 `127.0.0.1` Streamable HTTP 握手、7 工具/PNG/Mock 打印与 HTTP 安全防护）；物理实打/独立复核/Win10/整体待验 |
+| `TC-MCP-10` | `REQ-MCP-05`、`REQ-AUTH-02`、`REQ-FILE-03` | `T3.7-a` / —：自动化通过（`LocalAppConfig.Mcp` 默认关闭、原子持久化、旧版 `config.json` 向下兼容与端口/损坏拦截）；独立复核/Win10/整体待验 |
+| `TC-MCP-11` | `REQ-MCP-05`、`REQ-AUTH-01`、`REQ-AUTH-02` | `T3.7-c` / `UI-01`、`UI-02`、`UI-09`：自动化通过（双模式顶部状态徽章、`UI-09` 启停与热重启、日常只读守卫、退出释放及冲突异常状态）；Win10&11 交互实窗与高 DPI/独立复核/整体待验 |
+| `TC-MCP-12` | `REQ-MCP-05`、`REQ-MCP-01`~`04` | `T3.7-b`、`T3.7-d` / —：自动化通过（`AutoLabel.Mcp.exe` stdio 零回归与 HTTP+stdio 双入口跨进程并发锁安全）；跨会话/两机/独立复核/Win10/整体待验 |
+
+以上 `TC-MCP-09`~`12` 已完成 Win11 自动化测试，尚未完成独立复核；Windows 10/11 交互实窗、物理打印机实打、跨会话/两机与独立整体 `TC-E2E-01/02` 按实际环境分别验证记录。

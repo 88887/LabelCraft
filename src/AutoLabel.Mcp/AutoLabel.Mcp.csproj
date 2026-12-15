@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>AutoLabel.Mcp</RootNamespace>
+    <AssemblyName>AutoLabel.Mcp</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AutoLabel.Core\AutoLabel.Core.csproj" />
+    <ProjectReference Include="..\AutoLabel.Rendering\AutoLabel.Rendering.csproj" />
+    <ProjectReference Include="..\AutoLabel.Printing\AutoLabel.Printing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AutoLabel.Mcp.Tests" />
+  </ItemGroup>
+</Project>

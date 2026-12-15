@@ -6,10 +6,33 @@ using System.Text.Json;
 
 namespace AutoLabel.Core.Configuration
 {
+    public sealed class McpServerSettings
+    {
+        public const int DefaultPort = 18765;
+        public const int MinPort = 1024;
+        public const int MaxPort = 65535;
+
+        public bool Enabled { get; set; }
+        public bool AutoStart { get; set; }
+        public int Port { get; set; } = DefaultPort;
+        public string WorkspaceRoot { get; set; } = string.Empty;
+
+        public static bool IsValidPort(int port) => port >= MinPort && port <= MaxPort;
+
+        public McpServerSettings Clone() => new McpServerSettings
+        {
+            Enabled = Enabled,
+            AutoStart = AutoStart,
+            Port = Port,
+            WorkspaceRoot = WorkspaceRoot ?? string.Empty
+        };
+    }
+
     public sealed class LocalAppConfig
     {
         public Dictionary<string, string> TemplatePrinterBindings { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public List<string> RecentTemplates { get; set; } = new List<string>();
+        public McpServerSettings Mcp { get; set; } = new McpServerSettings();
     }
 
     public sealed class LocalAppConfigService
@@ -47,6 +70,22 @@ namespace AutoLabel.Core.Configuration
                     throw new Errors.AutoLabelException(
                         Errors.AutoLabelErrorCode.TemplateCorrupted,
                         "本地配置文件内容无效，请检查或重新生成本地配置文件。");
+                }
+                if (cfg.TemplatePrinterBindings == null)
+                {
+                    cfg.TemplatePrinterBindings = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                }
+                if (cfg.RecentTemplates == null)
+                {
+                    cfg.RecentTemplates = new List<string>();
+                }
+                if (cfg.Mcp == null)
+                {
+                    cfg.Mcp = new McpServerSettings();
+                }
+                if (cfg.Mcp.WorkspaceRoot == null)
+                {
+                    cfg.Mcp.WorkspaceRoot = string.Empty;
                 }
                 return cfg;
             }
@@ -139,6 +178,27 @@ namespace AutoLabel.Core.Configuration
             {
                 cfg.RecentTemplates.RemoveRange(maxCount, cfg.RecentTemplates.Count - maxCount);
             }
+            Save(cfg);
+        }
+
+        public void SaveMcpSettings(McpServerSettings settings)
+        {
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
+            if (!McpServerSettings.IsValidPort(settings.Port))
+            {
+                throw new Errors.AutoLabelException(
+                    Errors.AutoLabelErrorCode.InvalidArgument,
+                    $"MCP 监听端口必须在 {McpServerSettings.MinPort} 到 {McpServerSettings.MaxPort} 之间。");
+            }
+
+            var cfg = Load();
+            cfg.Mcp = new McpServerSettings
+            {
+                Enabled = settings.Enabled,
+                AutoStart = settings.AutoStart,
+                Port = settings.Port,
+                WorkspaceRoot = (settings.WorkspaceRoot ?? string.Empty).Trim()
+            };
             Save(cfg);
         }
     }

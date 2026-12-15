@@ -732,3 +732,31 @@ L3，用户对方案 A 回复「是的 继续 自己修改」，本轮主线亲�
 用户选择第三阶段 A（L3），本轮主线自行实施与自检，不委派。登记 Worktree 隔离流程、三项只读调度并仅在本地提交三阶段治理文件。基线 0444f4c，main 单工作区，已核对前两阶段 12 个文件、无已暂存文件；67 份文档零错误，13 条历史资料合并告警。影响 AGENTS、工作流、计划、索引、流水、变更与执行记录。仅调整工作方式，不改变产品需求、术语、架构、UI、样本、产品测试映射或手册。沿用 TC-DOC-01～08，补充计划走查。
 
 2026-12-15 T3 Code 协作优化第三阶段｜进行中 → 已完成（规则和配置）。按 A 由主线自检。AGENTS、工作流、任务计划、全局索引、流水、变更与[执行记录](../testing/executions/exec-2026-12-15-t3-worktree.md)已同步，其余无影响理由同启动记录。TC-DOC-01～08 隔离回归 35/35，三项只读调度已启用并回读，等待各自首次运行。未运行真实并行开发、独立复核或产品测试。三阶段治理文件仅在本地提交。
+
+## 2026-12-15 任务 Token 统计｜进行中
+
+L3，用户选择 A、要求每个子任务单列。本次主线亲自修改自检。HEAD cbe175a，保留并行 MCP 任务的代码、设计、计划、测试与记录。基线文档 69 份零错误。范围为 AGENTS、工作流、计划与状态三件套、只读脚本和测试、执行记录、既有日报和周报提示。仅治理工具，不涉及产品需求、架构、术语、UI、归档、产品测试映射或手册。脚本专项验证见计划。
+
+## 2026-12-15 — T3.6 MCP 标签服务（创建、调整、直出图片与打印）：自动化验证与 R2 独立复核通过（0 阻断），待实机与跨会话验证（未结项）
+
+- **任务与变更范围**：`T3.6`（L3 复杂，用户于 2026-12-15 明确确认调整后方案：不设打印份数上限、无需 `confirm` 参数）；覆盖 `REQ-MCP-01`～`REQ-MCP-04`、`ADR-0006`、`TC-MCP-01`～`TC-MCP-08`；新增 `src/AutoLabel.Mcp`（`net10.0-windows`，stdio JSON-RPC 2.0，零新增第三方 NuGet 依赖）与 `tests/AutoLabel.Mcp.Tests` 并接入 `AutoLabel.sln`，未修改 `AutoLabel.Core`/`Sdk`/`Printing`/`Rendering`/`Desktop`、`.albl` 格式与原始 `.btw` 样本。
+- **分工与复核闭环**：
+  - 拆解与基线文档同步：**Codex 6.1 Terra（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Aee4d2e92-52f7-4def-b909-67f24f3fdda7%3Adelegate-task%3At3-6-mcp-decompose-01`）；
+  - 实现与 R1 整改复验：**Gemini 4 Neon（Medium）**（初版 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Aee4d2e92-52f7-4def-b909-67f24f3fdda7%3Adelegate-task%3At3-6-mcp-impl-01`；整改 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ad6df3737-b19e-4791-8e70-c4a8687201fa%3Adelegate-task%3At3-6-mcp-fix-r1`）；
+  - 独立复核 R1：**Codex 6.1 Terra（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ad6df3737-b19e-4791-8e70-c4a8687201fa%3Adelegate-task%3At3-6-mcp-review-01`），提出 `R1-01`～`R1-05` 共 5 项阻断（强制指纹、锁内二次路径复验防 TOCTOU、严格 `additionalProperties: false`、协议版本协商收敛、受控并发交错测试与追溯同步），已全部采纳整改并复验；
+  - 独立复核 R2 与额度降级：`2026-12-15 14:42:50+08:00` 发起 R2 时主模型 **Codex 6.1 Terra（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A1240eadc-7305-4e3d-b733-829af04039dd%3Adelegate-task%3At3-6-mcp-review-02`）明确提示额度不足（`usage limit ... try again at 6:08 PM`），依 [AGENTS.md 模型分工](../../AGENTS.md#model-roles) 启用备用模型 **Gemini 4 Carbon（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A1240eadc-7305-4e3d-b733-829af04039dd%3Adelegate-task%3At3-6-mcp-review-02-carbon`）执行只读独立复核，结论 **通过（0 阻断）**。
+- **文档核对**：PRD、架构、ADR-0006、task-plan、test-cases、traceability、exec-2026-12-15-t3-6、deployment-and-migration（草稿）、user-manual（草稿）及状态三件套均**已同步**；AGENTS/workflow、docs/reference、CONTEXT、ui-coverage/Stitch、sdk-guide **无影响**（无协作规则/原始资料/术语/UI 页面/SDK 契约变更）。
+- **验证与未执行项**：Windows 11 `net10.0-windows` x64 下 Release 构建 0 警告 0 错误，`AutoLabel.Mcp.Tests` **11/11**、`Core.Tests` **74/74**、`Rendering.Tests` **47/47**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19** 全通过，证据见 [exec-2026-12-15-t3-6.md](../testing/executions/exec-2026-12-15-t3-6.md)。物理热敏打印机实打（`TC-MCP-05`/`06` 硬件部分）、跨 Windows 会话/两机共享断网（`TC-MCP-08` 跨会话边界、`TC-FILE-13/14`）、Windows 10 实机及独立整体测试（`TC-E2E-01/02`）未执行，任务保持「待验证（未结项）」。
+
+## 2026-12-15 — T3.7 桌面端 MCP 状态显示、双模式开关与内嵌本机回环 HTTP MCP 服务：自动化验证与独立复核 R1 通过（0 阻断），待实窗与实机验证（未结项）
+
+- **任务与变更范围**：`T3.7`（L3 复杂，用户于 2026-12-15 明确选定方案 A + 默认关闭可手动开启 + 日常打印/设计双模式均可操作）；覆盖 `REQ-MCP-05`、`UI-09`（含 `UI-01`/`UI-02` 顶部状态徽章）、`TC-MCP-09`～`TC-MCP-12`；修改 `AutoLabel.Core`（`LocalAppConfigService` 可选 `mcp` 节点向下兼容）、`AutoLabel.Mcp`（抽离 `McpJsonRpcProcessor`，新增基于内置 `HttpListener` 的本机回环 `McpHttpServer`，保留 stdio 零回归）、`AutoLabel.Desktop`（`McpHostController`、`MainWindow` 双模式徽章、`UI-09` `McpSettingsDialog` 与退出端口释放）及三套测试工程，未修改 `AutoLabel.Sdk`、`.albl` 格式与原始 `.btw` 样本。
+- **Stitch 设计与模型分工闭环**：
+  - Stitch 设计：在项目 `958565078278369753`（设计系统 `assets/d1383cc39e114a84b304d636321230ab`）生成并归档 `UI-09` 原图 [UI-09-mcp-settings.png](../design/ui/UI-09-mcp-settings.png)（`screens/d3b9d205505f4e6a801699e6e56c0ca6`）。
+  - 拆解与基线文档同步：优先委派 Codex 6.1 Terra（Medium）于 `15:24:02` 报告额度不足（`usage limit ... try again at 6:08 PM`），依规由 **Gemini 4 Carbon（Medium）** 完成（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A1f609fd2-5836-4a14-93d0-c7e9c57bf2e0%3Adelegate-task%3At3-7-mcp-ui-decompose-01-carbon`）。
+  - 实现与自动化测试：**Gemini 4 Neon（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Aaef20750-6a14-457d-a82b-923ddf3d9e1d%3Adelegate-task%3At3-7-mcp-ui-impl-01`）。
+  - 独立复核 R1：优先委派 Codex 6.1 Terra（Medium）于 `15:45:16` 再次报告额度不足，依规由 **Gemini 4 Carbon（Medium）** 执行只读独立复核（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A25be49d9-9a66-4d34-aa0a-a67869b161a0%3Adelegate-task%3At3-7-mcp-ui-review-01-carbon`），结论 **通过（0 阻断，2 项非阻断建议 `R1-01`/`R1-02`）**；`R1-01` 文档同步已由主线收口完成。
+- **文档核对**：PRD、架构、ui-coverage / Stitch（`UI-09`）、task-plan、test-cases、traceability、exec-2026-12-15-t3-7、deployment-and-migration（草稿）、user-manual（草稿）及状态三件套均**已同步**；AGENTS/workflow、docs/reference、CONTEXT、sdk-guide **无影响**（无协作规则/原始资料/术语/SDK 契约变更）。
+- **验证与未执行项**：Win11 `net10.0-windows` x64 下 Release 构建 0 警告 0 错误，`Mcp.Tests` **13/13**、`Core.Tests` **75/75**、`Rendering.Tests` **47/47**、`Desktop.Tests` **166/166**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19** 全通过，证据见 [exec-2026-12-15-t3-7.md](../testing/executions/exec-2026-12-15-t3-7.md)。Windows 10/11 交互实窗与高 DPI 人工核验、物理热敏打印机实打、跨 Windows 会话/两机共享断网及独立整体测试（`TC-E2E-01/02`）未执行，保持「待验证（未结项）」。
+
+2026-12-15 任务 Token 统计｜进行中 → 已完成（用户授权主线自检）。前次运行失败后保留其部分用量，本次恢复。AGENTS、工作流 §8、9、计划、状态三件套、[执行记录](../testing/executions/exec-2026-12-15-task-tokens.md)、只读脚本及测试、日报周报均已同步。第 6 节其他项无影响，理由同启动记录。7 项测试、实际两子任务样本、日期与任务查询一致性通过。文档 72 份零错误，保留其他任务共享线程及存量警告。未委派或独立复核，未手动触发定时报告，产品测试不适用。当前轮未结束，结项快照为已记录部分。

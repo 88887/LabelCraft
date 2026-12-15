@@ -42,6 +42,7 @@ namespace AutoLabel.Desktop
         private readonly PrintPipeline _pipeline;
         private readonly IClock _clock;
         private readonly IDiagnosticLogger _logger;
+        private readonly McpHostController _mcpHostController;
         private readonly Func<IEnumerable<string>> _installedPrintersProvider;
         private readonly Action<string>? _openPrinterPreferencesAction;
         private readonly bool _suppressModalDialogs;
@@ -139,6 +140,9 @@ namespace AutoLabel.Desktop
         internal string? LastNotificationMessage { get; private set; }
         internal IReadOnlyList<ValidationIssue> LastValidationIssues { get; private set; } = Array.Empty<ValidationIssue>();
         internal ValidationAlertSummary? LastValidationSummary { get; private set; }
+        internal McpHostController McpHostControllerForTest => _mcpHostController;
+        internal McpSettingsDialog CreateMcpSettingsDialogForTest(Action<string>? clipboardWriter = null)
+            => new McpSettingsDialog(_mcpHostController, clipboardWriter);
 
         private bool IsCanvasMouseCaptured =>
             IsCanvasMouseCapturedOverride?.Invoke() ?? DesignerCanvasSurface.IsMouseCaptured;
@@ -212,6 +216,15 @@ namespace AutoLabel.Desktop
                 backend: _backend,
                 clock: _clock,
                 logger: _logger);
+            _mcpHostController = new McpHostController(
+                configService: _configService,
+                logger: _logger,
+                printBackend: _backend,
+                fontChecker: _fontChecker,
+                clock: _clock);
+            _mcpHostController.StatusChanged += OnMcpHostStatusChanged;
+            _mcpHostController.InitializeOnStartup();
+            UpdateMcpStatusBadge(_mcpHostController.CurrentStatus);
 
             PropTextAlignCombo.ItemsSource = ElementPropertyService.TextAlignmentOptions;
             PropBarcodeSymbologyCombo.ItemsSource = ElementPropertyService.SymbologyOptions;
@@ -2769,6 +2782,78 @@ namespace AutoLabel.Desktop
         private void OnToggleModeClick(object sender, RoutedEventArgs e)
         {
             SetDesignMode(!_isDesignMode);
+        }
+
+        private void OnOpenMcpSettingsClick(object sender, RoutedEventArgs e)
+        {
+            if (_suppressModalDialogs)
+            {
+                return;
+            }
+
+            var dialog = new McpSettingsDialog(_mcpHostController)
+            {
+                Owner = this
+            };
+            dialog.ShowDialog();
+            UpdateMcpStatusBadge(_mcpHostController.CurrentStatus);
+        }
+
+        private void OnMcpHostStatusChanged(object? sender, McpHostStatusSnapshot snapshot)
+        {
+            if (Dispatcher.CheckAccess())
+            {
+                UpdateMcpStatusBadge(snapshot);
+            }
+            else
+            {
+                Dispatcher.BeginInvoke(new Action(() => UpdateMcpStatusBadge(snapshot)));
+            }
+        }
+
+        private void UpdateMcpStatusBadge(McpHostStatusSnapshot snapshot)
+        {
+            if (McpStatusBadgeBtn == null || McpStatusDot == null || McpStatusBadgeText == null)
+            {
+                return;
+            }
+
+            switch (snapshot.State)
+            {
+                case McpHostState.Running:
+                    McpStatusBadgeBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F0FDF4"));
+                    McpStatusBadgeBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86EFAC"));
+                    McpStatusDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#16A34A"));
+                    McpStatusBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#166534"));
+                    McpStatusBadgeText.Text = $"MCP 运行中 · {snapshot.Port}";
+                    McpStatusBadgeBtn.ToolTip = $"MCP 服务运行中（{snapshot.EndpointUrl}）— 点击配置";
+                    break;
+                case McpHostState.Faulted:
+                    McpStatusBadgeBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FEF2F2"));
+                    McpStatusBadgeBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FCA5A5"));
+                    McpStatusDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DC2626"));
+                    McpStatusBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#991B1B"));
+                    McpStatusBadgeText.Text = "MCP 异常";
+                    McpStatusBadgeBtn.ToolTip = string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
+                        ? "MCP 服务异常 — 点击查看并修复"
+                        : $"MCP 服务异常：{snapshot.ErrorMessage}";
+                    break;
+                default:
+                    McpStatusBadgeBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
+                    McpStatusBadgeBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
+                    McpStatusDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8"));
+                    McpStatusBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#475569"));
+                    McpStatusBadgeText.Text = "MCP 已关闭";
+                    McpStatusBadgeBtn.ToolTip = "本机 MCP 服务已关闭 — 点击打开设置";
+                    break;
+            }
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _mcpHostController.StatusChanged -= OnMcpHostStatusChanged;
+            _mcpHostController.Dispose();
+            base.OnClosed(e);
         }
 
         private string? TryGetRememberedPrinter(string templateKey)
