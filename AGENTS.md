@@ -21,6 +21,7 @@
 - 交互、错误码、SDK 或部署变化同步手册，草稿单列待验，正式交付仅含已实现且已验证内容。
 - 状态回写顺序固定为 `docs/governance/` 下 status-now.md（更新本项）→ task-status.md（追加）→ changelog.md（倒序追加）。
 - 中断、换模型或结束时按第 5 节核对索引、证据、遗留与交接入口。
+- 按[工作流第 8 节](docs/governance/workflow.md#task-tokens)登记运行。结项时在执行记录和回复中分列主线、每个子任务及去重 Token 合计，区分实际、估算和未知。
 
 ## 工程标准与技术红线
 
