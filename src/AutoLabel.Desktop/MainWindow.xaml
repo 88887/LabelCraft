@@ -1,0 +1,902 @@
+<Window x:Class="AutoLabel.Desktop.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="AutoLabel — 内部标签条码软件" Width="1380" Height="840" MinWidth="1120" MinHeight="680"
+        WindowStartupLocation="CenterScreen"
+        Background="#F3F5F8"
+        FontFamily="Microsoft YaHei UI, Segoe UI"
+        TextOptions.TextFormattingMode="Display"
+        KeyDown="OnWindowKeyDown"
+        Deactivated="OnWindowDeactivated">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/FluentLight.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Primary Header Bar (Windows 11 Fluent Light, aligned with Stitch UI-01 / UI-02) -->
+        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="14,7">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <!-- Compact Brand Icon (click for Version Info; mode status moved to Window Title Bar) -->
+                    <Button x:Name="AppVersionLogoBtn" Style="{StaticResource ToolbarButtonStyle}" Padding="0" Width="28" Height="28" Margin="0,0,8,0" ToolTip="AutoLabel — 点击查看软件版本信息" Click="OnOpenAboutVersionClick">
+                        <Border Background="#0066CC" CornerRadius="6" Width="26" Height="26">
+                            <Path Data="M 4,4 H 10 V 10 H 4 Z M 12,4 H 18 V 10 H 12 Z M 4,12 H 10 V 18 H 4 Z M 13,13 H 15 V 15 H 13 Z M 16,13 H 18 V 18 H 16 Z M 13,16 H 15 V 18 H 13 Z"
+                                  Fill="White" Stretch="Uniform" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                    </Button>
+                    <!-- Hidden legacy badge kept for test compatibility; live mode is displayed in Window.Title -->
+                    <Border x:Name="ModeBadge" Visibility="Collapsed">
+                        <TextBlock x:Name="ModeBadgeText" Text="模板设计模式"/>
+                    </Border>
+
+                    <Border Style="{StaticResource ToolbarDividerStyle}"/>
+
+                    <!-- File Actions -->
+                    <Button Style="{StaticResource ToolbarButtonStyle}" FontWeight="SemiBold" Margin="0,0,2,0" ToolTip="打开 .albl 模板文件 (Ctrl+O)" Click="OnOpenTemplateClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 2,4 H 8 L 10,6 H 18 V 16 H 2 Z" Stroke="#0066CC" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="打开模板" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="NewTemplateBtn" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="新建空白标签模板 (Ctrl+N)" Click="OnNewTemplateClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 9.5,9 V 14 M 7,11.5 H 12" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="14" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="新建" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="SaveTemplateBtn" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="覆盖保存当前模板 (Ctrl+S)" Click="OnSaveTemplateClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 3,2 H 14 L 17,5 V 17 H 3 Z M 6,2 V 7 H 13 V 2 M 6,17 V 11 H 14 V 17" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="保存" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="SaveAsBtn" Content="另存为" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Visibility="Collapsed" ToolTip="另存为新 .albl 模板 (Ctrl+Shift+S)" Click="OnSaveAsTemplateClick"/>
+
+                    <!-- Print & Preview in Design Mode -->
+                    <Button x:Name="DesignerPrintBtn" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Margin="2,0,4,0" Visibility="Collapsed" ToolTip="打印当前模板 (Ctrl+P / F9)" Click="OnPrintClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 5,6 V 2 H 15 V 6 M 4,14 H 2 V 8 A 2,2 0 0 1 4,6 H 16 A 2,2 0 0 1 18,8 V 14 H 16 M 5,11 H 15 V 18 H 5 Z" Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="打印 (F9)" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="DesignerPreviewBtn" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="打开逐号打印预览窗口 (F5)" Click="OnPreviewClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 1,9 C 4,4 14,4 17,9 C 14,14 4,14 1,9 Z M 9,6.5 A 2.5,2.5 0 1 0 9,11.5 A 2.5,2.5 0 1 0 9,6.5 Z" Stroke="#334155" StrokeThickness="1.4" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="预览 (F5)" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Undo / Redo -->
+                    <Button x:Name="UndoBtn" Style="{StaticResource ToolbarButtonStyle}" Margin="2,0,1,0" Visibility="Collapsed" ToolTip="撤销 (Ctrl+Z)" Click="OnUndoClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 6,5 L 2,9 L 6,13 M 2,9 H 12 A 4,4 0 0 1 12,17 H 9" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="撤销" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="RedoBtn" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="重做 (Ctrl+Y / Ctrl+Shift+Z)" Click="OnRedoClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 12,5 L 16,9 L 12,13 M 16,9 H 6 A 4,4 0 0 0 6,17 H 9" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="重做" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- Template Configuration Dialogs -->
+                    <Button x:Name="PageSetupBtn" Content="页面与偏移" Style="{StaticResource ToolbarButtonStyle}" Margin="2,0,2,0" Visibility="Collapsed" ToolTip="设置标签尺寸、多列排布与整体打印偏移" Click="OnPageSetupClick"/>
+                    <Button x:Name="FieldManagerBtn" Content="数据源管理" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="管理共享数据源、日期/时间与流水号规则" Click="OnOpenFieldManagerClick"/>
+                    <Button x:Name="MigrationWizardBtn" Content="迁移 (.btw)" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="BarTender 2016 存量模板只读迁移向导" Click="OnOpenMigrationWizardClick"/>
+                </StackPanel>
+
+                <!-- Right Header Status & Mode Toggle -->
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Border Background="#F8FAFC" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
+                        <TextBlock x:Name="PageSpecText" Text="未打开模板" Foreground="#334155" FontSize="11.5" FontWeight="Medium"/>
+                    </Border>
+                    <Button x:Name="ToggleModeBtn" Content="返回日常打印" Padding="12,5" Click="OnToggleModeClick"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- DAILY PRINT WORKSPACE (UI-01, aligned with Stitch UI-01-daily-print.png) -->
+        <Grid x:Name="DailyPrintPanel" Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="420"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Control Dock -->
+            <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#DDE2E8" BorderThickness="0,0,1,0">
+                <DockPanel>
+                    <!-- Sticky Bottom Action Bar -->
+                    <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="14,12">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0" Height="38" Padding="16,0" Margin="0,0,10,0" FontWeight="SemiBold" Click="OnPreviewClick">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 1,9 C 4,4 14,4 17,9 C 14,14 4,14 1,9 Z M 9,6.5 A 2.5,2.5 0 1 0 9,11.5 A 2.5,2.5 0 1 0 9,6.5 Z" Stroke="#334155" StrokeThickness="1.5" Width="15" Height="15" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="逐号预览 (F5)" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="PrintNowBtn" Grid.Column="1" Content="立即打印 (F9)" Height="38" Style="{StaticResource PrimaryButtonStyle}" FontSize="13" FontWeight="Bold" Click="OnPrintClick"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- Scrollable Grouped Cards -->
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14,12,14,6">
+                        <StackPanel>
+                            <!-- Card 1: Printer & Paper Verification -->
+                            <Border Style="{StaticResource InspectorCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                        <Path Data="M 5,6 V 2 H 15 V 6 M 4,14 H 2 V 8 A 2,2 0 0 1 4,6 H 16 A 2,2 0 0 1 18,8 V 14 H 16 M 5,11 H 15 V 18 H 5 Z" Stroke="#0066CC" StrokeThickness="1.5" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="打印机与纸张核对" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <ComboBox x:Name="PrinterCombo" Height="32" SelectionChanged="OnPrinterChanged" DropDownOpened="OnPrinterComboDropDownOpened" Margin="0,0,0,8"/>
+                                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="9,6">
+                                        <TextBlock x:Name="PrinterStatusText" Text="请选择打印机" FontSize="11.5" Foreground="#475569" TextWrapping="Wrap"/>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Card 2: Data Inputs -->
+                            <Border Style="{StaticResource InspectorCardStyle}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <TextBlock DockPanel.Dock="Right" Text="保留上次输入 · 回车跳转" FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 3,4 H 17 M 3,9 H 17 M 3,14 H 12" Stroke="#0066CC" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="数据录入" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <StackPanel x:Name="ManualInputsPanel"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Card 3: Print Mode & Serial Numbers -->
+                            <Border Style="{StaticResource InspectorCardStyle}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Border DockPanel.Dock="Right" Background="#F1F5F9" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="2">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton x:Name="ModeFixedRadio" Content="固定内容" IsChecked="True" Style="{StaticResource SegmentedRadioStyle}" Checked="OnPrintModeChanged"/>
+                                                <RadioButton x:Name="ModeSerialRadio" Content="流水号递增" Style="{StaticResource SegmentedRadioStyle}" Checked="OnPrintModeChanged"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock Text="数量与流水号" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                    </DockPanel>
+
+                                    <StackPanel x:Name="FixedQtyPanel">
+                                        <TextBlock Text="打印份数" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                        <TextBox x:Name="FixedQtyBox" Text="1" Height="30" TextChanged="OnPrintQuantityInputChanged"/>
+                                    </StackPanel>
+
+                                    <StackPanel x:Name="SerialQtyPanel" Visibility="Collapsed">
+                                        <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="5" Padding="9,6" Margin="0,0,0,8">
+                                            <TextBlock x:Name="SerialProgressHint" Text="上次占用：无" FontSize="11.5" Foreground="#0055AA" FontWeight="Medium" TextWrapping="Wrap"/>
+                                        </Border>
+                                        <Border x:Name="SerialRuleConfirmBanner" Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,0,8" Visibility="Collapsed">
+                                            <StackPanel>
+                                                <TextBlock x:Name="SerialRuleConfirmText" Text="流水号规则已变更，打印前请人工核实本次起始号。" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" Margin="0,0,0,5"/>
+                                                <CheckBox x:Name="SerialRuleConfirmedCheck" Content="我已人工核实本次起始号" FontSize="11.5" FontWeight="SemiBold" Foreground="#92400E"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <UniformGrid Columns="3">
+                                            <StackPanel Margin="0,0,6,0">
+                                                <TextBlock Text="本次起始号" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="SerialStartBox" Text="1" Height="30" TextChanged="OnPrintQuantityInputChanged"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,6,0">
+                                                <TextBlock Text="流水号个数" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="SerialCountBox" Text="1" Height="30" TextChanged="OnPrintQuantityInputChanged"/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="每号份数" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="CopiesPerSerialBox" Text="1" Height="30" TextChanged="OnPrintQuantityInputChanged"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <!-- Right Live Preview Workspace (dotted drafting board matching UI-01-daily-print.png) -->
+            <Border Grid.Column="1" Background="{StaticResource DottedCanvasBackgroundBrush}">
+                <DockPanel>
+                    <!-- Daily Mode Open Template Tabs Strip -->
+                    <Border DockPanel.Dock="Top" Background="#F1F5F9" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="12,4,12,0">
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="DailyTemplateTabsPanel" Orientation="Horizontal"/>
+                        </ScrollViewer>
+                    </Border>
+                    <!-- Preview Top Header -->
+                    <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="16,9">
+                        <DockPanel>
+                            <Border DockPanel.Dock="Right" Background="#E8F2FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="9,2" VerticalAlignment="Center">
+                                <TextBlock Text="输入即实时更新" FontSize="11" FontWeight="SemiBold" Foreground="#0066CC"/>
+                            </Border>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 1,9 C 4,4 14,4 17,9 C 14,14 4,14 1,9 Z M 9,6.5 A 2.5,2.5 0 1 0 9,11.5 A 2.5,2.5 0 1 0 9,6.5 Z" Stroke="#0066CC" StrokeThickness="1.5" Width="14" Height="14" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="实时预览（不推进流水号进度 · 辅助网格不打印）" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Multi-column layout schematic card -->
+                    <Border x:Name="MultiColumnLayoutCard" DockPanel.Dock="Bottom" Visibility="Collapsed"
+                            Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="8" Padding="14,10" Margin="20,0,20,16">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="10" ShadowDepth="2" Opacity="0.08" Color="#0F172A"/>
+                        </Border.Effect>
+                        <StackPanel>
+                            <TextBlock x:Name="MultiColumnHeaderText" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,6"/>
+                            <StackPanel x:Name="MultiColumnRowsPanel"/>
+                            <TextBlock x:Name="MultiColumnRuleNoteText" FontSize="11" Foreground="#64748B" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Elevated Live Preview Image -->
+                    <Grid Margin="28">
+                        <Image x:Name="LivePreviewImage" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True">
+                            <Image.Effect>
+                                <DropShadowEffect BlurRadius="22" ShadowDepth="4" Opacity="0.16" Color="#0F172A"/>
+                            </Image.Effect>
+                        </Image>
+                    </Grid>
+                </DockPanel>
+            </Border>
+        </Grid>
+
+        <!-- TEMPLATE DESIGNER WORKSPACE (UI-02, aligned with Stitch UI-02-designer.png & BarTender dual-row ribbon) -->
+        <Grid x:Name="DesignerPanel" Grid.Row="1" Visibility="Collapsed">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <!-- Designer Ribbon Row 1: Creation · Alignment Icons · Grid/Snap Pills · Zoom -->
+            <Border Grid.Row="0" Background="#FAFBFD" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="12,5">
+                <DockPanel>
+                    <!-- Right-aligned Zoom Controls -->
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <Border Style="{StaticResource ToolbarDividerStyle}"/>
+                        <Border Background="#FFFFFF" BorderBrush="#D0D7DE" BorderThickness="1" CornerRadius="6" Padding="2,1">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button x:Name="ZoomOutBtn" Content="−" Width="24" Height="24" Padding="0" Style="{StaticResource ToolbarButtonStyle}" FontWeight="Bold" ToolTip="缩小画布 (-25%)" Click="OnZoomOutClick"/>
+                                <TextBlock x:Name="CanvasZoomPercentText" Text="适应" Width="44" TextAlignment="Center" VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                <Button x:Name="ZoomInBtn" Content="+" Width="24" Height="24" Padding="0" Style="{StaticResource ToolbarButtonStyle}" FontWeight="Bold" ToolTip="放大画布 (+25%)" Click="OnZoomInClick"/>
+                            </StackPanel>
+                        </Border>
+                        <Button x:Name="Zoom100Btn" Content="100%" Style="{StaticResource CompactToolbarButtonStyle}" Margin="4,0,2,0" ToolTip="按 100% 物理比例显示 (Ctrl+0)" Click="OnZoom100Click"/>
+                        <Button x:Name="ZoomFitBtn" Content="适应" Style="{StaticResource CompactToolbarButtonStyle}" ToolTip="自适应窗口居中显示" Click="OnZoomFitClick"/>
+                    </StackPanel>
+
+                    <!-- Left Creation, Alignment & Grid Controls -->
+                    <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- Element Creation Tools (with crisp vector icons) -->
+                        <Button x:Name="AddTextElementBtn" Style="{StaticResource CompactToolbarButtonStyle}" FontWeight="SemiBold" Margin="0,0,2,0" ToolTip="添加文字元素" Click="OnAddTextElement">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 3,4 H 15 M 9,4 V 16 M 6,16 H 12" Stroke="#0F172A" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="文字" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="AddBarcode1DElementBtn" Style="{StaticResource CompactToolbarButtonStyle}" Margin="0,0,2,0" ToolTip="添加一维条码 (Code 128 等)" Click="OnAddBarcode1DElement">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 2,3 V 15 M 5,3 V 15 M 7,3 V 15 M 10,3 V 15 M 13,3 V 15 M 15,3 V 15" Stroke="#0F172A" StrokeThickness="1.5" Width="14" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="一维码" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="AddBarcode2DElementBtn" Style="{StaticResource CompactToolbarButtonStyle}" Margin="0,0,2,0" ToolTip="添加二维码 (QR / DataMatrix)" Click="OnAddBarcode2DElement">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 2,2 H 7 V 7 H 2 Z M 11,2 H 16 V 7 H 11 Z M 2,11 H 7 V 16 H 2 Z M 11,11 H 13 V 13 H 11 Z M 14,14 H 16 V 16 H 14 Z" Stroke="#0F172A" StrokeThickness="1.3" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="二维码" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="AddImageElementBtn" Style="{StaticResource CompactToolbarButtonStyle}" Margin="0,0,2,0" ToolTip="添加内嵌图片" Click="OnAddImageElement">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 2,3 H 16 V 15 H 2 Z M 2,12 L 6,8 L 10,12 L 13,9 L 16,12" Stroke="#0F172A" StrokeThickness="1.4" StrokeLineJoin="Round" Width="14" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="图片" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="AddLineElementBtn" Style="{StaticResource CompactToolbarButtonStyle}" Margin="0,0,2,0" ToolTip="添加水平/垂直分隔线" Click="OnAddLineElement">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 2,9 H 16" Stroke="#0F172A" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="分隔线" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,2,0">
+                            <Button x:Name="AddRectElementBtn" Style="{StaticResource CompactToolbarButtonStyle}" Margin="0" Padding="8,2,7,2" ToolTip="形状：矩形（点击展开 20 种形状并进入画布定点放置）" Click="OnAddRectElement">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Data="M 3,4 H 11 V 12 H 3 Z M 11,7 A 3.5,3.5 0 1 1 8,12" Stroke="#0F172A" StrokeThickness="1.45" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="形状" VerticalAlignment="Center"/>
+                                    <TextBlock Text="▾" FontSize="10" Foreground="#475569" Margin="4,1,0,0" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Popup x:Name="ShapePickerPopup"
+                                   PlacementTarget="{Binding ElementName=AddRectElementBtn}"
+                                   Placement="Bottom"
+                                   VerticalOffset="4"
+                                   StaysOpen="False"
+                                   AllowsTransparency="True"
+                                   PopupAnimation="Fade">
+                                <Border Background="#FFFFFF"
+                                        BorderBrush="#CBD5E1"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="14,12"
+                                        Width="448">
+                                    <Border.Effect>
+                                        <DropShadowEffect Color="#0F172A" BlurRadius="16" ShadowDepth="4" Opacity="0.14"/>
+                                    </Border.Effect>
+                                    <StackPanel x:Name="ShapePickerCategoriesHost"/>
+                                </Border>
+                            </Popup>
+                        </StackPanel>
+
+                        <Border Style="{StaticResource ToolbarDividerStyle}"/>
+
+                        <!-- Multi-Select 6-Way Alignment & 2-Way Distribution Vector Icon Buttons -->
+                        <Button x:Name="AlignLeftBtn" Style="{StaticResource IconToolbarButtonStyle}" IsEnabled="False" ToolTip="左对齐（需多选 ≥2 个元素）" Click="OnAlignLeftClick">
+                            <Path Data="M 3,2 V 16 M 6,5 H 15 V 8 H 6 Z M 6,10 H 12 V 13 H 6 Z" Stroke="#1E293B" StrokeThickness="1.4" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform"/>
+                        </Button>
+                        <Button x:Name="AlignCenterHBtn" Style="{StaticResource IconToolbarButtonStyle}" IsEnabled="False" ToolTip="水平居中对齐（需多选 ≥2 个元素）" Click="OnAlignCenterHClick">
+                            <Path Data="M 9,2 V 16 M 4,5 H 14 V 8 H 4 Z M 6,10 H 12 V 13 H 6 Z" Stroke="#1E293B" StrokeThickness="1.4" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform"/>
+                        </Button>
+                        <Button x:Name="AlignRightBtn" Style="{StaticResource IconToolbarButtonStyle}" IsEnabled="False" ToolTip="右对齐（需多选 ≥2 个元素）" Click="OnAlignRightClick">
+                            <Path Data="M 15,2 V 16 M 3,5 H 12 V 8 H 3 Z M 6,10 H 12 V 13 H 6 Z" Stroke="#1E293B" StrokeThickness="1.4" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform"/>
+                        </Button>
+                        <Button x:Name="AlignTopBtn" Style="{StaticResource IconToolbarButtonStyle}" IsEnabled="False" ToolTip="顶对齐（需多选 ≥2 个元素）" Click="OnAlignTopClick">
+                            <Path Data="M 2,3 H 16 M 5,6 V 15 H 8 V 6 Z M 10,6 V 12 H 13 V 6 Z" Stroke="#1E293B" StrokeThickness="1.4" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform"/>
+                        </Button>
+                        <Button x:Name="AlignCenterVBtn" Style="{StaticResource IconToolbarButtonStyle}" IsEnabled="False" ToolTip="垂直居中对齐（需多选 ≥2 个元素）" Click="OnAlignCenterVClick">
+                            <Path Data="M 2,9 H 16 M 5,4 V 14 H 8 V 4 Z M 10,6 V 12 H 13 V 6 Z" Stroke="#1E293B" StrokeThickness="1.4" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform"/>
+                        </Button>
+                        <Button x:Name="AlignBottomBtn" Style="{StaticResource IconToolbarButtonStyle}" IsEnabled="False" ToolTip="底对齐（需多选 ≥2 个元素）" Click="OnAlignBottomClick">
+                            <Path Data="M 2,15 H 16 M 5,3 V 12 H 8 V 3 Z M 10,6 V 12 H 13 V 6 Z" Stroke="#1E293B" StrokeThickness="1.4" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform"/>
+                        </Button>
+                        <Button x:Name="DistributeHBtn" Style="{StaticResource IconToolbarButtonStyle}" IsEnabled="False" ToolTip="水平等间距分布（需多选 ≥3 个元素）" Click="OnDistributeHorizontalClick">
+                            <Path Data="M 2,3 V 15 M 16,3 V 15 M 7,5 H 11 V 13 H 7 Z" Stroke="#1E293B" StrokeThickness="1.4" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform"/>
+                        </Button>
+                        <Button x:Name="DistributeVBtn" Style="{StaticResource IconToolbarButtonStyle}" IsEnabled="False" ToolTip="垂直等间距分布（需多选 ≥3 个元素）" Click="OnDistributeVerticalClick">
+                            <Path Data="M 3,2 H 15 M 3,16 H 15 M 5,7 V 11 H 13 V 7 Z" Stroke="#1E293B" StrokeThickness="1.4" Fill="#CBD5E1" Width="14" Height="14" Stretch="Uniform"/>
+                        </Button>
+
+                        <Border Style="{StaticResource ToolbarDividerStyle}"/>
+
+                        <!-- Grid & Snap Active Pill Toggles (matching UI-02 "网格吸附" pill) -->
+                        <CheckBox x:Name="ShowGridCheck" Content="参考网格" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="0,0,5,0" ToolTip="显示参考网格（辅助线绝不打印）" Checked="OnCanvasAssistOptionChanged" Unchecked="OnCanvasAssistOptionChanged"/>
+                        <CheckBox x:Name="SnapGridCheck" Content="吸附网格" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="0,0,5,0" ToolTip="拖动时自动吸附到网格" Checked="OnCanvasAssistOptionChanged" Unchecked="OnCanvasAssistOptionChanged"/>
+                        <CheckBox x:Name="SnapElementsCheck" Content="吸附元素" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="0,0,4,0" ToolTip="拖动时自动吸附对齐其他元素并显示辅助线" Checked="OnCanvasAssistOptionChanged" Unchecked="OnCanvasAssistOptionChanged"/>
+                    </WrapPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Designer Ribbon Row 2: Quick Format Bar (Font, Size, B/I, Align, Stroke, Rotate +90° — BarTender efficiency bar) -->
+            <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="12,4">
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Quick Font Family & Size -->
+                    <ComboBox x:Name="QuickFontFamilyCombo" Width="148" Height="26" DisplayMemberPath="Label" Margin="0,0,5,0" IsEnabled="False" ToolTip="文字字体（立即生效）" DropDownClosed="OnQuickFontFamilyChanged" SelectionChanged="OnQuickFontFamilySelectionChanged"/>
+                    <ComboBox x:Name="QuickFontSizeCombo" Width="62" Height="26" Margin="0,0,6,0" IsEnabled="False" ToolTip="字号 pt（立即生效）" DropDownClosed="OnQuickFontSizeChanged" SelectionChanged="OnQuickFontSizeSelectionChanged"/>
+
+                    <!-- Bold & Italic Toggles -->
+                    <ToggleButton x:Name="QuickBoldToggle" Content="B" FontWeight="Bold" Style="{StaticResource ToolbarToggleButtonStyle}" IsEnabled="False" ToolTip="粗体 (Ctrl+B)" Click="OnQuickBoldClick"/>
+                    <ToggleButton x:Name="QuickItalicToggle" Content="I" FontStyle="Italic" FontFamily="Georgia" Style="{StaticResource ToolbarToggleButtonStyle}" IsEnabled="False" ToolTip="斜体 (Ctrl+I)" Click="OnQuickItalicClick"/>
+
+                    <Border Style="{StaticResource ToolbarDividerStyle}"/>
+
+                    <!-- Text Horizontal Alignment -->
+                    <ToggleButton x:Name="QuickAlignLeftBtn" Style="{StaticResource ToolbarToggleButtonStyle}" IsEnabled="False" ToolTip="文本左对齐" Click="OnQuickAlignLeftClick">
+                        <Path Data="M 2,3 H 14 M 2,7 H 10 M 2,11 H 13 M 2,15 H 9" Stroke="#1E293B" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="QuickAlignCenterBtn" Style="{StaticResource ToolbarToggleButtonStyle}" IsEnabled="False" ToolTip="文本水平居中" Click="OnQuickAlignCenterClick">
+                        <Path Data="M 2,3 H 14 M 4,7 H 12 M 3,11 H 13 M 5,15 H 11" Stroke="#1E293B" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="QuickAlignRightBtn" Style="{StaticResource ToolbarToggleButtonStyle}" IsEnabled="False" ToolTip="文本右对齐" Click="OnQuickAlignRightClick">
+                        <Path Data="M 2,3 H 14 M 6,7 H 14 M 3,11 H 14 M 7,15 H 14" Stroke="#1E293B" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform"/>
+                    </ToggleButton>
+
+                    <Border Style="{StaticResource ToolbarDividerStyle}"/>
+
+                    <!-- Quick Stroke Thickness / Dash Style / Fill (for Line / Shape) -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,4,0">
+                        <TextBlock Text="线宽" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <ComboBox x:Name="QuickStrokeThicknessCombo" Width="70" Height="26" Margin="0,0,6,0" IsEnabled="False" ToolTip="分隔线 / 形状线宽 (mm)" DropDownClosed="OnQuickStrokeThicknessChanged" SelectionChanged="OnQuickStrokeThicknessSelectionChanged"/>
+                        <TextBlock Text="线型" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                        <ComboBox x:Name="QuickDashStyleCombo" Width="76" Height="26" Margin="0,0,6,0" DisplayMemberPath="Label" IsEnabled="False" ToolTip="形状虚线样式" DropDownClosed="OnQuickDashStyleChanged" SelectionChanged="OnQuickDashStyleSelectionChanged"/>
+                        <ToggleButton x:Name="QuickShapeFillToggle" Content="填充" Width="Auto" MinWidth="46" Padding="8,0" FontSize="11.5" Style="{StaticResource ToolbarToggleButtonStyle}" IsEnabled="False" ToolTip="形状 1bpp 黑色实心填充（开放图形不可用）" Click="OnQuickShapeFillClick"/>
+                    </StackPanel>
+
+                    <Border Style="{StaticResource ToolbarDividerStyle}"/>
+
+                    <!-- Quick Rotate +90° (all 6 element types) -->
+                    <Button x:Name="QuickRotate90Btn" Style="{StaticResource CompactToolbarButtonStyle}" Height="26" IsEnabled="False" ToolTip="顺时针旋转 90° (Ctrl+R)" Click="OnQuickRotate90Click">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 12,4 A 5,5 0 1 0 14,9 M 12,2 V 5 H 9" Stroke="#1E293B" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="旋转 90°" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <Border Style="{StaticResource ToolbarDividerStyle}"/>
+
+                    <!-- Dedicated Element Properties Window Button (BarTender-style) -->
+                    <Button x:Name="QuickPropertiesBtn" Style="{StaticResource CompactToolbarButtonStyle}" Height="26" IsEnabled="False" FontWeight="SemiBold" ToolTip="打开元素属性窗口 (Alt+Enter / 双击对象)" Click="OnOpenElementPropertiesClick">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="M 3,5 H 15 M 3,9 H 15 M 3,13 H 11" Stroke="#0066CC" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="属性..." Foreground="#0066CC" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </WrapPanel>
+            </Border>
+
+            <!-- Main 2-Pane Designer Workspace (Left Tree · Full-Width Tabs+Canvas; Properties open in BarTender-style dialog) -->
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="252"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="0"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left Dock: Resizable Data Sources & Canvas Object Tree -->
+                <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,1,0" Padding="12,10">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" MinHeight="110"/>
+                            <RowDefinition Height="10"/>
+                            <RowDefinition Height="1.3*" MinHeight="110"/>
+                        </Grid.RowDefinitions>
+
+                        <!-- Top Pane: Data Sources -->
+                        <DockPanel Grid.Row="0">
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                <Button Content="管理..." DockPanel.Dock="Right" Style="{StaticResource CompactToolbarButtonStyle}" Height="24" Padding="8,1" FontSize="11" Foreground="#0066CC" FontWeight="SemiBold" Click="OnOpenFieldManagerClick"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="M 3,5 C 3,3.3 15,3.3 15,5 V 13 C 15,14.7 3,14.7 3,13 Z M 3,5 C 3,6.7 15,6.7 15,5 M 3,9 C 3,10.7 15,10.7 15,9" Stroke="#0066CC" StrokeThickness="1.4" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="数据源" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <ListBox x:Name="DataSourcesList" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseDoubleClick="OnDataSourcesListMouseDoubleClick"/>
+                        </DockPanel>
+
+                        <!-- Draggable Horizontal Splitter between Data Sources & Object Tree -->
+                        <GridSplitter x:Name="LeftDockVerticalSplitter"
+                                      Grid.Row="1"
+                                      Height="10"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Center"
+                                      ResizeDirection="Rows"
+                                      ResizeBehavior="PreviousAndNext"
+                                      ShowsPreview="False"
+                                      Cursor="SizeNS"
+                                      Background="Transparent"
+                                      ToolTip="上下拖动调整数据源与画布对象树高度">
+                            <GridSplitter.Template>
+                                <ControlTemplate TargetType="GridSplitter">
+                                    <Grid Background="Transparent">
+                                        <Border Height="2" Width="36" CornerRadius="1" Background="#CBD5E1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </ControlTemplate>
+                            </GridSplitter.Template>
+                        </GridSplitter>
+
+                        <!-- Bottom Pane: Canvas Object Tree -->
+                        <DockPanel Grid.Row="2">
+                            <DockPanel DockPanel.Dock="Top" Margin="0,2,0,6">
+                                <TextBlock DockPanel.Dock="Right" Text="Ctrl 多选" FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,10 L 9,14 L 16,10" Stroke="#0066CC" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="画布对象树" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <ListBox x:Name="ElementsTreeList" SelectionMode="Extended" SelectionChanged="OnSelectedElementChanged" MouseDoubleClick="OnElementsTreeMouseDoubleClick">
+                                <ListBox.ContextMenu>
+                                    <ContextMenu x:Name="ElementsTreeContextMenu" Opened="OnDesignerContextMenuOpened">
+                                        <MenuItem x:Name="TreePropsMenuItem" Header="属性... (Alt+Enter)" FontWeight="SemiBold" Click="OnOpenElementPropertiesClick"/>
+                                        <Separator/>
+                                        <MenuItem x:Name="TreeCopyMenuItem" Header="复制 (Ctrl+C)" Click="OnContextMenuCopyClick"/>
+                                        <MenuItem x:Name="TreePasteMenuItem" Header="粘贴 (Ctrl+V)" Click="OnContextMenuPasteClick"/>
+                                        <Separator/>
+                                        <MenuItem x:Name="TreeDeleteMenuItem" Header="删除 (Del)" Foreground="#DC2626" Click="OnContextMenuDeleteClick"/>
+                                    </ContextMenu>
+                                </ListBox.ContextMenu>
+                            </ListBox>
+                        </DockPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Center Drafting Canvas with Canvas-Aligned Multi-Template Tabs & Flush Millimeter Rulers -->
+                <DockPanel Grid.Column="1">
+                    <!-- Canvas-Aligned Multi-Template Document Tabs (matching BarTender & UI-02-designer.png) -->
+                    <Border x:Name="TemplateTabsBar" DockPanel.Dock="Top" Background="#EDF1F5" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="8,4,8,0">
+                        <DockPanel>
+                            <Button x:Name="NewTabQuickBtn" DockPanel.Dock="Right" Content="+" Width="26" Height="24" Padding="0" Margin="4,0,0,4"
+                                    Style="{StaticResource ToolbarButtonStyle}" FontWeight="Bold" FontSize="14"
+                                    ToolTip="新建模板标签页" Visibility="Collapsed" Click="OnNewTemplateClick"/>
+                            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                <StackPanel x:Name="TemplateTabsPanel" Orientation="Horizontal"/>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+
+                    <Border Background="{StaticResource DottedCanvasBackgroundBrush}">
+                        <Grid x:Name="DesignerViewportGrid" SizeChanged="OnDesignerRulerViewportChanged">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="22"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="26"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Top-Left Unit Corner (pinned to canvas viewport edge) -->
+                            <Border Grid.Row="0" Grid.Column="0" Background="#F3F6FA" BorderBrush="#D0D7DE" BorderThickness="0,0,1,1">
+                                <TextBlock Text="mm" FontSize="9.5" FontWeight="Medium" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+
+                            <!-- Top Horizontal Ruler (pinned to top edge of canvas viewport, never printed) -->
+                            <Border Grid.Row="0" Grid.Column="1" Background="#F3F6FA" BorderBrush="#D0D7DE" BorderThickness="0,0,0,1" ClipToBounds="True">
+                                <Grid>
+                                    <Canvas x:Name="DesignerTopRuler" Height="21" IsHitTestVisible="False" ClipToBounds="True"/>
+                                    <Canvas Height="21" IsHitTestVisible="False" ClipToBounds="True">
+                                        <Rectangle x:Name="DesignerTopRulerSelectionBar" Height="3" Canvas.Top="18" Fill="#0066CC" Visibility="Collapsed"/>
+                                    </Canvas>
+                                </Grid>
+                            </Border>
+
+                            <!-- Left Vertical Ruler (pinned to left edge of canvas viewport, never printed) -->
+                            <Border Grid.Row="1" Grid.Column="0" Background="#F3F6FA" BorderBrush="#D0D7DE" BorderThickness="0,0,1,0" ClipToBounds="True">
+                                <Grid>
+                                    <Canvas x:Name="DesignerLeftRuler" Width="25" IsHitTestVisible="False" ClipToBounds="True"/>
+                                    <Canvas Width="25" IsHitTestVisible="False" ClipToBounds="True">
+                                        <Rectangle x:Name="DesignerLeftRulerSelectionBar" Width="3" Canvas.Left="22" Fill="#0066CC" Visibility="Collapsed"/>
+                                    </Canvas>
+                                </Grid>
+                            </Border>
+
+                            <ScrollViewer x:Name="DesignerCanvasScrollViewer"
+                                          Grid.Row="1" Grid.Column="1"
+                                          HorizontalScrollBarVisibility="Auto"
+                                          VerticalScrollBarVisibility="Auto"
+                                          ScrollChanged="OnDesignerCanvasScrollChanged"
+                                          SizeChanged="OnDesignerRulerViewportChanged"
+                                          PreviewMouseWheel="OnDesignerCanvasPreviewMouseWheel">
+                                <!-- Elevated Label Canvas Surface -->
+                                <Grid x:Name="DesignerCanvasSurface"
+                                      Focusable="True"
+                                      FocusVisualStyle="{x:Null}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      Margin="24"
+                                      Background="White"
+                                  MouseLeftButtonDown="OnDesignerCanvasMouseLeftButtonDown"
+                                  MouseRightButtonDown="OnDesignerCanvasMouseRightButtonDown"
+                                  MouseEnter="OnDesignerCanvasMouseEnter"
+                                  MouseLeave="OnDesignerCanvasMouseLeave"
+                                  MouseMove="OnDesignerCanvasMouseMove"
+                                  MouseLeftButtonUp="OnDesignerCanvasMouseLeftButtonUp"
+                                  ContextMenuOpening="OnDesignerCanvasContextMenuOpening"
+                                  LostMouseCapture="OnDesignerCanvasLostMouseCapture"
+                                  SizeChanged="OnDesignerCanvasSizeChanged">
+                                <Grid.ContextMenu>
+                                    <ContextMenu x:Name="CanvasContextMenu" Opened="OnDesignerContextMenuOpened">
+                                        <MenuItem x:Name="CanvasPropsMenuItem" Header="属性... (Alt+Enter)" FontWeight="SemiBold" Click="OnOpenElementPropertiesClick"/>
+                                        <Separator/>
+                                        <MenuItem x:Name="CanvasCopyMenuItem" Header="复制 (Ctrl+C)" Click="OnContextMenuCopyClick"/>
+                                        <MenuItem x:Name="CanvasPasteMenuItem" Header="粘贴 (Ctrl+V)" Click="OnContextMenuPasteClick"/>
+                                        <Separator/>
+                                        <MenuItem x:Name="CanvasDeleteMenuItem" Header="删除 (Del)" Foreground="#DC2626" Click="OnContextMenuDeleteClick"/>
+                                    </ContextMenu>
+                                </Grid.ContextMenu>
+                                <Grid.Effect>
+                                    <DropShadowEffect BlurRadius="20" ShadowDepth="4" Opacity="0.16" Color="#0F172A"/>
+                                </Grid.Effect>
+                                <Image x:Name="DesignerCanvasImage" Stretch="Uniform"
+                                       RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"/>
+                                <Canvas x:Name="DesignerGridOverlay" IsHitTestVisible="False" Visibility="Collapsed" ClipToBounds="True"/>
+                                <Canvas x:Name="DesignerSelectionOverlay" IsHitTestVisible="False" ClipToBounds="False">
+                                    <Line x:Name="SnapGuideVerticalLine" Stroke="#0066CC" StrokeThickness="1" StrokeDashArray="3,2" Visibility="Collapsed"/>
+                                    <Line x:Name="SnapGuideHorizontalLine" Stroke="#0066CC" StrokeThickness="1" StrokeDashArray="3,2" Visibility="Collapsed"/>
+                                    <Border x:Name="DesignerSelectionBox"
+                                            BorderBrush="#0066CC"
+                                            BorderThickness="1.5"
+                                            Background="#140066CC"
+                                            Visibility="Collapsed"/>
+                                    <Border x:Name="ResizeHandleTopLeft" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
+                                    <Border x:Name="ResizeHandleTop" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
+                                    <Border x:Name="ResizeHandleTopRight" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
+                                    <Border x:Name="ResizeHandleRight" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
+                                    <Border x:Name="ResizeHandleBottomRight" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
+                                    <Border x:Name="ResizeHandleBottom" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
+                                    <Border x:Name="ResizeHandleBottomLeft" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
+                                    <Border x:Name="ResizeHandleLeft" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
+                                    <Border x:Name="DesignerCoordBadge"
+                                            Background="#0066CC"
+                                            CornerRadius="4"
+                                            Padding="7,2"
+                                            Visibility="Collapsed">
+                                        <TextBlock x:Name="DesignerCoordBadgeText"
+                                                   Foreground="White"
+                                                   FontSize="10.5"
+                                                   FontWeight="SemiBold"/>
+                                    </Border>
+                                </Canvas>
+                                <Canvas x:Name="DesignerInlineEditorOverlay" ClipToBounds="False">
+                                    <TextBox x:Name="InlineCanvasTextEditor"
+                                             Visibility="Collapsed"
+                                             Background="White"
+                                             Foreground="#0F172A"
+                                             BorderBrush="#0066CC"
+                                             BorderThickness="1.5"
+                                             Padding="3,1"
+                                             VerticalContentAlignment="Center"
+                                             PreviewKeyDown="OnInlineCanvasTextEditorPreviewKeyDown"
+                                             LostKeyboardFocus="OnInlineCanvasTextEditorLostKeyboardFocus"/>
+                                </Canvas>
+                                </Grid>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+
+                <!-- Right Dock: Collapsed in UI (replaced by BarTender-style ElementPropertiesDialog; kept collapsed for test compatibility) -->
+                <Border Grid.Column="2" Visibility="Collapsed" Background="#F8FAFC" BorderBrush="#DDE2E8" BorderThickness="1,0,0,0">
+                    <DockPanel>
+                        <!-- Inspector Header -->
+                        <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="14,10">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M 4,4 H 14 M 4,9 H 14 M 4,14 H 10" Stroke="#0066CC" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="属性检查器" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Sticky Bottom Apply / Cancel Bar (hidden: live immediate apply enabled) -->
+                        <Border DockPanel.Dock="Bottom" Visibility="Collapsed">
+                            <UniformGrid Columns="2">
+                                <Button x:Name="CancelElementPropsBtn" Content="取消修改" Click="OnCancelElementPropsClick"/>
+                                <Button Content="应用属性修改" Click="OnApplyElementPropsClick"/>
+                            </UniformGrid>
+                        </Border>
+
+                        <!-- Scrollable Inspector Cards -->
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="12,10,12,10">
+                            <StackPanel>
+                                <!-- Card 1: Geometry & Rotation -->
+                                <Border Style="{StaticResource InspectorCardStyle}">
+                                    <StackPanel>
+                                        <TextBlock Text="位置与大小 (mm)" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                        <UniformGrid Columns="2" Margin="0,0,0,8">
+                                            <StackPanel Margin="0,0,6,6">
+                                                <TextBlock Text="X 坐标 (mm)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="PropXBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,0,6">
+                                                <TextBlock Text="Y 坐标 (mm)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="PropYBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,6,0">
+                                                <TextBlock Text="宽度 W (mm)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="PropWBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="高度 H (mm)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="PropHBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <StackPanel x:Name="PropRotationPanel">
+                                            <TextBlock Text="旋转角度" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <ComboBox x:Name="PropRotationCombo" Height="30" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged">
+                                                <ComboBoxItem Content="0°" Tag="Deg0"/>
+                                                <ComboBoxItem Content="90°" Tag="Deg90"/>
+                                                <ComboBoxItem Content="180°" Tag="Deg180"/>
+                                                <ComboBoxItem Content="270°" Tag="Deg270"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 2: Text Style Properties -->
+                                <Border x:Name="PropTextStylePanel" Style="{StaticResource InspectorCardStyle}" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock Text="文字样式" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                        <TextBlock Text="字体（本机已安装字体）" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="PropTextFontFamilyCombo" Height="30" DisplayMemberPath="Label" Margin="0,0,0,8" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                        <UniformGrid Columns="2" Margin="0,0,0,8">
+                                            <StackPanel Margin="0,0,6,0">
+                                                <TextBlock Text="字号 (pt)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="PropTextFontSizeBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="行距倍数" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="PropTextLineSpacingBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,8">
+                                            <CheckBox x:Name="PropTextBoldCheck" Content="粗体" FontSize="11.5" Margin="0,0,20,0" Click="OnInspectorCheckBoxClick"/>
+                                            <CheckBox x:Name="PropTextItalicCheck" Content="斜体" FontSize="11.5" Click="OnInspectorCheckBoxClick"/>
+                                        </StackPanel>
+                                        <TextBlock Text="水平对齐" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="PropTextAlignCombo" Height="30" DisplayMemberPath="Label" Margin="0,0,0,8" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                        <CheckBox x:Name="PropTextWordWrapCheck" Content="自动换行（超出区域时打印前拦截）" FontSize="11.5" Click="OnInspectorCheckBoxClick"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 3: Barcode Symbology & HRI Properties -->
+                                <Border x:Name="PropBarcodeStylePanel" Style="{StaticResource InspectorCardStyle}" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock Text="条码码制与人眼可读文字 (HRI)" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                        <TextBlock Text="条码码制" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="PropBarcodeSymbologyCombo" Height="30" DisplayMemberPath="Label" Margin="0,0,0,8" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                        <CheckBox x:Name="PropBarcodeShowHriCheck" Content="显示人眼可读文字 (HRI)" FontSize="11.5" Margin="0,2,0,8" Checked="OnBarcodeShowHriChanged" Unchecked="OnBarcodeShowHriChanged" Click="OnInspectorCheckBoxClick"/>
+                                        <UniformGrid Columns="2" Margin="0,0,0,8">
+                                            <StackPanel Margin="0,0,6,0">
+                                                <TextBlock Text="HRI 位置" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <ComboBox x:Name="PropBarcodeHriPosCombo" Height="30" DisplayMemberPath="Label" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="HRI 字号 (pt)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="PropBarcodeHriFontSizeBox" Height="30" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <TextBlock Text="HRI 字体" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="PropBarcodeHriFontFamilyCombo" Height="30" DisplayMemberPath="Label" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 4: Image Properties -->
+                                <Border x:Name="PropImageStylePanel" Style="{StaticResource InspectorCardStyle}" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock Text="内嵌图片属性" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                        <TextBlock Text="内嵌资源" FontSize="11" Foreground="#475569"/>
+                                        <TextBlock x:Name="PropImageAssetNameText" FontSize="11.5" Foreground="#334155" TextTrimming="CharacterEllipsis" Margin="0,2,0,8"/>
+                                        <CheckBox x:Name="PropImageKeepAspectCheck" Content="保持图片宽高比" FontSize="11.5" Margin="0,0,0,8" Click="OnInspectorCheckBoxClick"/>
+                                        <Button x:Name="PropImageReplaceBtn" Content="更换图片..." Height="30" FontSize="11.5" Click="OnReplaceSelectedImageClick"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 5: Line Properties -->
+                                <Border x:Name="PropLineStylePanel" Style="{StaticResource InspectorCardStyle}" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock Text="分隔线属性" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                        <TextBlock Text="方向" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="PropLineOrientationCombo" Height="30" DisplayMemberPath="Label" Margin="0,0,0,8" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                        <TextBlock Text="线宽 (mm)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="PropLineThicknessBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 6: Shape Properties -->
+                                <Border x:Name="PropRectStylePanel" Style="{StaticResource InspectorCardStyle}" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock Text="形状属性" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,8"/>
+
+                                        <TextBlock Text="形状类型" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="PropShapeKindCombo" Height="28" DisplayMemberPath="Label" Margin="0,0,0,8" DropDownClosed="OnPropShapeKindCommit" SelectionChanged="OnPropShapeKindSelectionChanged"/>
+
+                                        <UniformGrid Columns="2" Margin="0,0,0,8">
+                                            <StackPanel Margin="0,0,6,0">
+                                                <TextBlock Text="线宽 (mm)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBox x:Name="PropRectThicknessBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="线型" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <ComboBox x:Name="PropShapeDashStyleCombo" Height="28" DisplayMemberPath="Label" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+
+                                        <CheckBox x:Name="PropShapeFilledCheck" Content="黑色实心填充 (1bpp)" FontSize="11.5" Margin="0,0,0,4" Click="OnInspectorCheckBoxClick"/>
+                                        <TextBlock x:Name="PropShapeFillHintText" Text="开放图形不支持实心填充" FontSize="10.5" Foreground="#64748B" Margin="0,0,0,6" Visibility="Collapsed"/>
+
+                                        <StackPanel x:Name="PropRectCornerRadiusPanel" Margin="0,4,0,0">
+                                            <TextBlock x:Name="PropRectCornerRadiusLabel" Text="圆角半径 (mm)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <TextBox x:Name="PropRectCornerRadiusBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                        </StackPanel>
+
+                                        <StackPanel x:Name="PropShapeSidesPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                                            <TextBlock x:Name="PropShapeSidesLabel" Text="边数 / 角数 (3~12)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <TextBox x:Name="PropShapeSidesBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                        </StackPanel>
+
+                                        <StackPanel x:Name="PropShapeInnerRatioPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                                            <TextBlock x:Name="PropShapeInnerRatioLabel" Text="内径比例 (0.10~0.90)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <TextBox x:Name="PropShapeInnerRatioBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                        </StackPanel>
+
+                                        <StackPanel x:Name="PropShapeAdjust1Panel" Margin="0,6,0,0" Visibility="Collapsed">
+                                            <TextBlock x:Name="PropShapeAdjust1Label" Text="比例参数 1" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <TextBox x:Name="PropShapeAdjust1Box" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                        </StackPanel>
+
+                                        <StackPanel x:Name="PropShapeAdjust2Panel" Margin="0,6,0,0" Visibility="Collapsed">
+                                            <TextBlock x:Name="PropShapeAdjust2Label" Text="比例参数 2" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <TextBox x:Name="PropShapeAdjust2Box" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                        </StackPanel>
+
+                                        <CheckBox x:Name="PropShapeDoubleArrowCheck" Content="双向箭头" FontSize="11.5" Margin="0,8,0,0" Visibility="Collapsed" Click="OnInspectorCheckBoxClick"/>
+
+                                        <StackPanel x:Name="PropShapeArcPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                                            <UniformGrid Columns="2" Margin="0,0,0,6">
+                                                <StackPanel Margin="0,0,6,0">
+                                                    <TextBlock Text="起始角 (0~360°)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                    <TextBox x:Name="PropShapeArcStartBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                                </StackPanel>
+                                                <StackPanel>
+                                                    <TextBlock Text="扫描角 (1~360°)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                    <TextBox x:Name="PropShapeArcSweepBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                                </StackPanel>
+                                            </UniformGrid>
+                                            <TextBlock Text="闭合方式" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <ComboBox x:Name="PropShapeArcClosureCombo" Height="28" DisplayMemberPath="Label" DropDownClosed="OnPropShapeArcClosureCommit" SelectionChanged="OnPropShapeArcClosureSelectionChanged"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Card 7: Data Source Substrings -->
+                                <Border x:Name="PropContentPanel" Style="{StaticResource InspectorCardStyle}" Visibility="Collapsed">
+                                    <StackPanel>
+                                        <TextBlock Text="数据源子字符串（按序组合）" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                        <TextBlock Text="来源方式" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="PropContentModeCombo" Height="30" Margin="0,0,0,8" SelectionChanged="OnPropContentModeChanged"/>
+                                        <StackPanel x:Name="PropFixedTextPanel">
+                                            <TextBlock Text="固定值文本" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <TextBox x:Name="PropFixedTextBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
+                                        </StackPanel>
+                                        <StackPanel x:Name="PropFieldRefPanel" Visibility="Collapsed">
+                                            <TextBlock Text="引用模板字段（可多对象复用）" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                            <ComboBox x:Name="PropFieldRefCombo" Height="30" DisplayMemberPath="Label" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                        </StackPanel>
+                                        <StackPanel x:Name="PropMultiSegmentPanel" Visibility="Collapsed">
+                                            <ListBox x:Name="PropSegmentsList" Height="106" Margin="0,2,0,8" FontSize="11.5"/>
+                                            <UniformGrid Columns="3" Margin="0,0,0,6">
+                                                <Button x:Name="MoveSegmentUpBtn" Content="上移" Height="26" Margin="0,0,4,0" FontSize="11" Padding="4,2" Click="OnMoveSegmentUpClick"/>
+                                                <Button x:Name="MoveSegmentDownBtn" Content="下移" Height="26" Margin="0,0,4,0" FontSize="11" Padding="4,2" Click="OnMoveSegmentDownClick"/>
+                                                <Button x:Name="RemoveSegmentBtn" Content="删除" Height="26" FontSize="11" Padding="4,2" Foreground="#DC2626" Click="OnRemoveSegmentClick"/>
+                                            </UniformGrid>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <Button x:Name="AddFixedSegmentBtn" DockPanel.Dock="Right" Content="+ 文本" Width="58" Height="28" Padding="4,2" Margin="6,0,0,0" FontSize="11" Click="OnAddFixedSegmentClick"/>
+                                                <TextBox x:Name="PropNewFixedSegmentBox" Height="28" FontSize="11.5" ToolTip="输入要添加的固定文本"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <Button x:Name="AddFieldSegmentBtn" DockPanel.Dock="Right" Content="+ 字段" Width="58" Height="28" Padding="4,2" Margin="6,0,0,0" FontSize="11" Click="OnAddFieldSegmentClick"/>
+                                                <ComboBox x:Name="PropSegmentFieldCombo" Height="28" FontSize="11.5" DisplayMemberPath="Label"/>
+                                            </DockPanel>
+                                            <TextBlock x:Name="PropSegmentsPreviewText" FontSize="11" Foreground="#475569" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="PropMultiSegmentHintText" Text="属性修改后自动实时生效，支持 Ctrl+Z 撤销。"
+                                                   FontSize="10.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Bottom Status Bar -->
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="14,5">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <TextBlock Text="Ctrl+S 保存 · Ctrl+P 打印 · Ctrl+N/O/W 标签页 · Ctrl+C/X/V/A · Del 删除 · 方向键微调" Foreground="#64748B" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <Button x:Name="VersionStatusBtn" Content="v1.0.0" Style="{StaticResource ToolbarButtonStyle}" Height="20" Padding="7,0" FontSize="11" FontWeight="SemiBold" Foreground="#0055AA" ToolTip="点击查看软件版本与运行环境" Click="OnOpenAboutVersionClick"/>
+                </StackPanel>
+                <TextBlock x:Name="StatusBarText" Text="就绪 — 请打开或新建 .albl 标签模板" Foreground="#334155" FontSize="11.5" VerticalAlignment="Center"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

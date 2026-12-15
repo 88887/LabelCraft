@@ -1,0 +1,76 @@
+<Window x:Class="AutoLabel.Desktop.Views.PrintOptionsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="打印 — 选择打印机" Width="460" SizeToContent="Height"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        Background="#F3F5F8"
+        FontFamily="Microsoft YaHei UI, Segoe UI"
+        TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="../Themes/FluentLight.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- Header -->
+        <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="18,13">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="#E8F2FF" CornerRadius="6" Width="32" Height="32" Margin="0,0,10,0">
+                    <Path Data="M 5,6 V 2 H 15 V 6 M 4,14 H 2 V 8 A 2,2 0 0 1 4,6 H 16 A 2,2 0 0 1 18,8 V 14 H 16 M 5,11 H 15 V 18 H 5 Z"
+                          Stroke="#0066CC" StrokeThickness="1.5" StrokeLineJoin="Round" Width="16" Height="16" Stretch="Uniform"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="打印标签" FontWeight="SemiBold" FontSize="14" Foreground="#0F172A"/>
+                    <TextBlock x:Name="TemplateInfoText" Text="请选择目标打印机并核对纸张尺寸" FontSize="11.5" Foreground="#64748B" Margin="0,1,0,0"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- Bottom Actions -->
+        <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="18,12">
+            <DockPanel>
+                <Button x:Name="OpenPreferencesBtn" DockPanel.Dock="Left" Content="打开打印首选项..." Padding="10,6" Click="OnOpenPreferencesClick"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="取消" Width="82" Height="34" Margin="0,0,8,0" IsCancel="True" Click="OnCancelClick"/>
+                    <Button x:Name="ConfirmPrintBtn" Content="立即打印" Width="108" Height="34" Style="{StaticResource PrimaryButtonStyle}" IsDefault="True" Click="OnConfirmPrintClick"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Body -->
+        <StackPanel Margin="18,14,18,14">
+            <!-- Printer Selector Card -->
+            <Border Style="{StaticResource InspectorCardStyle}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,6">
+                        <Button x:Name="RefreshStatusBtn" DockPanel.Dock="Right" Content="刷新状态" Style="{StaticResource CompactToolbarButtonStyle}" Height="24" FontSize="11" Foreground="#0066CC" Click="OnRefreshStatusClick"/>
+                        <TextBlock Text="目标打印机" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ComboBox x:Name="DialogPrinterCombo" Height="32" SelectionChanged="OnDialogPrinterChanged" Margin="0,0,0,8"/>
+                    <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="10,7">
+                        <TextBlock x:Name="DialogPrinterStatusText" Text="请选择打印机" FontSize="11.5" Foreground="#475569" TextWrapping="Wrap"/>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Copies & Draft Notice Card -->
+            <Border Style="{StaticResource InspectorCardStyle}" Margin="0">
+                <StackPanel>
+                    <DockPanel>
+                        <TextBlock Text="打印份数" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" VerticalAlignment="Center"/>
+                        <TextBox x:Name="DialogCopiesBox" DockPanel.Dock="Right" Width="96" Height="30" Text="1" HorizontalContentAlignment="Center"/>
+                    </DockPanel>
+                    <Border x:Name="DraftNoticeBanner" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="5" Padding="9,6" Margin="0,10,0,0" Visibility="Collapsed">
+                        <TextBlock Text="当前模板存在未保存修改（或尚未保存），本次为设计试打：将按当前画布实时渲染打印，不写入磁盘文件或推进流水号进度。"
+                                   FontSize="11" Foreground="#0055AA" TextWrapping="Wrap"/>
+                    </Border>
+                    <TextBlock x:Name="ValidationErrorText" Foreground="#DC2626" FontSize="11.5" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </DockPanel>
+</Window>

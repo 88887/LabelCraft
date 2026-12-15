@@ -1,0 +1,716 @@
+# 开发任务状态记录
+
+> 当前水位以 [status-now.md](status-now.md) 为准。本文件采用**追加记录原则**，不改写历史状态与证据；任务范围内适用案例未执行或未通过，不得标为已完成。
+
+## 2026-12-12 — T2.7 数据源子字符串灵活编排（对象值 / 转换 / 数据类型与 UI-08）：自动化验证通过，待实窗验证与独立复核（未结项）
+
+- 按用户确认的「方案 A + B」完成需求变更（`REQ-DES-06`~`09`、[ADR-0003](../design/adr/ADR-0003-data-source-substrings.md)）全链路实现：Core 扩展 `DataSegment` 与 `SegmentValueResolver`（严格/宽松双模式）、`ExpandedLabelData.ElementValues`、`LabelValidator` 对象引用/循环与参数校验、新增稳定错误码 `ObjectReferenceInvalid` / `DataTypeMismatch`、`.albl` 按需升版（最大 `schemaVersion=2`）；渲染器/ZPL/逐号预览/打印流水线与 SDK 统一读取解析结果；桌面端 `ElementPropertiesDialog` 重构为左侧子字符串树 + 底部工具栏（新建▾/删除/复制/粘贴/上移/下移）+ 右侧「数据源 / 数据类型 / 转换」三页签并支持新建字段自动创建与跨对象粘贴。
+- 全量编译 **0 警告 0 错误**；`Core.Tests` **39/39**（含 `TC-DS-01`~`06`）、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **138/138**（含 `TC-DS-07`~`08`）全部通过。
+- 流程偏离与遗留：按用户明确指令跳过 Stitch（`UI-08` 设计稿待补）；本次拆解与验证均在当前线程完成，尚未经 `DeepSeek-V4.1-Flash（High）` 独立复核；实窗与实机未执行，暂不得标为已完成。证据：[exec-2026-12-12-t2-7-datasource-substrings.md](../testing/executions/exec-2026-12-12-t2-7-datasource-substrings.md)。
+
+## 2026-12-11 — T4.3-RC1 二次独立复核通过（DeepSeek-V4.1-Flash High）：全部七页自动化开发阶段收口放行（实窗/真实 BarTender/实机仍待验，项目未结项）
+
+- 监督模型 `DeepSeek-V4.1-Flash（High）` 独立全量 Rebuild（0 警告 0 错误）并复跑全部四套测试（`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **133/133**），确认跨进程命名 `Mutex` 锁、`ExtractedItemsListBox` 清单展示、换源/改参自动重置确认及边界回归断言均已关闭，**自动化开发阶段全部收口放行**。已同步修正 `deployment-and-migration.md` 第 3 节「列数」表述与实现风险项完全一致。
+- Windows 10/11 实窗、真实 BarTender 2016 联调、真实打印机驱动/热敏实打/扫码与阈值定标、真实跨进程/两机断网与 GPU 均未执行，项目整体维持未结项，转入现场验收。证据：[exec-2026-12-11-t4-3-rc1-e2e.md](../testing/executions/exec-2026-12-11-t4-3-rc1-e2e.md)。
+
+## 2026-12-11 — T4.3-RC1 复核两项阻断项与两项加固项修复：待二次独立复核（自动化 133/133 通过，实窗/真实 BarTender/实机待验）
+
+- 响应 `DeepSeek-V4.1-Flash（High）` 复核意见：`MigrationWizardService.SaveDraftAsync` 接入 `ITemplateLockProvider` 跨进程命名 `Mutex` 锁；`MigrationWizardDialog` 新增 `ExtractedItemsListBox` 列表展示已识别命名数据源与文字/条码对象并与 `deployment-and-migration.md` 第 3 节文案对齐；换源与修改关键参数自动重置确认勾选；`EndToEndAndMigrationTests` 补齐锁获取、清单展示、确认重置、非法宽高/位数/起始号拦截及字段/元素回读断言。
+- 全方案构建 **0 警告 0 错误**；`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **133/133** 全通过。证据：[exec-2026-12-11-t4-3-rc1-e2e.md](../testing/executions/exec-2026-12-11-t4-3-rc1-e2e.md) §4。真实 BarTender 2016、实窗与实机未执行，不得结项。
+
+## 2026-12-11 — T4.3-RC1（UI-07 迁移向导）与模拟队列 E2E 实现与自动化验证：待独立复核（自动化 133/133 通过，实窗/真实 BarTender/实机待验）
+
+- 对照 `REQ-MIG-01`、`TC-UI-22` 与 Stitch `UI-07`：新增 `MigrationWizardService` 与 `MigrationWizardDialog.xaml(.cs)`，并在 `MainWindow` 设计模式接入「迁移向导 (.btw)」（日常模式隐藏），严格只读解析副本并校验 SHA-256、显式标记风险项、强制人工确认首批起始号、禁止覆盖源文件并原子生成 `.albl` 草稿；新增 `EndToEndAndMigrationTests.cs`（2 项）覆盖 `TC-UI-22` 与模拟队列 `TC-E2E-01/02`；同步更新 `docs/delivery/deployment-and-migration.md` 第 3 节。
+- 全方案构建 **0 警告 0 错误**；`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **133/133** 全通过。证据：[exec-2026-12-11-t4-3-rc1-e2e.md](../testing/executions/exec-2026-12-11-t4-3-rc1-e2e.md)。真实 BarTender 2016、实窗与实机均未执行，不得结项。
+
+## 2026-12-11 — T2.4-RC4 独立复核通过（DeepSeek-V4.1-Flash High）：自动化阶段放行进入 T4.3-RC1（实窗/整体/实机仍待验，未结项）
+
+- 监督模型 `DeepSeek-V4.1-Flash（High）` 独立全量 Rebuild（0 警告 0 错误）、复跑四套测试（`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **131/131**，含 `CanvasSnapAndEditingTests` **3/3**）及 32/32 独立探针，确认吸附/辅助线清零、1bpp 无污染与多选复制/删除无阻断缺陷，自动化阶段放行进入 `T4.3-RC1`；实窗、整体与实机未执行，维持未结项。证据：[exec-2026-12-11-t2-4-rc4.md](../testing/executions/exec-2026-12-11-t2-4-rc4.md)。
+
+## 2026-12-11 — T2.4-RC4 网格与元素吸附、辅助线不输出与多选复制删除实现与自动化验证：待独立复核（自动化 131/131 通过，实窗/整体/实机待验）
+
+- 对照 `REQ-DES-03`、`TC-UI-16`、`TC-UI-07`、`TC-VAL-14` 与 Stitch `UI-02`：新增 `CanvasSnapAndEditService` 并接入 `DesignerCanvasInteractionController` 与 `MainWindow.xaml(.cs)`，实现参考网格叠层、拖动网格/元素边缘中心吸附与蓝色虚线辅助线（严禁输出到 1bpp 打印位图，默认步长/容差显式标注为工程可配置值）、多选复制（独立 ID）/多选删除与单次撤销重做、日常模式只读及 `SetDesignMode` 按钮状态刷新；同步更新 `docs/delivery/user-manual.md` 第 3 节。
+- 全方案构建 **0 警告 0 错误**；`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **131/131**（含 `CanvasSnapAndEditingTests` **3/3**）全通过。证据：[exec-2026-12-11-t2-4-rc4.md](../testing/executions/exec-2026-12-11-t2-4-rc4.md)。实窗、整体与实机未执行，不得结项。
+
+## 2026-12-11 — T2.4-RC3 独立复核通过（DeepSeek-V4.1-Flash High）：自动化阶段放行进入 T2.4-RC4（实窗/整体/实机仍待验，未结项）
+
+- 监督模型 `DeepSeek-V4.1-Flash（High）` 独立全量 Rebuild（0 警告 0 错误）、复跑四套测试（`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **128/128**，含 `ElementArrangementTests` **3/3**）及独立边界探针，确认六向对齐与两向等间距分布无阻断缺陷，自动化阶段放行进入 `T2.4-RC4`。非阻断建议（`SetDesignMode` 刷新按钮状态）将在 `T2.4-RC4` 一并补齐；实窗、整体与实机未执行，维持未结项。证据：[exec-2026-12-11-t2-4-rc3.md](../testing/executions/exec-2026-12-11-t2-4-rc3.md)。
+
+## 2026-12-11 — T2.4-RC3 多选六向对齐与两向均匀分布实现与自动化验证：待独立复核（自动化 128/128 通过，实窗/整体/实机待验）
+
+- 对照 `REQ-DES-03`、`TC-UI-12` 与 Stitch `UI-02`：新增 `ElementArrangementService`（六向对齐 `≥2`、两向等间距分布 `≥3`、保持尺寸与两端端点不变、无变化不压撤销栈），升级 `MainWindow.xaml(.cs)` 补齐 8 个排列入口与动态启用/禁用状态、多选保留、单次撤销/重做及保存重开，日常模式只读；同步更新 `docs/delivery/user-manual.md` 第 3 节。
+- 全方案构建 **0 警告 0 错误**；`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **128/128**（含 `ElementArrangementTests` **3/3**）全通过。证据：[exec-2026-12-11-t2-4-rc3.md](../testing/executions/exec-2026-12-11-t2-4-rc3.md)。实窗、整体与实机未执行，不得结项。
+
+## 2026-12-11 — T2.2-RC2 二次独立复核通过（DeepSeek-V4.1-Flash High）：自动化阶段放行进入 T2.4-RC3（实窗/整体/实机仍待验，未结项）
+
+- 监督模型 `DeepSeek-V4.1-Flash（High）` 独立全量 Rebuild（0 警告 0 错误）、复跑四套测试（`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **125/125**，含 `MultiColumnLayoutTests` **4/4**）及独立对抗探针，确认 D1（>6 列截断显式提示与行尾省略徽章）与 D2（超宽列数 O(1) 有界预览）均已关闭，自动化阶段放行进入 `T2.4-RC3`。实窗、整体端到端与实机仍未执行，维持未结项。证据：[exec-2026-12-11-t2-2-rc2.md](../testing/executions/exec-2026-12-11-t2-2-rc2.md)。
+
+## 2026-12-11 — T2.2-RC2 复核 D1/D2 修复与全量回归：待二次独立复核（自动化 125/125 通过，实窗/整体/实机待验）
+
+- 响应 `DeepSeek-V4.1-Flash（High）` 复核指出的 D1（>6 列静默丢列）与 D2（超宽列数无界展开）：超 6 列时标题显式标注「仅示意前 6 列，共 N 列」并在每排末尾渲染 `… +K 列` 省略徽章；超 6 列或超 6 排统一走 O(1) 有界预览并校验流水号上限；同步更新 `docs/delivery/user-manual.md` 第 2 节；新增 8 列与 50,000 列回归测试（`MultiColumnLayoutTests` 4/4）。
+- 全方案构建 **0 警告 0 错误**；`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **125/125** 全通过。证据：[exec-2026-12-11-t2-2-rc2.md](../testing/executions/exec-2026-12-11-t2-2-rc2.md) §4。实窗、整体与实机未执行，不得结项。
+
+## 2026-12-11 — T2.2-RC2 多列落位示意与多列批次排布规则实现与自动化验证：待独立复核（自动化 124/124 通过，实窗/整体/实机待验）
+
+- 对照 `REQ-PRT-04`、`TC-UI-15`、`TC-BATCH-09~11` 与 Stitch `UI-01`：新增 `MultiColumnLayoutPreviewService`（与 `PrintPipeline` 共用 `BatchDataExpander.Expand` + `PackIntoRows`，大批量安全截断、只读不改文件与进度），在 `MainWindow` 右侧实时预览区新增 `MultiColumnLayoutCard` 并联动打印模式与数量输入实时刷新，同步更新 `docs/delivery/user-manual.md` 第 2 节。
+- 全方案构建 **0 警告 0 错误**；`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **124/124**（含 `MultiColumnLayoutTests` **3/3**）全通过。证据：[exec-2026-12-11-t2-2-rc2.md](../testing/executions/exec-2026-12-11-t2-2-rc2.md)。实窗、整体端到端与实机未执行，不得结项。
+
+## 2026-12-11 — T2.5-RC1 独立复核通过（DeepSeek-V4.1-Flash High）：自动化阶段放行进入 T2.2-RC2（实窗/测试页/整体/实机仍待验，未结项）
+
+- 监督模型 `DeepSeek-V4.1-Flash（High）` 独立全量 Rebuild（0 警告 0 错误）、复跑全部测试（`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14**、`Desktop.Tests` **121/121**，含 `PageSetupAndPaperCheckTests` **26/26**）并执行 7/7 独立对抗探针（覆盖 Barcode `segments` 空值与 `LastManualValues` 空值），确认全部 P1/P2/P3 阻断项均已关闭，自动化阶段放行进入 `T2.2-RC2`。
+- 非阻断 P3 遗留：后续可在 `ValidationAlertService.ResolveTargets` 增加内存污染集合判空并把 Barcode `segments` 空值用例落盘常驻测试。实窗、测试页实机、整体端到端、真实打印机驱动/热敏实打/容差定标、跨进程/两机断网及 GPU 均未执行，维持未结项。证据：[exec-2026-12-11-t2-5-rc1.md](../testing/executions/exec-2026-12-11-t2-5-rc1.md)。
+
+## 2026-12-11 — T2.5-RC1 嵌套 Segments 与 LastManualValues 空值 fail-closed 补齐：待独立复核放行（自动化 121/121 通过，实窗/整体/实机待验）
+
+- 响应 `DeepSeek-V4.1-Flash（High）` 复核指出的嵌套 `Segments` 与 `LastManualValues` 空值残留：在 `AlblTemplateRepository.LoadAsync` 增加 `TextElement`/`BarcodeElement.Segments` 集合及元素、`RuntimeState.LastManualValues` 空值 fail-closed 校验；`LabelValidator` 对 `Segments == null` 显式记入 `TemplateCorrupted`；`ValidationAlertService.ResolveTargets` 防御 `seg == null`；在 `PageSetupAndPaperCheckTests` 新增回归测试（26 项），含强制 `BindLoadedTemplateToUi()` 失败回滚断言。
+- 全方案构建 **0 警告 0 错误**；`Desktop.Tests` **121/121**、`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14** 全通过。证据：[exec-2026-12-11-t2-5-rc1.md](../testing/executions/exec-2026-12-11-t2-5-rc1.md) §7。实窗、整体与实机未执行，不得结项。
+
+## 2026-12-11 — T2.5-RC1 二次复核残留阻断项修复（深层 null fail-closed 与打开回滚）：待终次独立复核（自动化 120/120 通过，实窗/整体/实机待验）
+
+- 响应 `DeepSeek-V4.1-Flash（High）` 二次复核指出的深层 null fail-closed 阻断项：在 `AlblTemplateRepository.LoadAsync` 增加 `Fields`/`Elements` 元素、`RuntimeState` 字典/条目深层 null 与 `Page`/`CalibrationOffset` 非有限数值 fail-closed 校验；在 `LabelValidator` 增加集合与元素 null 防御；在 `MainWindow.OpenTemplateFileAsync` 增加 `BindLoadedTemplateToUi()` 异常时的完整状态回滚；修正 `< 5e-7` 负偏移归零；新增 `tests/AutoLabel.Desktop.Tests/AssemblyInfo.cs` 禁用 WPF STA 并行消除 `Application.LoadComponent` 竞争；新增回归测试至 `PageSetupAndPaperCheckTests`（25 项）。
+- 全方案 `dotnet build AutoLabel.sln --no-restore -m:1 -p:BuildInParallel=false` **0 警告 0 错误**；`Desktop.Tests` **120/120**、`Core.Tests` **33/33**、`Rendering.Tests` **19/19**、`Sdk.Net472Tests` **14/14** 全通过。证据：[exec-2026-12-11-t2-5-rc1.md](../testing/executions/exec-2026-12-11-t2-5-rc1.md) §6。实窗、整体与实机未执行，不得结项。
+
+## 2026-12-11 — T2.5-RC1 独立复核（DeepSeek-V4.1-Flash High）发现项修复与全量回归：待二次独立复核（自动化通过，实窗/整体/实机待验）
+
+- 响应 `DeepSeek-V4.1-Flash（High）` 首轮独立复核结论（P1 fail-closed 缺口及 P2/P3 加固项）：
+  - TDD 红灯：在 `tests/AutoLabel.Desktop.Tests/PageSetupAndPaperCheckTests.cs` 新增 4 项回归测试（合计 24 项），先运行确认 4/4 新测试失败。
+  - 修复实现：`AlblTemplateRepository.LoadAsync` 与 `LabelValidator.ValidateBeforeExpand` 对 `null` 页面/偏移/字段/元素 fail-closed 返回 `TemplateCorrupted`；`MainWindow.OpenTemplateFileAsync` 失败时保持原加载状态不被污染；`MainWindow.ExecutePrintAsync` 拦截未保存的设计/页面设置修改；`LabelValidator` 与 `PageSetupService` 增加像素可表示与列数防 OOM 安全边界（不编造业务列数上限）；`PageSetupDialog` 保留高精度、消除 `-0`、非法输入清空陈旧驱动卡片、超 6 列标注仅示意前 6 列、行间距标注预留；取消弹窗后主界面同步刷新驱动状态；同步更新 `docs/delivery/user-manual.md` 并明示工程暂定 `1.0 mm` 容差当前仍在门禁生效。
+- 全方案 `dotnet build AutoLabel.sln --no-restore -m:1 -p:BuildInParallel=false` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **119/119**、`AutoLabel.Core.Tests` **33/33**、`AutoLabel.Rendering.Tests` **19/19**、`AutoLabel.Sdk.Net472Tests` **14/14** 全通过。
+- 证据：[exec-2026-12-11-t2-5-rc1.md](../testing/executions/exec-2026-12-11-t2-5-rc1.md) §5。实窗、校准测试页实机、整体端到端、真实驱动/热敏打印机、真实跨进程/两机断网与 GPU 均未执行，待二次独立复核，不得结项。
+
+## 2026-12-11 — T2.5-RC1 页面设置与打印偏移校准、整排纸张核对实现与自动化验证：待独立复核（单测与 STA 自动化通过，实窗/测试页/整体/实机待验）
+
+- 对照 `REQ-DES-01`、`REQ-VAL-01`、`task-plan.md`（`T2.5-RC1`）、`test-cases.md`（`TC-UI-18`、`TC-UI-08`、`TC-VAL-03`、`TC-VAL-11`）与 Stitch `UI-03`（不从设计稿编造业务容差或列数上限，校准测试页保持禁用不冒充完成，保留工作区其他改动）：
+  - TDD 红灯：新增 `tests/AutoLabel.Desktop.Tests/PageSetupAndPaperCheckTests.cs`（20 项，含 14 项非法/非有限输入边界 Theory 与 6 项 Fact），实现前构建确认退出 1（46 个编译错误），覆盖非法输入拦截、正负偏移与多列整排宽计算、日常模式只读、撤销/重做与真实仓储保存重开、偏移仅作用渲染像素不改元素设计坐标、驱动纸张不可获取/不符拦截（队列 0 提交、进度与文件哈希不变）及修正后放行、`LabelValidator` 无效页面与非正驱动纸张防御校验、测试页按钮保持禁用。
+  - 最小实现：新增 `src/AutoLabel.Desktop/Services/PageSetupService.cs`；按 Stitch `UI-03` 升级 `src/AutoLabel.Desktop/Views/PageSetupDialog.xaml(.cs)`（单张尺寸预设与输入、多列步进与整排尺寸条、正负偏移 `±0.1 mm` 微调、驱动纸张核对卡片与「打开驱动首选项」/「重新核对」、右侧排布与偏移示意图、内联校验错误横幅，校准测试页按钮保持禁用）；更新 `src/AutoLabel.Core/Validation/LabelValidator.cs` 增加模板页面/偏移有限性与非正驱动纸张拦截；更新 `src/AutoLabel.Desktop/MainWindow.xaml.cs` 接线与主界面驱动整排尺寸实时预警；同步更新 `docs/delivery/user-manual.md` 第 3 节。
+- 全方案 `dotnet build AutoLabel.sln --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **115/115**、`AutoLabel.Core.Tests` **33/33**、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-5-rc1.md](../testing/executions/exec-2026-12-11-t2-5-rc1.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-18`、`TC-UI-08`、`UI-03`）、校准测试页实机验证、整体端到端（`TC-E2E-01/02`）、真实打印机驱动读取/纸张容差定标（`TC-HW-01`~`03`）、真实跨进程并发/两机断网及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.4-RC5 独立复核
+
+- 检查元素属性与绑定应用流程，独立运行 Desktop.Tests 95/95、0 跳过；实窗、整体和硬件测试未执行，维持待验。下一项 T2.5-RC1。
+
+## 2026-12-11 — T2.4-RC5 六类元素样式、四向旋转、条码码制/HRI 与内容属性实现与自动化验证：待独立复核（单测与 STA 自动化通过，实窗/整体/实机待验）
+
+- 对照 `REQ-DES-02`、`REQ-DES-04`、`task-plan.md`（`T2.4-RC5`）、`test-cases.md`（`TC-UI-17`、`TC-VAL-09~13`、`TC-UI-08`）与 Stitch `UI-02`（不引入示意数值或未确认清晰度阈值，完整保留工作区其他改动）：
+  - TDD 红灯：新增 `tests/AutoLabel.Desktop.Tests/ElementPropertiesAndStylesTests.cs`（先 6 项红灯确认 6/6 失败、0 警告 0 错误，实现后补齐至 7 项），覆盖六类元素创建与属性保存重开、12 种码制切换与 HRI 渲染输出差异、无效码制数据打印前拦截与修正后放行、非法属性值拒绝不改模型与撤销栈、修改/取消/撤销/重做保留多段组合与流水号进度、既有模板缺失字体与 `CalibrationOffset` 兼容不改设计坐标及日常模式只读。
+  - 最小实现：新增 `src/AutoLabel.Desktop/Services/ElementPropertyService.cs`，升级 `src/AutoLabel.Desktop/MainWindow.xaml(.cs)` 右侧属性检查器，支持文字（本机字体且保留缺失字体名、字号、粗斜、对齐、行距、自动换行）、条码（12 种码制、HRI 显示/隐藏/位置/字号/字体）、文字/条码/图片四向旋转（线框隐藏旋转并保留历史值）、内嵌图片（资源名、保持宽高比、更换图片并去重）、分隔线（水平/垂直、线宽）及边框（线宽、圆角半径）编辑与保存重开，并同步更新 `docs/delivery/user-manual.md` 第 3 节。
+- 全方案 `dotnet build AutoLabel.sln --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **95/95**、`AutoLabel.Rendering.Tests` **19/19**、`AutoLabel.Core.Tests` **33/33** 全通过。
+- 证据：[exec-2026-12-11-t2-4-rc5.md](../testing/executions/exec-2026-12-11-t2-4-rc5.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-17`、`TC-UI-08`、`UI-02`）、整体端到端（`TC-E2E-01/02`）、真实热敏打印机/驱动实测（`TC-HW-01`~`03`）、真实跨进程并发/两机断网及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.1-RC1 保存修复独立复核
+
+- 核对锁内重读、设计指纹/身份冲突检查与运行态合并；独立运行 Desktop.Tests 88/88、0 跳过。真实跨进程、实窗及整体未执行，维持待验；下一项 T2.4-RC5。
+
+## 2026-12-11 — T2.1-RC1 设计器锁内最新状态合并、外部替换 fail-closed 与另存语义修复：待二次独立复核（单测、STA 与 net472 探针通过，实窗/真实跨进程/两机断网/整体/实机待验）
+
+- 响应监督独立复核指出的关键数据安全缺陷（`SaveCurrentTemplateAsync` 与同路径 `SaveAsTemplateAsync` 取锁后直接写回缓存 `_currentLoaded` 含旧 `RuntimeState` 可能覆盖并发打印已落盘进度导致重复流水号；外部替换不得盲覆；不同路径另存需继承最新已保存进度并保留身份隔离）：
+  - TDD 红灯：在 `tests/AutoLabel.Desktop.Tests/DesignModeAndTemplateSaveTests.cs` 新增 5 项基于真实 `AlblTemplateRepository`、`CrossProcessTemplateLockProvider`、`PrintPipeline` 与 WPF STA `MainWindow` 的可控测试（`T2_1_RC1_*`，覆盖 42→43 推进及同路径另存、42→10 手改更低值不取最大值、`LastManualValues` 与字段增删/规则变更协调、外部替换不同 `TemplateId`/外部设计变更/损坏/高版本 fail-closed 原文件不变、不同路径另存继承最新进度且身份隔离及损坏源 fail-closed）；修复前运行 `--filter-method "*T2_1_RC1_*"` 确认 **退出 1，5/5 失败**。
+  - 最小修复：新增 `src/AutoLabel.Desktop/Services/DesignerTemplateSaveService.cs`，在 `src/AutoLabel.Desktop/MainWindow.xaml.cs` 维护 `_loadedDesignFingerprint`；覆盖保存与同路径另存为在锁内重新 `LoadAsync`，校验 `TemplateId` 与设计态指纹（外部替换/设计变更/损坏/高版本均 fail-closed 保留原文件不变），仅运行态更新时以磁盘权威 `RuntimeState` 按目标字段定义精确裁剪合并（含手改更低值与规则快照，无取最大值启发式）后原子落盘并刷新 UI；不同路径另存为在源文件存在且同 `TemplateId` 时锁内读取最新运行态合并继承（源损坏/高版本 fail-closed），并生成全新独立 `TemplateId` 副本；同步更新 `docs/design/architecture.md` §2.2 与 `docs/delivery/user-manual.md` 第 3 节。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` 与 `net472` x86 构建均 **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **88/88**、`AutoLabel.Core.Tests` **33/33**、`AutoLabel.Rendering.Tests` **19/19**、`AutoLabel.Sdk.Net472Tests`（x64 **14/14**、x86 **14/14**）全通过。
+- 证据：[exec-2026-12-11-t2-1-rc1.md](../testing/executions/exec-2026-12-11-t2-1-rc1.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-01/02/09`、`UI-01`/`UI-02`）、真实跨进程多客户端并发（`TC-FILE-08`/`13`）、真实两机共享断网（`TC-FILE-05`）、整体端到端（`TC-E2E-01/02`）、真实热敏打印机/驱动实测（`TC-HW-01`~`03`）及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.1-RC1 独立复核：保存进度覆盖待修复
+
+- Desktop.Tests 83/83、Core.Tests 33/33 独立通过。`SaveCurrentTemplateAsync` 获取锁后直接保存缓存的 `_currentLoaded`（包括旧 RuntimeState），可能覆盖其他进程更新的流水号进度；须在锁内校验/读取最新磁盘状态并防止丢失更新。另存新路径语义另行核对。实窗及真实跨进程未验。[证据](../testing/executions/exec-2026-12-11-t2-1-rc1.md)。
+
+## 2026-12-11 — T2.1-RC1 双模式权限、密码安全与模板保存/另存回归复核与修复：待独立复核（单测、STA 与 net472 探针通过，实窗/跨进程/两机断网/整体/实机待验）
+
+- 对照 `REQ-AUTH-01/02`、`REQ-FILE-01~03`、`task-plan.md`（`T2.1-RC1`）、`test-cases.md`（`TC-UI-01/02/09`、`TC-FILE-01~03/06/07/09`）与既有 Stitch `UI-01`/`UI-02`，核验现有实现与测试（不清理其他工作区），发现并修复如下缺口：
+  - TDD 红灯：在 `tests/AutoLabel.Core.Tests/LocalAppConfigServiceTests.cs` 补充损坏 `config.json` 下 `ResetDesignPassword` 恢复断言，运行 `--filter-method "*TC_UI_09*"` 确认退出 1（`Load()` 抛出 `TemplateCorrupted` 阻断管理员重置）；新增 `tests/AutoLabel.Desktop.Tests/DesignModeAndTemplateSaveTests.cs`（5 项基于真实 `AlblTemplateRepository`、`LocalAppConfigService`、`CrossProcessTemplateLockProvider`、`FakePrintBackend` 与 WPF STA 的端到端回归测试），实现前构建确认退出 1（21 个编译错误）。
+  - 最小修复：`LocalAppConfigService.Save` 改用同目录临时文件原子替换、`ResetDesignPassword` 支持从损坏配置重建 PBKDF2 哈希（`Load`/`VerifyDesignPassword` 保持 fail-closed）；`UndoRedoManager` 新增 `CloneTemplate`；`MainWindow` 保存/另存为统一经 `_lockProvider.AcquireAsync` 跨进程锁写入，另存为新路径生成独立 `TemplateId` 副本且仅在落盘成功后切换内存与窗口标题（失败时原文件 SHA-256 与当前状态完好、状态栏明确报错且脱敏），`TryUnlockDesignMode` 捕获损坏配置与异常并脱敏保持日常模式，`ExecutePrintAsync` 成功后记录本机打印机记忆（绝不写入 `.albl`），`ImportImageElementFromFile` 先嵌入图片再推撤销快照并脱敏异常；同步更新 `docs/delivery/user-manual.md` 第 1、3 节。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` 及 `net472` x86 构建均 **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **83/83**、`AutoLabel.Core.Tests` **33/33**、`AutoLabel.Rendering.Tests` **19/19**、`AutoLabel.Sdk.Net472Tests`（x64 **14/14**、x86 **14/14**）全通过。
+- 证据：[exec-2026-12-11-t2-1-rc1.md](../testing/executions/exec-2026-12-11-t2-1-rc1.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-01/02/09`、`UI-01`/`UI-02`）、真实跨进程多客户端并发（`TC-FILE-08`/`13`）、真实两机共享断网（`TC-FILE-05`）、整体端到端（`TC-E2E-01/02`）、真实热敏打印机/驱动实测（`TC-HW-01`~`03`）及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.3-RC2 取消状态独立复核
+
+- 核对提交尝试与流水号落盘分别标记；独立运行 Desktop.Tests 78/78、0 跳过。真实队列、实窗和整体测试未执行，维持待验；下一项 T2.1-RC1。
+
+## 2026-12-11 — T2.3-RC2 固定模式与队列提交阶段取消区分修复：待三次复核（单测、STA 与 net472 探针通过，实窗/真实驱动/两机断网/整体/实机待验）
+
+- 响应二次独立复核指出的固定内容/SDK 模式 `serialPersisted=false` 不能代表未执行 `SubmitAsync`、进入提交后取消仍被 UI 错误声称未提交可能误导重复打印的缺陷：
+  - TDD 红灯：在 `tests/AutoLabel.Desktop.Tests/ValidationAlertAndGuidanceTests.cs` 新增真实 `AlblTemplateRepository` + 可控 `FakePrintBackend` + WPF STA 复现用例（固定内容模式提交前取消与提交中取消两路径），修复前运行 `--filter-method "*FixedContent_Cancel*"` 确认退出 1（提交中取消用例失败，UI 输出「打印已取消，未提交至打印队列，流水号进度未发生变化。」）。
+  - 最小修复：在 `src/AutoLabel.Printing/PrintPipeline.cs` 为 `PrintPipelineResult` 与 `PrintPipelineCanceledException` 新增独立 `SubmissionAttempted` 标志，显式区分是否已进入 `_backend.SubmitAsync` 与流水号进度是否已落盘（`SerialProgressPersisted`），进入 `SubmitAsync` 前先检 `ct.ThrowIfCancellationRequested()`，在 `serialPersisted || submissionAttempted` 时抛出脱敏的 `PrintPipelineCanceledException : OperationCanceledException`（维持 SDK `OperationCanceledException` 兼容语义且不泄露路径/堆栈）；在 `src/AutoLabel.Desktop/MainWindow.xaml.cs` 按 2×2 组合分别提示——进入提交后取消提示队列结果不确定并请检查打印机队列、绝不误报未提交，提交前取消可声称未提交，进度标记独立准确并按需重载最新进度、恢复交互；同步补充 `ValidationAlertAndGuidanceTests.cs`（78 项）、`Sdk.Net472Tests/Program.cs`（14/14）及 `docs/delivery/user-manual.md` 第 4 节。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` 及 `net472` x86 构建 **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **78/78**、`AutoLabel.Core.Tests` **33/33**、`AutoLabel.Rendering.Tests` **19/19**、`AutoLabel.Sdk.Net472Tests`（x64 **14/14**、x86 **14/14**）全通过。
+- 证据：[exec-2026-12-11-t2-3-rc2.md](../testing/executions/exec-2026-12-11-t2-3-rc2.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-21`、`TC-UI-06`、`UI-06`）、真实驱动与热敏打印机/Windows Spooler 队列取消及清晰度实测（`TC-HW-01`~`03`）、真实两机共享断网（`TC-FILE-05`）、真实跨进程并发、整体端到端（`TC-E2E-01/02`）及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.3-RC2 固定模式取消提示待修复
+
+- 独立 Desktop.Tests 76/76 通过；固定内容模式 `serialPersisted` 始终为 false，队列提交期间取消仍提示未提交，可能误导补打。须区分是否开始提交而非仅凭流水号落盘标志；实窗和真实队列未验。[证据](../testing/executions/exec-2026-12-11-t2-3-rc2.md)。
+
+## 2026-12-11 — T2.3-RC2 取消异常与 Dispatcher 异步重检修复：待二次复核（单测、STA 与 net472 探针通过，实窗/真实驱动/两机断网/整体/实机待验）
+
+- 响应独立复核指出的进度落盘后 `SubmitAsync` 抛 `OperationCanceledException` 直接向上传播导致界面不能可靠告知进度已保存与重载，以及 `Dispatcher.BeginInvoke` `async void` 异常传播隐患：
+  - TDD 红灯：在 `tests/AutoLabel.Desktop.Tests/ValidationAlertAndGuidanceTests.cs` 新增真实 `AlblTemplateRepository` + 可控 `FakePrintBackend` + WPF STA 复现用例（落盘前取消与落盘后取消两路径），修复前运行 `--filter-method "*Cancel*"` 确认 2 项均失败（退出 1，`OperationCanceledException` 直接穿透）。
+  - 最小修复：在 `src/AutoLabel.Printing/PrintPipeline.cs` 新增 `PrintPipelineCanceledException : OperationCanceledException`（含 `SerialProgressPersisted`），落盘前与 SDK 模式（`SdkFixedSerial`）维持原样抛出 `OperationCanceledException` 不破坏 SDK 取消契约，仅在原子落盘后提交阶段取消时记录日志并抛出脱敏的 `PrintPipelineCanceledException(SerialProgressPersisted = true)`；在 `src/AutoLabel.Desktop/MainWindow.xaml.cs` 中 `ExecutePrintAsync` 区分落盘后取消（明确告知提交结果不确定、进度已保存不回退并重载最新进度、恢复交互）与落盘前取消（告知未提交且进度未变、不声称已保存、恢复交互），并将 `Dispatcher.BeginInvoke` 重检改为 `ScheduleRevalidatePrint()` → `ExecuteRevalidatePrintSafeAsync()` 统一捕获脱敏；补充 `ValidationAlertAndGuidanceTests.cs`（4 项）、`DailyPrintWorkbenchTests.cs`（更新 Part 2）与 `Sdk.Net472Tests/Program.cs`（12/12）覆盖。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` 及 `net472` x86 构建 **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **76/76**、`AutoLabel.Core.Tests` **33/33**、`AutoLabel.Rendering.Tests` **19/19**、`AutoLabel.Sdk.Net472Tests`（x64 **12/12**、x86 **12/12**）全通过。
+- 证据：[exec-2026-12-11-t2-3-rc2.md](../testing/executions/exec-2026-12-11-t2-3-rc2.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-21`、`TC-UI-06`、`UI-06`）、真实驱动与热敏打印机/Windows Spooler 队列取消及清晰度实测（`TC-HW-01`~`03`）、真实两机共享断网（`TC-FILE-05`）、真实跨进程并发、整体端到端（`TC-E2E-01/02`）及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.3-RC2 独立复核：取消异常状态待验证
+
+- 独立 Desktop.Tests 72/72 通过；`PrintPipeline` 在进度落盘后遇 `OperationCanceledException` 直接抛出，界面可能无法区分进度已保存的失败。需模拟取消发生位置、核对状态与交互恢复，并保持 SDK 取消契约；实窗和真实队列未验。[证据](../testing/executions/exec-2026-12-11-t2-3-rc2.md)。
+
+## 2026-12-11 — T2.3-RC2 打印前校验拦截与引导（UI-06）实现与自动化验证：待复核（单测、STA 与 net472 探针通过，实窗/真实驱动/两机断网/整体/实机待验）
+
+- 对照 `REQ-VAL-01`~`03`、`REQ-FILE-04`、`task-plan.md`（`T2.3-RC2`）、`test-cases.md`（`TC-UI-21`、`TC-VAL-01`~`08`/`15`、`TC-FILE-04`/`05`、`TC-UI-06`）与 Stitch `UI-06`（不编造未确认清晰度/纸张容差阈值，完整保留其他工作区改动）：
+  - TDD 红灯：新增 `tests/AutoLabel.Desktop.Tests/ValidationAlertAndGuidanceTests.cs`（6 项真实交互路径 + `FakePrintBackend` + 真实 `AlblTemplateRepository` 用例，覆盖字段/码制错误与定位、缺字体打开即提示与打印拦截、不可用打印机与纸张不可读/不符、自动换行溢出/边界放行与清晰度拦截、只读/写入失败保护与非破坏性权限重检、纠正后重试、队列拒绝与提交异常后已落盘进度不回退、对外脱敏与诊断日志、Stitch `UI-06` 弹窗交互），实现前确认构建退出 1（42 个编译错误）。
+  - 最小实现：新增 `src/AutoLabel.Desktop/Services/ValidationAlertService.cs`，升级 `src/AutoLabel.Desktop/Views/ValidationAlertWindow.xaml(.cs)` 与 `src/AutoLabel.Desktop/MainWindow.xaml.cs`（打开模板即检测缺失字体、分类卡片与字段/元素/纸张对比展示、四类引导操作与「重新校验并打印」闭环）；补全 `DailyPrintWorkbenchService.SanitizeErrorMessage` 全错误码兜底与堆栈/路径脱敏；修正 `PrintPipeline.ExecuteAsync` 中 `serialPersisted` 仅在 `SaveRuntimeStateAtomicAsync` 成功后置 `true` 且队列提交拒绝或抛异常后保持 `true` 不回退；同步更新 `docs/delivery/user-manual.md` 第 4 节。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **72/72**（含 6 项新增 + 66 项回归）、`AutoLabel.Core.Tests` **33/33**、`AutoLabel.Rendering.Tests` **19/19**、`AutoLabel.Sdk.Net472Tests`（`net472` x64 **10/10**、x86 **10/10**）全通过。
+- 证据：[exec-2026-12-11-t2-3-rc2.md](../testing/executions/exec-2026-12-11-t2-3-rc2.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-21`、`UI-06`）、真实驱动纸张读取与热敏打印机/Windows Spooler 实机（`TC-HW-01`~`03`）、真实两机共享断网（`TC-FILE-05`）、真实跨进程并发、整体端到端（`TC-E2E-01/02`）及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.6-RC2 锁内确认修复独立复核
+
+- 核对确认凭据与锁内规则、进度的匹配及请求传递；独立运行 Desktop.Tests 66/66、Core.Tests 33/33，均 0 跳过。真实跨进程、实窗及整体测试未执行，维持待验。下一项 T2.3-RC2。
+
+## 2026-12-11 — T2.6-RC2 锁内流水号确认绑定安全缺陷修复：待二次复核（单测、STA 与 net472 探针通过，实窗/真实跨进程/整体/实机待验）
+
+- 响应独立复核指出的 UI 按缓存模板/进度判断确认、锁内重载后核心以 `ManualSerialStarts` 含字段即视为确认的竞态绕过缺陷：
+  - TDD 红灯：在 `tests/AutoLabel.Desktop.Tests/SerialRuleAndMultiSegmentTests.cs` 新增可控真实 `AlblTemplateRepository` + `PrintPipeline` 锁内重载 + `FakePrintBackend` 复现用例 `TC_BATCH_04_05_06_ExternalRuleAndInFlightProgressChange_CannotBypassConfirmationWithStaleManualStartOrOldConfirmation`，修复前确认 1 项失败（外部改前缀后旧手动号绕过确认）。
+  - 最小修复：在 `BatchModels.cs`、`SerialRuleChangeEvaluator.cs`、`BatchDataExpander.cs`、`PrintPipeline.cs`、`DailyPrintWorkbenchService.cs`、`MainWindow.xaml.cs` 引入 `SerialRuleConfirmation` 与 `PrintExecutionPlan.SerialRuleConfirmations`，将人工确认严格绑定至锁内规则（`Prefix`/`Suffix`/`DigitLength`）及进度状态（`LastUsedNumber`/规则快照/`RequiresManualConfirmation`），避免仅因传入 `ManualSerialStarts` 默认放行；在途进度或规则变动后旧确认失效并拦截（进度不变、提交次数 0）；收到 `SerialConfirmationRequired` 后 UI 自动重载磁盘最新规则供人工核实；保持单独增位延续补零、`FixedContent` 拦截与 `SdkFixedSerial` 双目标契约不变。同步更新 `architecture.md` 与 `test-cases.md`。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Core.Tests` **33/33**、`AutoLabel.Desktop.Tests` **66/66**、`AutoLabel.Rendering.Tests` **19/19**、`AutoLabel.Sdk.Net472Tests`（`net472` x64 **10/10**、x86 **10/10**）全通过。
+- 证据：[exec-2026-12-11-t2-6-rc2.md](../testing/executions/exec-2026-12-11-t2-6-rc2.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-20`）、真实跨进程多客户端并发、整体端到端（`TC-E2E-01/02`）、真实热敏打印机/驱动队列、两机共享断网及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.6-RC2 独立复核：锁内确认待修复
+
+- Desktop.Tests 独立 65/65 通过。界面按缓存模板及状态判断是否确认；PrintPipeline 锁内重载后，BatchDataExpander 以 `ManualSerialStarts` 含字段认定已确认。外部在两步之间修改规则时可能未经人工核实而提交，须复现并保证确认绑定实际锁内规则。实窗及整体未执行。[证据](../testing/executions/exec-2026-12-11-t2-6-rc2.md)。
+
+## 2026-12-11 — T2.6-RC2 流水号规则与多段有序组合实现与自动化验证：待复核（单测与 STA 自动化通过，实窗与实机待验）
+
+- 对照 `REQ-DES-04/05`、`task-plan.md`（`T2.6-RC2`）、`test-cases.md`（`TC-UI-20`、`TC-BATCH-01/02/04~06`、`TC-VAL-13`）与 Stitch `UI-04`/`UI-02`：
+  - TDD 红灯：新增 `tests/AutoLabel.Desktop.Tests/SerialRuleAndMultiSegmentTests.cs`（4 项用例）与 `tests/AutoLabel.Core.Tests/CrossProcessLockAndValidationTests.cs`（`TC_UI_20_InvalidSegmentFieldReferenceAndSerialRuleBounds_AreRejectedBeforeExpand`），实现前确认 Core 1 项失败、Desktop 56 个编译错误。
+  - 实现内容：`SerialRuleChangeEvaluator.RequiresManualConfirmation`、`LabelValidator` 流水号规则上限与无效段字段引用校验、`FieldConfigurationService` 流水号规则校验/实时预览与多段校验、`FieldManagementDialog`（`UI-04`）流水号规则配置与取消保留、`DailyPrintWorkbenchService` 打印前规则变更人工核实拦截、`MainWindow`（`UI-02`/`UI-01`）对象多段有序组合编辑器（添加/删除/上移下移排序、多对象复用、无效字段拦截、取消恢复）与打印前核实横幅；严格区分规则修改与打印提交，不改写或重置历史进度，日常模式只读。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **65/65**、`AutoLabel.Core.Tests` **32/32**、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-6-rc2.md](../testing/executions/exec-2026-12-11-t2-6-rc2.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-20`）、整体端到端（`TC-E2E-01/02`）、真实热敏打印机/驱动队列、`net472` 探针、跨进程/两机断网及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.6-RC1 空格式兼容修复独立复核
+
+- 已核对默认格式与展开器一致；独立运行 Desktop.Tests 61/61、0 跳过。实窗、整体与设备测试未执行，维持待验；下一项 T2.6-RC2。
+
+## 2026-12-11 — T2.6-RC1 旧模板日期/时间空格式兼容性缺陷修复：待二次复核（单测与 STA 自动化通过，实窗与实机待验）
+
+- 响应独立复核指出的 `BatchDataExpander` 对 `CurrentDate`/`CurrentTime` `null`/空白格式采用默认 `yyyyMMdd` / `HH:mm:ss`、而 `FieldConfigurationService.ValidateDateTimeFieldInput` 拒绝空格式导致合法旧模板无法应用其他字段变更的问题：
+  - TDD 红灯：在 `tests/AutoLabel.Desktop.Tests/FieldConfigurationTests.cs` 新增 `LegacyTemplate_WithNullOrBlankDateTimeFormat_CanEditOtherFields_SaveReopenAndExpandWithDefaults`（真实 `AlblTemplateRepository` 落盘加载含 `null`/空白日期时间格式的旧模板、仅编辑人工字段、应用保存重开并验证展开仍输出默认格式），修复前运行确认 1 项失败（`字段「旧日期」：日期/时间格式不能为空...`）。
+  - 最小修复：在 `BatchDataExpander` 抽出 `DefaultDateFormat`/`DefaultTimeFormat` 常量（不改展开行为）；在 `FieldConfigurationService` 新增 `GetEffectiveDateTimeFormat` 并使 `ValidateDateTimeFieldInput` 对 `null`/空/空白格式按默认格式校验与预览、仍拒绝非法非空格式；在 `FieldManagementDialog` 应用时保留空白格式为 `null` 并在列表与 `MainWindow` 数据源列表展示有效格式。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **61/61**、`AutoLabel.Core.Tests` **31/31**、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-6-rc1.md](../testing/executions/exec-2026-12-11-t2-6-rc1.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-19`）、整体端到端（`TC-E2E-01/02`）、真实热敏打印机/驱动队列、`net472` 探针、跨进程/两机断网及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.6-RC1 独立复核：待修复
+
+- Desktop.Tests 60/60、Core.Tests 31/31 独立通过；字段管理拒绝空日期/时间格式，而批次展开器将其作为默认格式，导致兼容旧模板时无法应用其他更改。需补回归并统一语义；实窗未执行。证据：[执行记录](../testing/executions/exec-2026-12-11-t2-6-rc1.md)。
+
+## 2026-12-11 — T2.6-RC1 字段与数据源配置实现与自动化验证：待复核（单测与 STA 自动化通过，实窗与实机待验）
+
+- 对照 `REQ-DES-04`、`task-plan.md`（`T2.6-RC1`）、`test-cases.md`（`TC-UI-19`、`TC-VAL-04/05/13`）与 Stitch `UI-04`/`UI-02`（不扩展 `T2.6-RC2` 流水号规则编辑与多段有序组合编辑器，不编造阈值）：
+  - 先写 `tests/AutoLabel.Desktop.Tests/FieldConfigurationTests.cs`（5 项用例）及 `tests/AutoLabel.Core.Tests/CrossProcessLockAndValidationTests.cs`（1 项非法日期/时间格式与非正数定长前置校验用例）确认 TDD 红灯（Core 31 项中 1 项失败，Desktop 28 个编译错误）。
+  - 实施最小实现：新增 `FieldConfigurationService` 与 Stitch `UI-04` 风格 `FieldManagementDialog`（人工必填/定长/SDK 名且不限字符类型、当前日期无偏移自定义格式、当前时间自定义格式、实时预览、无效规则提示、引用计数与删除拦截、既有流水号只读保留）；在 `MainWindow`（`UI-02`）新增设计模式专属 `FieldManagerBtn`、左侧 `数据源（字段）` 列表及右侧属性检查器 `内容数据源绑定`（固定值、多对象引用同一字段、保留既有 `>1` 段多段组合、日常模式严格只读）；在 `LabelValidator`/`BatchDataExpander` 补齐无效日期时间格式与非正数定长校验。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **60/60**、`AutoLabel.Core.Tests` **31/31**、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-6-rc1.md](../testing/executions/exec-2026-12-11-t2-6-rc1.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-19`）、整体端到端（`TC-E2E-01/02`）、真实热敏打印机/驱动队列、`net472` 探针、跨进程/两机断网及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.2-RC1 重入修复独立复核
+
+- 已核对打印在途守卫、finally 恢复和模板会话校验；Desktop.Tests 独立运行 55/55、0 跳过。实窗、真实队列和整体测试未执行，维持待验。下一项 T2.6-RC1 依计划实施。
+
+## 2026-12-11 — T2.2-RC1 异步打印重入保护与切模板防错刷新修复：待二次复核（单测与 STA 自动化通过，实窗与实机待验）
+
+- 响应独立复核指出的 `ExecutePrintAsync` 异步等待期间按钮/`F9` 可重入并可能以同一手动起始号提交重复流水号风险：先在 `tests/AutoLabel.Desktop.Tests/DailyPrintWorkbenchTests.cs` 新增可控阻塞异步 `FakePrintBackend`、WPF STA `DispatcherSynchronizationContext` 消息泵与真实 `MainWindow` 按钮 `ClickEvent` / 窗口 `F9` `KeyDownEvent` 的 3 项用例，修复前确认红灯失败（55 项中 3 项失败，在途打印期间按钮仍可用且重入进入模板锁阻塞等待）。
+- 最小修复 `src/AutoLabel.Desktop/MainWindow.xaml.cs`（未修改 `PrintPipeline.cs`，不改变锁内流水号先原子落盘与队列拒绝不自动回退规则）：新增 `_isPrinting` 重入守卫与 `PrintNowBtn.IsEnabled = false` 禁用并在 `finally` 统一恢复交互（覆盖成功、校验拦截、队列拒绝与异常路径），同步守卫 `OnWindowKeyDown(F9)`、`OnPrintClick` 与 `TriggerShortcutF9ForTestAsync`；新增 `_templateSessionVersion` 并在 `await` 返回前后比对会话版本与文件路径，避免打印期间切换模板导致错刷 UI 与状态。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **55/55**、`AutoLabel.Core.Tests` **30/30**、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-2-rc1.md](../testing/executions/exec-2026-12-11-t2-2-rc1.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-14`、`TC-UI-01/03/04/06`）、真实热敏打印机/驱动队列、`net472` 探针、整体端到端（`TC-E2E-01/02`）、跨进程/两机断网及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.2-RC1 独立复核：重复提交风险待验证
+
+- 独立 Desktop.Tests 52/52 通过。`ExecutePrintAsync` 的 await 期间未见按钮/F9 重入保护，且请求携带手动起始号；快速重复触发可能提交重复流水号，须测试并修复。实窗及真实队列未执行。[执行记录](../testing/executions/exec-2026-12-11-t2-2-rc1.md)。
+
+## 2026-12-11 — T2.2-RC1 日常打印工作台实现与自动化验证：待复核（单测与 STA 自动化通过，实窗与实机待验）
+
+- 对照 `REQ-AUTH-01`、`REQ-FILE-03`、`REQ-PRT-01/02`、`task-plan.md`（`T2.2-RC1`）与 Stitch `UI-01`（不引入未确认数量快捷项或阈值），新增 `src/AutoLabel.Desktop/Services/DailyPrintWorkbenchService.cs` 并更新 `src/AutoLabel.Desktop/MainWindow.xaml.cs`：修复记忆打印机缺失时清空选中并拦截提示、所选打印机不可用状态与拦截、扫码枪回车顺序跳框与 `F9` 免预览直打、固定/流水号数量与手改起始号严格整数校验（不静默回退默认号）、流水号先原子落盘后提交队列且队列拒绝不自动回退并重载进度/展示驱动状态、对外错误脱敏及日常打印模式版式只读守卫。
+- 先新增 `tests/AutoLabel.Desktop.Tests/DailyPrintWorkbenchTests.cs`（21 项 WPF STA 用例）确认红灯失败（退出 1，24 个编译错误），最小实现后全部转绿。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **52/52**（含 21 项 `T2.2-RC1` 新增 + 31 项回归）、`AutoLabel.Core.Tests` **30/30**（含 `TC-BATCH-03/08`）、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-2-rc1.md](../testing/executions/exec-2026-12-11-t2-2-rc1.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-14`、`TC-UI-01/03/04/06`）、真实热敏打印机/驱动队列、`net472` 探针、整体端到端（`TC-E2E-01/02`）、跨进程/两机断网及 GPU 环境测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.3-RC1 跳转修复独立复核
+
+- 代码按页码解析并对前导零提示，Desktop.Tests 独立运行 31/31、0 跳过；TC-UI-13/05 实窗和整体测试未执行，维持待验。下一项 T2.2-RC1 按计划实施。
+
+## 2026-12-11 — T2.3-RC1 页码输入语义收口修复与自动化验证：待复核（单测与 STA 自动化通过，实窗待验）
+
+- 响应独立复核指出的纯数字流水号与页码输入歧义：对照 `REQ-PRT-05`、`task-plan.md` 与 Stitch `UI-05` 确认输入框为 1-based 页码语义（未确认支持格式化流水号输入），移除 `SerialPreviewController.TryNavigateByInput` 中未确认的流水号回退解析与「或有效流水号」误导提示，改为严格 1-based 正整数页码解析（拒绝带前导零的纯数字如 `0042`/`01`、`+3`、非整数、格式化流水号及越界页码），并补充 `SerialPreviewWindow` 页码 `ToolTip` 与明确提示。
+- 先在 `tests/AutoLabel.Desktop.Tests/SerialPreviewWindowTests.cs` 新增 `SerialPreviewWindow_NumericOnlySerial_PageSemanticsDoNotMisjumpOrClaimSerialInput` 验证红灯失败（31 项中 1 项失败：`"0042"` 误跳至第 42 页），修复并补充越界/非法输入断言后全部转绿。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **31/31**（含纯数字流水号冲突、进度不变、空范围及越界回归 + 25 项 RC1/RC2 回归）、`AutoLabel.Core.Tests` **30/30**（含 `TC-BATCH-01/02`）、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-3-rc1.md](../testing/executions/exec-2026-12-11-t2-3-rc1.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-13`、`TC-UI-05`）、`net472` 探针、整体端到端（`TC-E2E-01/02`）、跨进程/两机断网与实机硬件测试未执行，不得标为已完成或结项。
+
+## 2026-12-11 — T2.3-RC1 独立复核：待修复
+
+- Desktop.Tests 独立 30/30 通过。`TryNavigateByInput` 优先按整数解析页码，纯数字流水号（如 `0042`）会被当作第 42 张，和可按格式化流水号跳转的实现声明不符；需明确输入语义并补测。实窗未执行。证据见 [执行记录](../testing/executions/exec-2026-12-11-t2-3-rc1.md)。
+
+## 2026-12-11 — T2.3-RC1 独立逐号打印预览实现与自动化验证：待复核（单测与 STA 自动化通过，实窗待验）
+
+- 严格按 `T2.3-RC1`（`REQ-PRT-05`、`TC-UI-13`、`TC-UI-05`）与 Stitch `UI-05` 新增 `SerialPreviewController` 并更新 `SerialPreviewWindow.xaml(.cs)`，支持首张/上一张/下一张/末张、按 1-based 序号及格式化流水号跳号、当前字段与条码内容核对、空范围与越界安全处理，严格不修改 `.albl` 文件与流水号进度；未实现需求外缩放、多列整排视图切换、设计稿示例清晰度阈值或预览内打印入口，未清理或覆盖其他工作区改动。
+- 先编写 `tests/AutoLabel.Desktop.Tests/SerialPreviewWindowTests.cs`（5 项 WPF STA 测试）并验证红灯失败（退出 1，86 编译错误），再最小实现转绿。
+- 全方案 `dotnet build AutoLabel.sln` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **30/30**（含 5 项新增 + 25 项 RC1/RC2 回归）、`AutoLabel.Core.Tests` **30/30**（含 `TC-BATCH-01/02`）、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-3-rc1.md](../testing/executions/exec-2026-12-11-t2-3-rc1.md)。Windows 10/11 真实交互桌面实窗（`TC-UI-13`、`TC-UI-05`）、`net472` 探针重跑、整体端到端（`TC-E2E-01/02`）、跨进程/两机断网与实机硬件测试未执行，不标为已完成。
+
+## 2026-12-11 — Stitch 页面静态对照
+
+- 完成 UI-01~07 设计稿与 XAML/代码对照；字段规则和迁移向导未发现对应界面，其他页面存在功能与布局差距。证据：[对照记录](../testing/executions/exec-2026-12-11-stitch-ui-comparison.md)。T2.4-RC3 已请求停止、结果待核对；实窗与整体测试未执行。
+
+## 2026-12-11 — T2.4-RC3 多选对齐与均匀分布：待实施
+
+- RC2 Desktop.Tests 独立复跑 25/25 通过，实窗未执行。T2.4 已确认的多选对齐和均匀分布仅实现左/顶对齐，登记 RC3 与 TC-UI-12；未实施及测试。
+
+## 2026-12-11 — T2.4-RC2 缩放尺寸边界修复与自动化验证：待复核（单测与 STA 事件链通过，实窗待验）
+
+- 消除独立复核指出的未经确认 `0.5 mm` / `0.1 mm` 缩放业务下限：在 `DesignerCanvasInteractionController` 移除 `MinElementSizeMm`，改为仅受 2 位小数数值精度步长 `MinPositivePrecisionStepMm = 0.01`（对既有 `< 0.01 mm` 正尺寸元素取 `Math.Min(0.01, init)` 保持自身正下界不向上跳变）约束，保证严格正值、无翻转、对侧锚定、图片等比与单次撤销；`MainWindow` 新增 `FormatMmForInspector` 与 `double.IsFinite` 校验，使属性显示与现有正数输入规则一致。
+- 先补 `< 0.5 mm` / `< 0.1 mm` / `< 0.01 mm` 与反向拖动边界测试确认失败（25 项中 2 项失败），实施修复后全通过。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **25/25**、`AutoLabel.Core.Tests` **30/30**、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-4-rc2.md](../testing/executions/exec-2026-12-11-t2-4-rc2.md)。真实交互桌面实窗（`TC-UI-11`、`TC-UI-10`、`TC-UI-01`/`07`/`08`）、`net472` 探针重跑、整体端到端与实机硬件测试未执行，不标为已完成。
+
+## 2026-12-11 — T2.4-RC2 独立复核：待修复
+
+- Desktop.Tests 独立重跑 24/24 通过；代码新增未确认的 0.5 mm 最小尺寸及 0.1 mm 下限，超出尺寸须为正的约束。需消除未确认阈值并补测，实窗未执行。证据：[执行记录](../testing/executions/exec-2026-12-11-t2-4-rc2.md)。
+
+## 2026-12-11 — T2.4-RC2 八点缩放实现与自动化验证：待复核（单测与 STA 事件链通过，实窗待验）
+
+- 严格按 `T2.4-RC2`、`TC-UI-11` 与 Stitch `UI-02` 实现设计器选中元素 8 控制点缩放（`DesignerCanvasInteractionController`、`MainWindow.xaml/.cs`、`SkiaLabelRenderer.RenderOptions.ThrowOnLowBarcodeClarity`），未扩展吸附/标尺/字段规则 UI；先编写 `tests/AutoLabel.Desktop.Tests/DesignerCanvasResizeTests.cs`（14 项）并验证实现前失败，再实施通过。
+- 覆盖 8 方向控制点单轴/双轴与对侧锚定、`ImageElement.KeepAspectRatio` 比例规则、缩至零/反向正尺寸钳制、窗口尺寸变化与 `CalibrationOffset` 映射、单次缩放单次撤销重做、`Escape` 与 `SetDesignMode(false)` 取消回滚（先取消再释放捕获）、日常打印只读、`.albl` 保存重开与文字/条码/图片预览一致性。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **24/24**、`AutoLabel.Core.Tests` **30/30**、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-4-rc2.md](../testing/executions/exec-2026-12-11-t2-4-rc2.md)。真实交互桌面实窗（`TC-UI-11`、`TC-UI-10`、`TC-UI-01`/`08`）、`net472` 探针重跑、整体端到端与实机硬件测试未执行，不标为已完成。
+
+## 2026-12-11 — T2.4-RC2 八点缩放：待实施
+
+- 现有 Stitch UI-02 已显示八个控制点，源码尚未实现；登记 T2.4-RC2 和 TC-UI-11，关联 REQ-DES-03。未执行缩放测试及实窗验收。
+
+## 2026-12-11 — T2.4-RC1 事件顺序修复独立复核
+
+- 检查代码确认切换模式先取消并回滚拖动、再释放捕获；独立运行 Desktop.Tests 10/10 通过，0 跳过。实窗、完整 TC-UI-07 与整体验证仍未执行，维持待验。证据：[执行记录](../testing/executions/exec-2026-12-11-t2-4-rc1.md)。
+
+## 2026-12-11 — T2.4-RC1 鼠标捕获释放顺序修复与 WPF 事件链回归验证：待复核（单测与 STA 事件链通过，实窗待验）
+
+- 修复 `MainWindow.SetDesignMode(false)` 事件顺序：先执行 `_canvasInteraction.CancelDrag(..., revertPosition: true)` 回滚坐标并清除拖动状态，再释放鼠标捕获并刷新对象树/属性栏，避免 `ReleaseMouseCapture()` 同步触发 `LostMouseCapture` 提前提交拖动；同步调整 `CompleteCanvasDrag()` 先 `PointerUp` 再释放捕获并加固 `OnDesignerCanvasLostMouseCapture` 的 `_isDesignMode && _canvasInteraction.IsDragging` 守卫。
+- 新增 `tests/AutoLabel.Desktop.Tests/MainWindowDragCaptureOrderTests.cs`（3 项 WPF STA `MainWindow` + `UIElement.LostMouseCaptureEvent` 路由事件回归测试）。
+- 全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` **0 警告 0 错误**；`AutoLabel.Desktop.Tests` **10/10**、`AutoLabel.Core.Tests` **30/30**、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-4-rc1.md](../testing/executions/exec-2026-12-11-t2-4-rc1.md)。真实交互桌面实窗（`TC-UI-10`、`TC-UI-01`/`07`/`08`）、`net472` 探针重跑、整体端到端及实机硬件测试未执行，不标为已完成。
+
+## 2026-12-11 — T2.4-RC1 独立复核：待修复
+
+- 控制器测试独立重跑 7/7 通过；WPF 事件链未被该单测覆盖。`SetDesignMode(false)` 先释放捕获，可能同步触发 `LostMouseCapture` 并提交未完成拖动，随后取消已无法恢复。须修复事件顺序并验证。实窗未执行，不得结项。证据见 [执行记录](../testing/executions/exec-2026-12-11-t2-4-rc1.md)。
+
+## 2026-12-11 — T2.4-RC1 实现与自动化验证：待复核（单测通过，实窗待验）
+
+- 严格按 `T2.4-RC1` 范围与 Stitch `UI-02` 实现设计模式画布单元素点选与拖动（`DesignerCanvasInteractionController`、`UndoRedoManager` 快照扩展、`MainWindow.xaml/.cs` 鼠标交互与选中框/坐标徽章同步），不扩展缩放/吸附/字段规则 UI；日常打印模式保持只读。
+- 独立目录与全方案 `dotnet build AutoLabel.sln -c Debug --no-restore` 均 0 警告 0 错误（未关闭任何用户进程）；`AutoLabel.Desktop.Tests` **7/7**、`AutoLabel.Core.Tests` **30/30**、`AutoLabel.Rendering.Tests` **19/19** 全通过。
+- 证据：[exec-2026-12-11-t2-4-rc1.md](../testing/executions/exec-2026-12-11-t2-4-rc1.md)。`TC-UI-10` 及 `TC-UI-01`/`07`/`08` 真实交互桌面实窗验收、整体端到端与实机测试尚未执行，故不标为已完成。
+
+## 2026-12-11 — T2.4-RC1 独立复核：待修复
+
+- T2.4 未完成：画布为静态图片，不支持直接选择、拖动；缩放、标尺和吸附等亦未实现。此前“按需增强”表述不符合已确认的 REQ-DES-03 / T2.4。T2.6 字段规则 UI 亦待补齐。
+- 本轮构建 `dotnet build AutoLabel.sln -c Debug --no-restore` 退出 1：运行中 AutoLabel.Desktop 进程占用输出 DLL；未关闭进程。TC-UI-07、TC-UI-10、整体与实机测试均未执行。
+- 证据：[执行记录](../testing/executions/exec-2026-12-11-t2-4-rc1.md)；后续按 T2.4-RC1 任务实施。
+
+### 2026-12-11 — T2.4-RC1 修复进行中
+
+- 占用输出的原进程已退出；再次构建全方案退出 0、0 警告、0 错误。窗口工具再次启动程序仍返回 ShellExecuteW 5；交互和整体测试未执行。详见同一执行记录。
+
+## 任务状态总表
+
+| 任务 ID | 阶段 | 任务名称 | 状态 | 最近更新 | 测试与证据 | 阻塞 / 遗留 |
+| --- | --- | --- | --- | --- | --- | --- |
+| T1.1 | M1 | 搭建多目标解决方案骨架 | 待复核 | 2026-12-10 | 见 [exec-2026-12-10-T1.1.md](../testing/executions/exec-2026-12-10-T1.1.md)：restore/build（含 net472 x86/x64 与 net10.0）、net472 x86/x64/AnyCPU SkiaSharp 探针、Core/Rendering 冒烟测试（经 `dotnet run`）均 0 错误通过 | 受限沙箱终端阻止跨进程句柄与命名管道，致 `dotnet test AutoLabel.sln` 外壳 IPC 报 Access Denied；待非受限终端复核 |
+| T1.2 | M1 | 领域模型与 `.albl` 容器仓储 | 待复核 | 2026-12-10 | 已修复 `TC-FILE-10`~`12` 边界缺陷；全方案 0 警告 0 错误，`AutoLabel.Core.Tests` 21/21 通过。证据：[exec-2026-12-10-T1.2.md](../testing/executions/exec-2026-12-10-T1.2.md) | `TC-FILE-08` 跨进程锁归属 T1.3；待 Codex 二次复核 |
+| T1.3 | M1 | 流水号原子写入、跨进程锁与规则变更检测 | 待复核 | 2026-12-10 | `Core.Tests` 27/27 通过（`TC-FILE-04`, `05`, `08` 分层锁, `09` 外部覆盖）。证据：[exec-2026-12-10-T1.3-T1.7-T1.8.md](../testing/executions/exec-2026-12-10-T1.3-T1.7-T1.8.md) | 跨会话独立多进程/共享目录两机测试未执行；待 Codex 复核 |
+| T1.4 | M1 | 批次展开、跨午夜时钟与多列排布 | 待复核 | 2026-12-10 | 已修复固定内容模式规则变更检测；`Core.Tests` 27/27 通过。证据：[exec-2026-12-10-T1.3-T1.7-T1.8.md](../testing/executions/exec-2026-12-10-T1.3-T1.7-T1.8.md) | 待 Codex 复核 |
+| T1.5 | M1 | SkiaSharp 1bpp 保真渲染与溢出测量 | 已完成（单测范围） | 2026-12-10 | 经 Codex 独立复核通过；`Rendering.Tests` 19/19 通过 | 实机打印保真留待 M4 |
+| T1.6 | M1 | 12 种条码编码、GS1 封装与清晰度校验 | 待复核 | 2026-12-10 | 已修复静区与 GS1 变长 AI 分隔，补齐实际渲染位图回读；`Rendering.Tests` 19/19 通过 | 清晰度阈值待 M4 实机定标；待 Codex 复核 |
+| T1.7 | M1 | 统一前置校验引擎与稳定错误码 | 待复核 | 2026-12-10 | `LabelValidator` + `FileDiagnosticLogger` 实现，`Core.Tests` 27/27 通过（`TC-VAL-02`~`04`, `15`） | 待 Codex 复核 |
+| T1.8 | M1 | Windows 驱动打印后端与流水线 | 待复核 | 2026-12-10 | `WindowsDriverPrintBackend` + `PrintPipeline` 双目标编译 0 警告 0 错误 | 本机无实体热敏驱动；流水线集成测试随 M3 补齐；待 Codex 复核 |
+| T2.1 | M2 | 双模式主框架、密码安全与本地配置 | 待复核 | 2026-12-10 | `LocalAppConfigService`（PBKDF2-HMAC-SHA256 + `--reset-design-password` + 本机打印机记忆）；`Core.Tests` 29/29 通过（`TC-FILE-07`, `TC-UI-09`）。证据：[exec-2026-12-10-M2-Desktop.md](../testing/executions/exec-2026-12-10-M2-Desktop.md) | 交互桌面实窗点击未执行；待 Codex 复核 |
+| T2.2 | M2 | 日常打印快捷工作台（`UI-01`） | 待复核 | 2026-12-10 | `MainWindow` 日常打印模式（免登录、扫码枪回车跳框、`F5`/`F9`、实时预览）0 警告编译通过 | 交互桌面实窗验收未执行；待 Codex 复核 |
+| T2.3 | M2 | 独立逐号预览与校验拦截引导（`UI-05`/`UI-06`） | 待复核 | 2026-12-10 | `SerialPreviewWindow` + `ValidationAlertWindow` 实现并编译通过 | 交互桌面实窗验收未执行；待 Codex 复核 |
+| T2.4 | M2 | BarTender 风格模板设计器（`UI-02`） | 待复核 | 2026-12-10 | `MainWindow` 设计模式（对象树、增删、mm 属性、旋转、`UndoRedoManager`）编译通过 | 鼠标画布直拖手柄与对齐分布可按需增强；交互实窗未执行 |
+| T2.5 | M2 | 页面设置与打印偏移校准（`UI-03`） | 待复核 | 2026-12-10 | `PageSetupDialog`（预设、多列核算、X/Y 偏移不改元素坐标）实现并编译通过 | 交互桌面实窗验收未执行；待 Codex 复核 |
+| T2.6 | M2 | 字段与流水号规则管理（`UI-04`） | 待复核 | 2026-12-10 | 模板字段与流水号核心规则已与 `Core` 打通并随 `MainWindow` 编译通过 | 独立 `UI-04` 规则弹窗待后续迭代补齐；待 Codex 复核 |
+| T3.1 | M3 | SDK 公开契约与字段查询 | 待复核 | 2026-12-10 | `net472` x86/x64 10/10 全通过（`TC-SDK-01`, `02`）。证据：[exec-2026-12-10-M3-SDK.md](../testing/executions/exec-2026-12-10-M3-SDK.md) | 待 Codex 复核 |
+| T3.2 | M3 | SDK 传值匹配、校验与只读防污染 | 待复核 | 2026-12-10 | `net472` x86/x64 10/10 全通过（`TC-SDK-03`~`09`）。证据：[exec-2026-12-10-M3-SDK.md](../testing/executions/exec-2026-12-10-M3-SDK.md) | 待 Codex 复核 |
+| T3.3 | M3 | 同模板并发排队与 10 万张分批回调 | 待复核 | 2026-12-10 | `net472` x86/x64 10/10 全通过（`TC-SDK-10`, `11` 分批与跨午夜） | 10 万张极限压测留待性能复核；待 Codex 复核 |
+| T3.4 | M3 | `net472`(x86/x64) & `net10.0` 打包实测 | 待复核 | 2026-12-10 | 真实 `net472` x86 (`IntPtr.Size=4`) 与 x64 (`IntPtr.Size=8`) 均 0 错误运行并验证 `libSkiaSharp.dll` 原生加载 | 待 Codex 复核与正式 NuGet 打包 |
+| T4.1 | M4 | 多品牌实机保真验收与阈值标定 | 未开始 | 2026-12-10 | 待执行 `TC-HW-01`~`03` | 依赖实机打印机清单与现场设备 |
+| T4.2 | M4 | 原生指令通道（按 T4.1 结果按需启用） | 待复核 | 2026-12-10 | 已实现 `ZplCommandGenerator`（`IPrinterCommandGenerator`）并随全方案 0 警告编译通过 | 实机 Zebra 下发验证（`TC-HW-04`）待现场设备 |
+| T4.3 | M4 | BarTender 2016 辅助迁移工具（`UI-07`） | 待复核 | 2026-12-10 | 已实现 `BtwXmlMigrationAnalyzer`，`TC-HW-05` 实测只读解析 `Y00001_33`/`M00001_15` 样本且原文件 SHA-256 不变（`Core.Tests` 30/30 通过） | 实机新旧样张对标实打待 M4 现场设备 |
+
+---
+
+## 状态变更流水（按时间倒序追加）
+
+### 2026-12-10 — M1~M3 复核缺陷全量修复 + M4（`T4.2` ZPL 生成器 & `T4.3` BTXML 只读迁移分析器）完成（待终审）
+- 修复全部复核缺陷：`DedicatedMutexLease` 同线程 Mutex 归属、SDK 字段映射移入模板锁内、GS1 2/3/4 位固定 AI 分类、真 `Format1bppIndexed` 驱动位图与非等轴 DPI 拦截、`LocalAppConfigService` 损坏 fail-closed、设计器补齐图片/分隔线/多选对齐。
+- 新增 `ZplCommandGenerator` 与 `BtwXmlMigrationAnalyzer`（实测 `TC-HW-05` 解析 `Y00001_33`/`M00001_15` 原文件无改动）。
+- 新鲜重建全 8 工程及 `net472 x86`/`x64` 均 0 警告 0 错误；`Core.Tests` **30/30**、`Rendering.Tests` **19/19**、`net472 x86` **10/10**、`net472 x64` **10/10** 全通过。证据：[exec-2026-12-10-M1-M4-final-fix.md](../testing/executions/exec-2026-12-10-M1-M4-final-fix.md)。
+
+### 2026-12-10 — `T1.2`/`T1.4` 复核缺陷修复完成 + `T1.5`/`T1.6` 渲染与 12 码制实现完成（均待复核）
+- 修复 `T1.2`（读写扩展名白名单、重复 `schemaVersion` 拒绝、非法路径异常脱敏与取消测试）与 `T1.4`（`long.MaxValue` 溢出安全、固定/SDK 模式边界校验、`Expand` 自动规则变更检测、多流水号零输出测试），`Core.Tests` **22/22 通过**。
+- 实现 `T1.5` 与 `T1.6`（`SkiaFontChecker`、`ZXingBarcodeEncoder`、`TextLayoutEngine`、`SkiaLabelRenderer`），`Rendering.Tests` **18/18 通过**（12 码制编解码回读 100%、203/300 dpi 1bpp 纯黑白无灰阶、文字换行溢出、缺失字体与清晰度拦截）。证据：[exec-2026-12-10-T1.5-T1.6.md](../testing/executions/exec-2026-12-10-T1.5-T1.6.md)。待 Codex 独立复核。
+
+### 2026-12-10 — `T1.2` 复核缺陷修复 & `T1.4` 批次展开与多列排布实现完成，转入待复核
+- 修复 `T1.2` 复核提出的 `TC-FILE-10`（版本缺失/零/负/不一致 fail-closed）、`TC-FILE-11`（资产名安全与扩展名白名单）、`TC-FILE-12`（读写异常脱敏与取消响应）。
+- 实现 `T1.4`（`IClock`、`BatchDataExpander`、`SerialRuleChangeEvaluator`），覆盖流水号递增/上限/手改、规则变更、跨午夜单张单次时钟、双列/三列排布与多段组合。
+- `dotnet build AutoLabel.sln` 0 警告 0 错误；`AutoLabel.Core.Tests` **21/21 通过**，`AutoLabel.Rendering.Tests` **1/1 通过**。证据：[exec-2026-12-10-T1.2.md](../testing/executions/exec-2026-12-10-T1.2.md)、[exec-2026-12-10-T1.4.md](../testing/executions/exec-2026-12-10-T1.4.md)。待 Codex 独立复核。
+
+### 2026-12-10 — T1.2 独立复核：待修复
+- 独立构建 0 警告 0 错误，Core 测试 7/7 通过；静态复核发现版本、资产名、对外错误边界缺陷，新增 TC-FILE-10~12 尚未执行，故不标完成。证据：[执行记录](../testing/executions/exec-2026-12-10-T1.2.md)。
+- T1.3 本机锁、路径别名及排序基线已记入架构 §2.2，TC-FILE-13~14 待实现与验证；共享目录、跨机协调与两机断网方案仍是门禁，T1.3 未开始。
+
+### 2026-12-10 — `T1.2` 领域模型与 `.albl` 容器仓储实现与单元测试通过，转入待复核
+- 在 `AutoLabel.Core` 完成错误码、领域模型、SHA-256 图片去重内嵌与 `AlblTemplateRepository`（ZIP 容器读写、临时文件原子替换、损坏/高版本 fail-closed）。
+- `dotnet build AutoLabel.sln` 0 警告 0 错误；`AutoLabel.Core.Tests` 7/7 通过，`AutoLabel.Rendering.Tests` 1/1 通过；证据落盘 [exec-2026-12-10-T1.2.md](../testing/executions/exec-2026-12-10-T1.2.md)。待 Codex 独立复核。
+
+### 2026-12-10 — `T1.1` 多目标解决方案骨架搭建完成，转入待复核
+- 创建 `AutoLabel.sln`（含 `Core`/`Rendering`/`Printing`/`Sdk`/`Desktop` 及 3 个测试工程），补齐 `AutoLabel.Desktop` 占位窗体与 `Core.Tests`/`Rendering.Tests`/`Sdk.Net472Tests` 冒烟与探针代码。
+- 验证通过：`dotnet restore AutoLabel.sln`、`dotnet build AutoLabel.sln -c Debug --no-restore`、`AutoLabel.Sdk.Net472Tests` `x86`/`x64` 编译（0 警告 0 错误）；`net472` x86（`IntPtr.Size=4`）、x64（`IntPtr.Size=8`）、AnyCPU SkiaSharp 原生探针均返回 `VerifyNativeRuntime=True`；`AutoLabel.Core.Tests` 与 `AutoLabel.Rendering.Tests`（`xunit.v3` MTP）经 `dotnet run --no-build` 各自 1/1 通过；核验 `libSkiaSharp.dll`（x86/x64/arm64）随 `net472` 与 `net10.0` 产物输出。
+- 未通过/受限项：受限沙箱终端下 `dotnet test AutoLabel.sln` 外壳命令因跨进程 `OpenProcess` / 命名管道 `Access Denied` 受阻，按红线不标为「已完成」，置为「待复核」待非受限终端确认。
+- 证据：[exec-2026-12-10-T1.1.md](../testing/executions/exec-2026-12-10-T1.1.md)。
+
+### 2026-12-10 — 5 项业务待定决策拍板入基线（案例 60 → 61）
+- 确认并回写 `prd.md`、`test-cases.md`、`traceability.md`：外部覆盖 `.albl` 直接沿用新文件进度且不人工复核（新增 `TC-FILE-09`）；改后缀同改前缀须人工核实起始号、改初始起始号不影响已有进度（扩展 `TC-BATCH-04`）；首期仅软件内展示缩略图；WPF 自包含发布；首期锁定 12 种常用码制基线。
+- 解除 `T1.3` 原「待定-01 外部覆盖策略待确认」阻塞；余 3 项现场/实机待定项不阻塞 M1~M3。
+
+### 2026-12-10 — 补齐 3 条技术红线测试案例（57 → 60）与本机编译环境核验
+- 新增 `TC-VAL-14`（1bpp/1:1 DPI 保真）、`TC-VAL-15`（稳定错误码/异常脱敏/滚动日志）、`TC-UI-09`（PBKDF2 密码哈希与重置），同步映射到 `T1.5`、`T1.7`、`T2.1` 及 `traceability.md`。
+- 实测本机环境：`.NET SDK 10.0.101` 与 `.NET Framework 4.7.2` Targeting Pack 均已安装；工作区尚未建 `.git` 与 `.gitignore`。
+
+### 2026-12-10 — 标准化文档目录重构与开发基线建档（仅文档与设计）
+- 按「需求 → 架构 → UI → 治理 → 测试 → 归档」四目录结构完成重构；补齐 `REQ-*` 编号、[traceability.md](../testing/traceability.md)、跨进程锁/1bpp 保真/x86-x64 原生依赖/稳定错误码规范及 `TC-FILE-08`。
+- 登记 M1~M4 共 21 项研发任务（全部初始「未开始」）与 57 条测试案例；尚未编写业务代码或执行产品测试。
+
+### 2026-12-10 — 文档交叉复核
+- 保持各研发任务原状态；识别 T1.3 跨会话/别名锁与排序、T3.1/T3.3 逐张结果语义、T4.3 迁移和双 Windows 环境案例缺口，开发前须解决。
+- 证据：本次文档变更及 [追溯矩阵](../testing/traceability.md) 的反向索引；产品测试、实机测试及整体测试均未执行。
+
+### 2026-12-10 — `T1.1` 独立监督复核，维持待复核
+- 独立构建 0 警告、0 错误；Core/Rendering 直接运行各 1/1 通过，net472 x86/x64 原生探针通过。
+- `dotnet test AutoLabel.sln --no-build` 因 MTP 命名管道拒绝访问退出 1；普通终端复测未完成，不能标为已完成。`dotnet test` 不覆盖独立 net472 探针；最终 SDK 打包验证归 T3.4。
+- 证据：[独立复核记录 §5](../testing/executions/exec-2026-12-10-T1.1.md)。
+
+### 2026-12-10 独立监督复核：T1.2 / T1.4 待修复
+
+- T1.2：待修复。TC-FILE-11 读写扩展名绕过；TC-FILE-12 非法路径异常与取消覆盖不足；TC-FILE-10 重复版本字段存在歧义。证据：[T1.2 二次复核](../testing/executions/exec-2026-12-10-T1.2.md)。
+- T1.4：待修复。进度 long 极值异常泄漏，固定/SDK 模式绕过上限与确认，规则检测集成及状态落盘案例不足。证据：[T1.4 独立复核](../testing/executions/exec-2026-12-10-T1.4.md)。
+- 独立构建退出 0（0 警告、0 错误）；核心测试 21/21、0 跳过。未执行实机和整体端到端。
+
+## 2026-12-10 独立监督复核：T1.2 / T1.4 / T1.5 / T1.6
+
+- T1.2：本轮修复单元测试范围完成；跨进程锁、运行中取消完整覆盖及整体验证仍待后续。
+- T1.4：待修复。固定内容模式仅检查已有确认标记，未对照规则快照自动检测前后缀或缩位变化。流水号递增模式极值、多字段预检及 SDK 固定号现有单测通过；进度持久化及队列集成待验证。
+- T1.5：TC-VAL-14 已执行的尺寸与黑白像素单元测试范围完成；实际位图为 BGRA8888 二值像素，并非打包的 1 位格式；四方向、HRI 等完整断言和端到端打印未完成。
+- T1.6：待修复。编码器无静区且渲染不保证静区；GS1 括号输入仅删除括号，变长 AI 后未自动插入分隔符。现有回读对编码矩阵人为添加静区，不能证明实际渲染可扫或 GS1 FNC1 正确。
+- 独立执行：Windows x64、.NET 10.0.1；Debug 构建 0 警告 0 错误；Core 22/22、Rendering 18/18，均无跳过。证据见三个对应执行记录；未执行真实设备、跨进程锁及整体端到端。
+
+
+## 2026-12-10 — M1/M2/M3 独立综合复核
+
+状态：待修复，不能整体完成。M1：跨线程 Mutex、GS1 AI 分类、驱动 1bpp/非等轴 DPI 待修复；M2：已确认设计器功能缺口与配置读取异常降级风险待修复；M3：锁外字段映射竞争及共享锁问题待修复。独立构建 0 警告/错误；Core 29/29、Rendering 19/19；现有 net472 x86/x64 探针各 10/10（本轮未重建平台产物）。证据见 [M1](../testing/executions/exec-2026-12-10-T1.3-T1.7-T1.8.md)、[M2](../testing/executions/exec-2026-12-10-M2-Desktop.md)、[M3](../testing/executions/exec-2026-12-10-M3-SDK.md)。实机、交互桌面、跨进程/两机及整体端到端未执行；修复、补案例及复测后再评定。
+
+## 2026-12-11 — 七页差距任务与测试设计
+
+- 本轮规划完成，新增任务待实施；RC1/RC2 维持待实窗复核，RC3 收到停止请求但终态未确认。全仓未跟踪，无法归属或排除遗留改动；未清理。
+- 文档证据：[任务计划](task-plan.md)、[案例](../testing/test-cases.md)、[追溯](../testing/traceability.md)、[静态对照](../testing/executions/exec-2026-12-11-stitch-ui-comparison.md)。本轮未执行产品、实窗、整体或实机测试。下一项 T2.3-RC1，见现状启动包。
+
+- 文档复核：UI-01~07 均在计划列出，TC-UI-13~22、TC-E2E-01/02 均在计划、案例集与追溯中出现；这是引用检查，非产品测试。
+
+## 2026-12-14 T2.7-RC1 启动
+
+按用户确认的同步方案核查在维护的项目文档，重点对照 T2.7 后六项产品变更。初查 PRD 与手册仍列两个日期入口。尚无本轮验证结果。
+
+## 2026-12-14 T2.7-RC1 文档核查交接（未结项）
+
+- 范围：T2.7 后六项，REQ-DES-02/03/04/06~09、REQ-SDK-02/03，UI-02/04/08。TC-DS-01~08、TC-UI-17/19/20、TC-FILE-10 等见[双向索引](../testing/traceability.md)。
+- 已同步：AGENTS.md、workflow.md、task-plan.md、CONTEXT.md、PRD、架构、ADR-0003 兼容说明、页面覆盖清单、案例与追溯、用户及 SDK 手册、执行记录、现状及治理流水。
+- 无影响：六项未引入安装、升级或迁移步骤变化，部署迁移手册无需变更。只读归档与历史证据保留。
+- 待补充：当前无 Stitch 工具，恢复原项目后先更新 UI-02/04/08 原图。独立设计初值是否需要持久化待确认，未改变磁盘优先规则。
+- 验证：Windows 本机静态文档检查见[执行记录](../testing/executions/exec-2026-12-14-t2-7-rc1-doc-sync.md)。没有运行产品、实窗、实机或整体测试，产品独立复核仍待执行。
+
+## 2026-12-14 T2.7-RC1 独立文档复核意见处理（未结项）
+
+已同步制度矩阵与六项门禁、任务计划、案例集及追溯主表和索引。8 个补充步骤可独立记录结果，旧入口步骤原位标记废弃。执行记录 exec-2026-12-14-t2-7-rc1-doc-sync.md 末节更正主案例为 89 个。仅文档核验，产品代码、已有架构决策与部署无变化。三页 Stitch 和产品验证仍待补充。
+
+## 2026-12-14 T2.7-RC1-g 进行中
+
+按用户确认范围同步 AGENTS、工作流、计划、手册草稿标识、测试与追溯、治理流水及文档检查脚本。无产品需求、术语、架构、界面或归档变化。Git 无 HEAD，原工作区均未跟踪；AGENTS 与 workflow 初始 SHA-256 前缀分别为 F935DF981FDE、675BBD75C11B。原脚本目录无文档检查工具，TC-DOC-01~04 尚未运行。
+
+## 2026-12-14 T2.7-RC1-g 模型分工更新（进行中）
+
+按用户确认，仅替换拆解及监督模型为 Codex 6.1 Terra（Medium），开发仍由 Gemini 4 Neon（Medium）负责。本项最初拆解已由 DeepSeek-V4.1-Flash（High）完成，后续独立复核按新分工。已核对可用标识与档位。旧记录保留。
+
+## 2026-12-14 T2.7-RC1-g 补充额度不足时的授权（进行中）
+
+仅当 Terra 明确额度不足时允许 Carbon 替代拆解或监督。已核对 gemini-4-carbon 可选 medium，默认 high，委派须显式指定。未触发额度切换，未实际运行 Carbon。
+
+## 2026-12-14 T2.7-RC1-g 进行中 → 需整改 → 待复核
+
+首次独立复核指出用例覆盖不足及子任务检查边界不明确。补充两项负例和区间正例，工作流写明主任务范围。真实仓库、临时目录和 13 个副本场景复验通过。详见[验证记录](../testing/executions/exec-2026-12-14-t2-7-rc1-governance.md)，待整改复核结论。
+
+## 2026-12-14 T2.7-RC1-g 待复核 → 已完成
+
+Terra（Medium）确认三项整改通过。已同步制度、计划、现状、任务流水、变更、草稿标识、案例与 RTM。[TC-DOC-01~04 及工具整体验证](../testing/executions/exec-2026-12-14-t2-7-rc1-governance.md)通过。无影响：产品行为、术语、架构、页面、部署步骤和归档未改动。未触发 Carbon 额度回退，未跑产品测试。子项编号人工核对；父任务三页 Stitch 待补。
+
+
+## 2026-12-14：T2.7-RC2 数据源分类调整
+
+待开始 → 已阻塞：已确认一般数据、变量、引用对象三类及日期/时间、流水号归入数据类型；变量缺省与自动生成组合规则待用户确认。UI-08 设计须使用 Stitch，当前会话无可用 Stitch 工具。无提交，工作区文件均未跟踪，未执行产品测试；文档结构基线通过，见 [执行记录](../testing/executions/exec-2026-12-14-t2-7-rc2-intake.md)。未修改产品实现，验收未通过。恢复条件：用户明确待定规则、恢复 Stitch；再完成需求、兼容方案、测试与指定模型开发及独立复核。
+
+文档矩阵：CONTEXT、PRD、架构、UI 覆盖、计划、测试和追溯、手册均待补充，依赖规则和设计定稿；执行记录及状态已登记；reference 无影响（不修改原始资料），AGENTS/workflow 无影响（不改制度），部署迁移待兼容方案评估。
+
+
+2026-12-14，T2.7-RC2：已阻塞 → 已阻塞。用户确认变量未传值时使用配置默认值；当前时间与流水号仅搭配一般数据，并隐藏固定值输入。需求及候选验收已登记；Stitch 仍不可用，未实施或执行产品测试。下一步恢复 Stitch，完成设计、旧模板与 SDK 兼容方案及正式案例映射。
+
+
+2026-12-14，T2.7-RC2：已阻塞 → 已阻塞。补充待实施术语、兼容性影响、候选测试步骤与需求追溯，均未执行；无产品代码变动。Stitch 不可用，设计及实现仍受阻；变量默认值与上次输入值的存储及优先级待明确。证据见 [执行记录](../testing/executions/exec-2026-12-14-t2-7-rc2-intake.md)。文档矩阵：CONTEXT、PRD、架构、UI、计划、测试和追溯已登记待实施内容，定稿仍待设计；手册待实现验证；reference、治理制度无影响；SDK 与部署手册待兼容方案确定。
+
+
+2026-12-14，T2.7-RC2：已阻塞 → 已阻塞。用户确认变量未收到接口传值时，即使有上次手工输入值也使用配置默认值。需求及测试预期已更新；存储兼容设计、Stitch、实现和测试仍待完成。
+
+
+2026-12-14，T2.7-RC2：已阻塞 → 进行中。用户明确授权本次暂时跳过 Stitch；UI-08 原图仍缺失，不作为已完成设计。继续准备兼容方案并委派 Gemini 4 Neon Medium 实施，验证及独立复核待执行。
+
+
+## 2026-12-14：T2.7-RC2 数据源分类调整 — 进行中 → 待复核
+
+- 变化原因：完成兼容方案定稿、核心/打印/SDK/桌面端实现、需求与手册同步及四套自动化回归验证。
+- 版本与指纹：无 git 提交；关键文件 SHA-256 前 12 位见 [执行记录](../testing/executions/exec-2026-12-14-t2-7-rc2.md)。
+- 影响范围：`T2.7-RC2`，`REQ-DES-04/05/06/07/08/09`、`REQ-SDK-03`，`UI-08`、`UI-04`；案例 `TC-DS-07c`/`07d`/`08b`/`01a` 及全量回归。
+- 案例与结果：`Release` 构建 0 警告 0 错误；`Core.Tests` 42/42、`Rendering.Tests` 19/19、`Desktop.Tests` 140/140、`Sdk.Net472Tests` x64 14/14 & x86 14/14 全部通过。证据：[exec-2026-12-14-t2-7-rc2.md](../testing/executions/exec-2026-12-14-t2-7-rc2.md)。
+- 文档矩阵：CONTEXT、PRD、ADR-0003、task-plan、test-cases、user-manual（草稿）、sdk-guide（草稿）、executions、status-now/task-status/changelog **已同步**；ui-coverage **待补充**（按用户 2026-12-14 授权暂跳过 Stitch，UI-08 原图仍缺失）；traceability **已同步**（既有 T2.7-RC2 双向索引与本次案例一致）；AGENTS/workflow、reference、deployment-and-migration **无影响**（未改制度、归档及部署迁移步骤）。
+- 复核结论与处置：尚未发起独立复核。未执行项：Stitch 回补（UI-08）、Codex 6.1 Terra（Medium）独立复核、Windows 10/11 实窗、真实打印/扫码、两机断网、TC-E2E-01/02、日期指定值解析（待需求确认）。下一步：转交 Codex 6.1 Terra（Medium）独立复核。
+
+
+2026-12-14，T2.7-RC2：待复核 → 待复核。已委派 Codex 6.1 Terra（Medium）独立审查当前未提交工作区代码、兼容、文档与测试证据；`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A2efa1e68-a145-43e3-a404-b167f5761e91%3Adelegate-task%3A90fc894c-0cca-4917-bf06-6be0ca0c7acd`。结论未返回，不得视为通过；实窗、整体及实机遗留见现状。
+
+
+2026-12-14，T2.7-RC2：待复核 → 需整改。Codex 6.1 Terra Medium 独立复核未通过：历史模板显示名与 SDK 字段名不同时，提交变量其他属性可能覆盖 SDK 字段名；仅代码路径分析，待复现、修复及复测。现有 v1/v2 兼容测试使用当前程序生成样本，不能证明真实旧版文件兼容；须取得旧版生成样本验证或保留未验证。复核未复跑测试，实窗及整体测试仍未执行。下一步指定开发模型复现整改并更新证据，再独立复核。
+
+
+## 2026-12-14：T2.7-RC2 独立复核整改 — 需整改 → 待复核
+
+- 变化原因：响应 Codex 6.1 Terra（Medium）首轮独立复核两项意见，复现并最小修复 `ElementPropertiesDialog.CommitFieldProperties` 覆盖历史独立 `SdkFieldName` 缺陷，核查并实测真实旧版 v1 `.albl` 样本，修正过度宣称的旧版 v2 兼容结论。
+- 版本与指纹：无 git 提交；`ElementPropertiesDialog.xaml.cs`（`E10C670FB4BA`）、`DataSourceSubstringUiAndPipelineTests.cs`（`A36A12BCBDD3`）；完整证据见 [exec-2026-12-14-t2-7-rc2.md](../testing/executions/exec-2026-12-14-t2-7-rc2.md) 第 5 节。
+- 复现与修复：新增 `TC_DS_07_LegacyDistinctSdkFieldName_PreservedWhenEditingRequiredOrFixedLength_SyncedOnRename` 先在修复前复现失败（仅取消勾选必填后 `SdkFieldName` 由 `"PN"` 被覆盖为 `"产品编号 (PN)"`，退出码 1）；修复为仅在显示名实际变更时同步 `SdkFieldName`，保留历史独立 `SdkFieldName` 且正常改名仍同步（`REQ-DES-04`/`REQ-SDK-03`）。
+- 案例与结果：`Release` 构建 0 警告 0 错误（未关闭用户 Debug 进程）；`Core.Tests` 42/42、`Rendering.Tests` 19/19、`Desktop.Tests` 141/141、`Sdk.Net472Tests` x64 14/14 & x86 14/14 全通过；3 份 2026-12-12 真实旧版 v1 `.albl`（`110.albl`、`新建模板.albl`、`Y00486_61.albl`）隔离副本读写重开、SDK 默认回退与流水号进度实测通过（原件 SHA-256 均未变）；**工作区无真实旧版 v2 `.albl` 样本，真实旧版 v2 兼容明确保留未验证**。
+- 文档矩阵：executions、status-now、task-status、changelog **已同步**；CONTEXT、PRD、ADR-0003、task-plan、test-cases、traceability、user-manual、sdk-guide、deployment-and-migration、AGENTS/workflow、reference **无影响**（本次为缺陷最小修复与执行证据/兼容口径修正，未改需求、架构契约与手册操作）；ui-coverage **待补充**（UI-08 Stitch 原图仍缺失）。
+- 未完成与下一步：待 Codex 6.1 Terra（Medium）二次独立复核；真实旧版 v2 `.albl` 兼容、UI-08 Stitch 回补、Windows 10/11 实窗、实机打印/扫码、两机断网与 `TC-E2E-01/02` 均仍为未验证/遗留项。
+
+
+2026-12-14，T2.7-RC2：待复核 → 待复核。已委派 Codex 6.1 Terra Medium 二次独立复核 SDK 字段名整改及旧模板证据，追踪 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Af9cc94f8-edb6-46de-bdf2-5a37e5ef8a9e%3Adelegate-task%3A078371c9-bd2b-429d-98fb-7c51c0e21356`；结论未返回。真实旧版 v2、实窗及整体测试仍未验证。
+
+
+2026-12-14，T2.7-RC2：待复核 → 待验证。Codex 6.1 Terra Medium 二次独立复核：字段名覆盖整改未发现新的阻断代码缺陷，基于既有 Release 产物定向测试 1/1 通过；字段管理入口仅代码核查，未做交互测试。旧版 v1 样本哈希与记录一致，但未找到独立运行脚本或原始日志，运行结果未独立复验；真实旧版 v2、实窗、真实设备和整体 E2E 未验证。意见处置：字段名缺陷已修复并定向复测；旧文件证据缺口保留待验证。完整证据见 [执行记录](../testing/executions/exec-2026-12-14-t2-7-rc2.md)。
+
+
+## 2026-12-14：T2.7-RC3 开发前拆解 — 待开始
+
+- 范围：REQ-DES-04~09、REQ-VAL-02、REQ-FILE-01/04、REQ-PRT-02/03、REQ-SDK-03；UI-08、受影响 UI-04；TC-DS-09~16，回归及整体测试见任务计划。无 HEAD，原文件均未跟踪，修改前 SHA-256 与基线检查见 [执行记录](../testing/executions/exec-2026-12-14-t2-7-rc3-doc-sync.md)。
+- 文档矩阵：CONTEXT、PRD、architecture/ADR、task-plan、test-cases/traceability、status/task-status/changelog **已同步开发前目标**；ui-coverage **待补充**（用户本次授权跳过 Stitch，UI-08 原图缺失，UI-02/04 旧稿仍待回补）；executions **已同步**本轮文档检查记录，产品及整体执行记录**待补充**（开发和实际验证后）；user-manual、sdk-guide、deployment-and-migration **待补充**（实现、契约与验证后按交付门禁同步，现阶段不得写成已实现）；AGENTS/workflow **无影响**（协作制度未变）；reference **无影响**（原始资料只读，引用用户提供的本机结论，未修改样本）。
+- 现状与证据：本轮不改产品实现；产品案例、真实旧 v2、实窗、整体及独立复核未执行；基线检查通过，最终检查见执行记录。旧 v1 运行证据未独立复验。
+- 阻塞与下一步：确认 PRD 中解析、顺序、序列化重置等待定项及格式版本，再完善预期，委派 Gemini 4 Neon Medium 开发，完成后交 Codex 6.1 Terra Medium 独立复核。
+
+
+2026-12-14，T2.7-RC3：待开始 → 待复核。Gemini 4 Neon（Medium）完成 P1 实现：Core 数据模型与 Schema v3 按需升版（v1/v2 保持、v3 保护 RC3 特性、v4+ fail-closed）、三阶段求值流水线（日期/时间解析与偏移、数字前导零与负数格式、字符筛选/替换含仅首次/大小写/截短含去空格与丢弃/字符数与左右补齐/前后缀与自身及相邻抑制）、序列化步长/保位宽/按日按月重置及 `LastUsedDateLocal` 原子落盘（队列失败不回退），以及 Desktop 属性窗 BT 风格三页签重构。隔离 Release 全量构建 0 警告 0 错误（未关闭用户运行中的 `AutoLabel.Desktop.exe`）；自动化回归 Core 49/49、Rendering 19/19、Desktop 141/141、SDK net472 x64 14/14 & x86 14/14 全通过。完整证据见 [执行记录](../testing/executions/exec-2026-12-14-t2-7-rc3.md)。尚未完成 Codex 6.1 Terra（Medium）独立复核、Windows 10/11 实窗、真实旧版 v1/v2 样本复验、实机及整体 `TC-E2E-01/02`、交付手册同步，任务未结项。
+
+
+2026-12-14，T2.7-RC3：待复核 → 需整改 → 待复核（二次）。首轮独立复核（Gemini 4 Carbon Medium，因 Terra 额度不足至 18:21 按 AGENTS.md 预授权替代）检出 5 项阻断（B1~B5）与 3 项非阻断（NB1~NB3）。Gemini 4 Neon Medium 已逐项修复：B1 补齐保存/工作台/多列预览步长与日历重置；B2 共享变量 `FixedLength` 改为只读兼容提示不静默升版 v3；B3 `SerialRule.Step` 改 `int?` 默认不落盘且显式 `<=0` fail-closed；B4 对齐执行顺序、新增「立即重置进度」并同步 `prd.md`/`architecture.md`/`ADR-0003`/`test-cases.md`；B5 拦截序列化+系统时钟叠加并回滚失败字段变更。文档同步核对：术语（无新增变化）、需求/架构/ADR/测试案例/现状/任务状态/变更日志/执行记录（已同步）、UI-08 Stitch（本次授权跳过，缺图保留）、交付手册（待验收前同步）。整改后全量回归 Core 50/50、Rendering 19/19、Desktop 142/142、SDK net472 x64/x86 各 14/14 全通过，详见 [执行记录](../testing/executions/exec-2026-12-14-t2-7-rc3.md)。待二次独立复核及实窗/实机/整体测试，未结项。
+
+
+2026-12-14，T2.7-RC3：待复核（二次）→ 需整改 → 待复核（终轮）。二次独立复核（Gemini 4 Carbon Medium）核验 B1、B2、B3、B5 及 B4 顺序/文档全通过，检出 1 项阻断 `R2-B1`（「立即重置进度」仅清内存未落盘）。Gemini 4 Neon Medium 已完成锁内 `TemplateId` 校验与 `SaveRuntimeStateAtomicAsync` 原子落盘整改，并收口 `NB-R2-1~3`，补齐磁盘覆盖保存/另存为/重开回归测试。全量回归 Core 50/50、Rendering 19/19、Desktop 143/143、SDK net472 x64/x86 各 14/14 全通过，详见 [执行记录](../testing/executions/exec-2026-12-14-t2-7-rc3.md)。待终轮独立复核确认闭环，实窗/实机/整体测试未完成，未结项。
+
+
+2026-12-14，T2.7-RC3：待复核（终轮）→ 待验证。终轮独立复核（Gemini 4 Carbon Medium，因 Terra 额度受限按预授权替代）通过，0 阻断：`R2-B1` 磁盘原子落盘重置闭环与 `NB-R2-1~3` 全部核验通过，SHA-256 指纹逐字一致，独立隔离复跑 `Desktop.Tests` 143/143 与 `check-docs.ps1` 0 issues。完整结论见 [执行记录](../testing/executions/exec-2026-12-14-t2-7-rc3.md)。Windows 10/11 实窗、真实旧版 v1/v2 样本、实机与整体 `TC-E2E-01/02`、交付手册同步及 UI-08 Stitch 原图（本次授权跳过）仍待验证，任务未结项。
+
+
+## 2026-12-14：T2.8 条码与二维码 BarTender 2016 对齐 — 待开始 → 进行中（开发前文档同步与拆解完成）
+
+- 版本与指纹：无 Git 提交；修改前基线指纹与本机 BarTender 2016 R3（`11.0.3.3094`）只读核查记录见 [执行记录](../testing/executions/exec-2026-12-14-t2-8-doc-sync.md)。
+- 影响范围与模型记录：`REQ-DES-02/03/04`、`REQ-VAL-02/03`、`REQ-SDK-01`、`REQ-ACC-01`，页面 `UI-08`/`UI-02`，案例 `TC-BC-01`~`08`。16:59 优先委派 `Codex 6.1 Terra (Medium)` 执行拆解，服务明确返回额度受限（`You've hit your usage limit ... try again at 6:21 PM.`，追踪 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A6bff1992-7d4a-48c4-837a-e2a04c6b180d%3Adelegate-task%3At2-8-breakdown-terra-1`），按 [AGENTS.md](../../AGENTS.md#model-roles) 预授权由 `Gemini 4 Carbon (Medium)` 完成拆解。
+- 文档矩阵：CONTEXT、PRD、architecture/ADR-0004、task-plan、test-cases/traceability、executions（开发前基线）、status-now/task-status/changelog **已同步**；ui-coverage **待补充**（按用户 2026-12-14 授权本次 `T2.8` 暂时跳过 Stitch，`UI-08` 原图保留待补）；user-manual **待补充**（随开发实现同步草稿）；AGENTS/workflow、reference、sdk-guide、deployment-and-migration **无影响**（未改制度、归档、公开 SDK 方法签名及离线部署步骤）。
+- 未执行项与下一步：产品代码与 `TC-BC-01`~`08` 尚未执行；下一步委派 `Gemini 4 Neon (Medium)` 实施 `T2.8-a` 与 `T2.8-b`。
+
+
+## 2026-12-14：T2.8 条码与二维码 BarTender 2016 对齐 — 进行中 → 待复核
+
+- 版本与指纹：无 Git 提交；17 份源码/测试文件 SHA-256 指纹与主线程独立复跑日志见 [执行记录](../testing/executions/exec-2026-12-14-t2-8.md)（开发委派：`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A6bff1992-7d4a-48c4-837a-e2a04c6b180d%3Adelegate-task%3At2-8-impl-neon-1`）。
+- 案例与结果：Release 全量构建 0 警告 0 错误；`Core.Tests` **66/66**、`Rendering.Tests` **26/26**、`Desktop.Tests` **145/145**、`Sdk.Net472Tests` **x64 16/16 & x86 16/16** 全通过（覆盖 `TC-BC-01`~`08` 及全仓既有回归）。
+- 文档矩阵：CONTEXT、PRD、architecture/ADR-0004、task-plan、test-cases/traceability、user-manual（草稿，标注待实窗/实机验证）、executions、status-now/task-status/changelog **已同步**；ui-coverage **待补充**（用户授权本次跳过 Stitch，`UI-08` 原图仍缺失）；AGENTS/workflow、reference、sdk-guide、deployment-and-migration **无影响**。
+- 未执行项与下一步：发起独立复核；Windows 10/11 实窗、实机打标与扫码（`TC-HW-01`~`04`）、两机断网、GPU 及独立整体 `TC-E2E-01/02` 保留未执行。
+
+
+2026-12-14，T2.8：待复核 → 需整改。优先委派 Codex 6.1 Terra Medium（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A99a3d6a4-078e-42f3-ab67-1d93a1062e92%3Adelegate-task%3At2-8-review-terra-r1`）返回额度受限至 18:21，按预授权委派独立 Gemini 4 Carbon Medium（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A99a3d6a4-078e-42f3-ab67-1d93a1062e92%3Adelegate-task%3At2-8-review-carbon-r1`）完成首轮独立复核：检出 4 项阻断（B1 Data Matrix 遗漏 `CHARACTER_SET` 提示导致中/日文编码失败；B2 固定尺寸 X 条码在 90°/270° 旋转下画布外框与手柄缩放轴向错位；B3 ITF-14 矩形保护框左边框负偏移被裁切；B4 属性窗位置页/主界面右侧快速栏外框失步与 QR 自动模式残留编码污染）及 NB1~NB4，详见 [执行记录](../testing/executions/exec-2026-12-14-t2-8.md) 第 6 节。下一步委派 Gemini 4 Neon Medium 先补复现测试并完成 B1~B4 与 NB1~NB3 整改，再重新提交二次独立复核。
+
+
+## 2026-12-14：T2.8 首轮独立复核整改完成 — 需整改 → 待复核（二次）
+
+- 版本与指纹：无 Git 提交；8 份源码与 3 份测试文件更新 SHA-256 指纹见 [执行记录](../testing/executions/exec-2026-12-14-t2-8.md) 第 7 节（整改委派：`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A62df8964-88ec-4c4a-8e5f-9f37dffe1d3e%3Adelegate-task%3At2-8-fix-neon-r1`）。
+- 复现与修复：先新增 11 项回归断言确认修复前全部失败，再逐项修复 `B1`（Data Matrix `CHARACTER_SET` 传递）、`B2`（`90°/270°` 旋转外框与 8 手柄轴向/锚点/撤销）、`B3`（ITF-14 矩形保护框左竖框完整定位）、`B4`（位置页跨页同步、主界面右侧快速栏联动与 QR 自动模式 UTF-8 无污染）及 `NB1`~`NB3`（HRI CJK 字体回退、枚举 `Enum.IsDefined` 校验、默认值 JSON 省略）。
+- 案例与结果：Release 构建 0 警告 0 错误；`Core.Tests` **71/71**、`Rendering.Tests` **29/29**、`Desktop.Tests` **147/147**、`Sdk.Net472Tests` **x64 16/16 & x86 16/16** 全通过。
+- 文档矩阵：executions、status-now、task-status、changelog **已同步**；其余矩阵项与上一状态一致（`ui-coverage` 按授权暂跳过 Stitch 保留待补）。
+- 未执行项与下一步：发起二次独立复核核验闭环；Windows 10/11 实窗、实机打标扫码（`TC-HW-01`~`04`）与整体 `TC-E2E-01/02` 保留未执行。
+
+
+2026-12-14，T2.8：待复核（二次）→ 需整改。二次独立复核（独立 Gemini 4 Carbon Medium，追踪 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A1119d506-00b0-42a3-97a5-d1917c4b4374%3Adelegate-task%3At2-8-review-carbon-r2`，因 Terra 仍处 18:21 前额度受限按预授权替代）确认 `B1`、`B2`、`B3`、`NB1`~`NB3` 及 `B4` 跨页/主窗联动全部闭环通过；检出 1 项残余阻断 `R2-B1`（QR 从非二进制模式切回二进制模式时读取禁用态编码下拉展示值覆盖 `bc.TextEncoding`）与非阻断 `NB-R2-1`（`ZplCommandGenerator` 一维 90°/270° 旋转局部条高）。已同步更新 `user-manual.md` 旋转说明并委派 Gemini 4 Neon Medium 执行最小复现修复。
+
+
+## 2026-12-14：T2.8 二次复核 `R2-B1` 与 `NB-R2-1` 整改完成 — 需整改 → 待复核（终轮）
+
+- 版本与指纹：无 Git 提交；3 份更新文件 SHA-256 指纹见 [执行记录](../testing/executions/exec-2026-12-14-t2-8.md) 第 9 节（整改委派：`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A81b2be98-842d-441f-9d2b-aa784a54be76%3Adelegate-task%3At2-8-fix-neon-r2`）。
+- 复现与修复：先新增 `R2-B1` 两条模式切换路径与 `NB-R2-1` ZPL 旋转条高断言运行确认失败，再最小修复 `ElementPropertiesDialog.CommitBarcodeDetailsLive` 与 `ZplCommandGenerator`；全量回归 Core 71/71、Rendering 29/29、Desktop 147/147、SDK net472 x64/x86 各 16/16 全通过。
+- 下一步：发起终轮独立复核确认 0 阻断闭环。
+
+
+## 2026-12-14：T2.8 终轮独立复核通过 — 待复核（终轮） → 待验证
+
+- 版本与指纹：无 Git 提交；全部 17 份源码/测试文件及只读存量样本 SHA-256 指纹与三轮复核闭环证据见 [执行记录](../testing/executions/exec-2026-12-14-t2-8.md) 第 4、7、9、10 节。
+- 复核结论与处置：终轮独立复核（独立 Gemini 4 Carbon Medium，追踪 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A1e41ed9a-3f29-4478-84df-2f99a7011476%3Adelegate-task%3At2-8-review-carbon-r3`，因 Terra 额度受限按预授权替代）**通过（0 阻断，0 新检出问题）**，确认首轮 `B1`~`B4`、`NB1`~`NB3` 及二次复核 `R2-B1`、`NB-R2-1` 全部核验闭环，独立复跑全套测试与 `scripts/check-docs.ps1` 全绿。
+- 文档同步矩阵（workflow §6 终核）：
+  - CONTEXT、PRD、architecture / ADR-0004、task-plan、test-cases / traceability、executions、user-manual（草稿，显式标注待实窗/实机范围）、status-now / task-status / changelog：**已同步**；
+  - ui-coverage / Stitch：**待补充**（按用户 2026-12-14 明确授权本次 `T2.8` 跳过 Stitch，`UI-08` 原图仍缺失待补，已在 `ui-coverage.md` 如实登记）；
+  - AGENTS.md / workflow、docs/reference/、sdk-guide、deployment-and-migration：**无影响**（未改协作制度、未改只读归档样本、未改 SDK 公开方法签名与错误码枚举、未改离线部署与迁移步骤）。
+- 未执行项与下一步：Windows 10/11 人工交互桌面实窗核对、真实热敏打印机物理尺测与工业扫码枪实扫（`TC-HW-01`~`04`）、两机断网、GPU 及独立整体测试 `TC-E2E-01/02` 尚未执行，任务保持「待验证（未结项）」。
+
+
+## 2026-12-14：T2.8 本机 BarTender 2016 R3 实图与实窗截图逐项比对整改 — 待验证 → 待复核
+
+- 变化原因：执行本机 BarTender 2016 R3（`11.0.3.3094`）`Seagull.BarTender.Print.Engine` 300 DPI 只读副本导出、`BtChs.dll` 对话框解析与 AutoLabel 真实离屏截图逐像素比对，检出并由 Gemini 4 Neon Medium 复现修复 `BT-1`（消除纯 7-bit ASCII/ISO-8859-1 下多余 `ECI 000026` 注入，对齐 BT `32×32` `]d1` Data Matrix、`0xEC/0xED` Macro 码字与 `21×21` `]Q1` QR）、`BT-2`（修复 `+` 微调按钮 `Padding` 裁切）、`BT-3`（对齐 BT `尺寸`/`0.40`/`2`/2D 高度禁用留空与零滚动条窗高 `630`）、`BT-4`（对齐 GS1 圆括号默认勾选与关闭剥离）。
+- 版本与指纹：无 Git 提交；6 份更新文件 SHA-256 指纹与实测对比证据见 [执行记录](../testing/executions/exec-2026-12-14-t2-8.md) 第 11 节（开发追踪：`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A45936f9a-5b0d-460f-b050-e5b5edc67a90%3Adelegate-task%3At2-8-bt-compare-fix-neon`）。
+- 案例与结果：Release 构建 0 警告 0 错误；`Core.Tests` **71/71**、`Rendering.Tests` **31/31**、`Desktop.Tests` **148/148**、`Sdk.Net472Tests` **x64 16/16 & x86 16/16** 全通过；二次离屏截图核验通过。
+- 文档矩阵：ADR-0004、executions、status-now、task-status、changelog **已同步**；其余矩阵项保持不变。
+- 下一步：提交 Codex 6.1 Terra（Medium）独立复核确认 `BT-1`~`BT-4` 0 阻断闭环。
+
+
+## 2026-12-14：T2.8 本机 BT 比对修复（BT-1~BT-4）独立复核通过 — 待复核 → 待验证
+
+- 复核结论与证据：**Codex 6.1 Terra（Medium）** 独立复核（追踪 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A93db8461-36ee-4aba-927b-22e93b1e6580%3Adelegate-task%3At2-8-bt-compare-review-terra`）**通过（0 阻断）**；核对 6 份更新源码/测试文件及 `.btw` 样本 SHA-256 7/7 一致，独立复跑 `check-docs.ps1` 0 issues、`Core.Tests` 71/71、`Rendering.Tests` 31/31、`Desktop.Tests` 148/148、`Sdk.Net472Tests` x64/x86 各 16/16 全绿（详见 [执行记录](../testing/executions/exec-2026-12-14-t2-8.md) 第 12 节）。
+- 非阻断与未验证项：如实保留 `BT-R1-NB1` 两项细化组合测试缺口不作过度宣称；`UI-08` Stitch 原图缺失（本次授权跳过）、交互式实窗人工体验、真实热敏打印机物理尺测与扫码枪实扫（`TC-HW-01`~`04`）、两机断网/GPU 及独立整体 `TC-E2E-01/02` 保留待验证，任务未结项。
+
+
+## 2026-12-15：T2.7-RC4 数据源管理入口文案一致性启动、实现与二次独立复核通过 — 待开始 → 进行中 → 待复核 → 需整改 → 待复核（二次） → 待验证
+
+- **变化原因与线程说明**：用户于既有主线程即时提供实窗截图指令，要求将主工具栏残留「字段管理」（及悬停提示「管理命名字段、日期时间与流水号规则」）统一改为「数据源管理」（按 `workflow.md` 第 1 节如实记录同线程承接该即时收口子项，不视作制度自动豁免）。由 **Codex 6.1 Terra（Medium）** 完成任务拆解（追踪 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A89d33530-b585-4598-b86e-d41f9091d41c%3Adelegate-task%3At2-7-rc4-plan-terra`），并在开发前完成 Stitch `UI-02` 设计同步（`screens/021a8ee552be464ba1386a5962243be9`）、案例与追溯补齐（[开发前基线](../testing/executions/exec-2026-12-15-t2-7-rc4-doc-sync.md)）。
+- **版本与指纹**：AutoLabel `v1.0.0`（`.NET SDK 10.0.101`，Windows 11 `10.0.26100.0`，无 Git 提交）；6 项被测代码、测试、Stitch 原图与只读 `.btw` 样本前后 SHA-256 指纹见 [执行记录](../testing/executions/exec-2026-12-15-t2-7-rc4.md) 第 1 节。
+- **影响范围、案例与结果**：需求 `REQ-DES-03`、`REQ-DES-04`、`REQ-DES-08`；页面 `UI-02`、`UI-08`（关联 `UI-04`）；案例 `TC-UI-19a`、`TC-DS-13`、`TC-UI-20`。由 **Gemini 4 Neon（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A89d33530-b585-4598-b86e-d41f9091d41c%3Adelegate-task%3At2-7-rc4-impl-neon` 与 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A206a5bf9-c51b-48f9-9075-8ace30567498%3Adelegate-task%3At2-7-rc4-fix-neon-r1`）先复现 3 项失败断言再修改 `MainWindow.xaml`、`ElementPropertiesDialog.xaml.cs` 并补齐 `FieldManagerBtn` 点击事件链路测试；全量 `AutoLabel.Desktop.Tests` **151/151 通过**，`Release` / `Debug` 构建均 **0 警告 0 错误**。
+- **复核结论与处置**：
+  - 首轮复核（`Codex 6.1 Terra Medium`，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Afa444714-e0f4-4a00-aa7f-badece4aa90f%3Adelegate-task%3At2-7-rc4-review-terra-r1`）检出 `[B1]`（`user-manual.md` 第 21 行 `UI-02` Stitch 待补表述与 `ui-coverage.md` 已回补冲突）与 `[NB1]`（`TC_UI_19a` 未触发按钮点击事件链路）→ 两项全部采纳修复并复测通过；
+  - 二次复核（`Codex 6.1 Terra Medium`，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A206a5bf9-c51b-48f9-9075-8ace30567498%3Adelegate-task%3At2-7-rc4-review-terra-r2`）**通过（0 阻断，0 非阻断）**，独立核验 6/6 SHA-256 一致、`check-docs.ps1` 0 issues、`AutoLabel.Desktop.Tests` 151/151 全绿。
+- **文档同步矩阵（workflow §6 终核）**：
+  - `CONTEXT.md`、`docs/design/prd.md`、`docs/design/ui-coverage.md`（含 Stitch `UI-02` 同步稿；`UI-04` 变更稿与 `UI-08` 原图如实保留待补）、`docs/governance/task-plan.md`、`docs/testing/test-cases.md` / `traceability.md`、`docs/testing/executions/`、`docs/delivery/user-manual.md`（草稿，显式标注待实窗核对范围）、`status-now.md` / `task-status.md` / `changelog.md`：**已同步**；
+  - `AGENTS.md` / `workflow.md`、`docs/reference/`、`architecture.md` / `ADR`、`sdk-guide.md`、`deployment-and-migration.md`：**无影响**（未改协作制度、只读归档样本、分层/存储/SDK 契约与部署迁移流程）。
+- **未执行项与下一步**：Windows 10/11 真实交互桌面鼠标悬停、点击 `ShowDialog()` 实窗与 Stitch 窄视口折行对照尚未人工执行；独立整体 `TC-E2E-01/02` 未执行；硬件打印/扫码、两机断网与 GPU 对本次纯界面文案不适用（项目整体仍待硬件现场验证），任务保持「待验证（未结项）」。
+
+
+## 2026-12-15：T2.1-RC2 启动默认进入模板设计模式及双模式免密切换（方案 B）开发前基线同步 — 待开始 → 进行中
+
+- **变化原因与线程说明**：用户确认采用「方案 B」修订 `REQ-AUTH-01/02`（软件启动默认直接进入模板设计模式，取消设计模式密码，保留双模式免密一键切换，兼容历史 `config.json`）；按 `workflow.md` 第 1 节如实登记同线程承接该需求变更及前序 `T2.7-RC4`、`T2.8` 保持待验证状态（不视作制度自动豁免）。
+- **拆解与基线指纹**：由 **Codex 6.1 Terra（Medium）** 完成任务拆解（追踪 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A2d8ac49e-ddc0-4599-a45b-bf449217fae0%3Adelegate-task%3At2-1-rc2-plan-terra`）；涉及 8 项源码与 Stitch 原图开发前基线 SHA-256 指纹已落盘于 [exec-2026-12-15-t2-1-rc2-doc-sync.md](../testing/executions/exec-2026-12-15-t2-1-rc2-doc-sync.md)。
+- **文档同步矩阵（开发前）**：`prd.md`、`architecture.md`、`ui-coverage.md`（含 Stitch `UI-01` 无密码同步稿 `screens/4fb3a4f0af5b4cea9c28e9443f206f19`）、`task-plan.md`、`test-cases.md`（废弃 `TC-UI-01/02/09` 并新增 `TC-UI-01a/02a/09a`）、`traceability.md`、`user-manual.md`（草稿）、`deployment-and-migration.md`（草稿）**已同步**；`AGENTS.md`/`workflow.md`、`docs/reference/`、`CONTEXT.md`、`sdk-guide.md` **无影响**；`executions`（产品验证记录）与收口三件套 **待补充**。
+- **下一步**：委派 **Gemini 4 Neon（Medium）** 完成代码实施、旧测试迁移与 `TC-UI-01a/02a/09a` 全套回归验证。
+
+
+## 2026-12-15：T2.1-RC2 启动默认进入模板设计模式及双模式免密切换实施与二次独立复核通过 — 进行中 → 待复核 → 需整改 → 待复核（二次） → 待验证
+
+- **版本与指纹**：AutoLabel `v1.0.0`（`.NET SDK 10.0.101`，Windows 11 `10.0.26100.0`，无 Git 提交）；删除 `PasswordDialog.xaml(.cs)` 2 份死文件，修改 4 份源码与 15 份测试文件，连同 Stitch 原图及只读 `.btw`/`.xml` 样本共 23 项 SHA-256 指纹见 [执行记录](../testing/executions/exec-2026-12-15-t2-1-rc2.md) 第 1 节。
+- **影响范围、案例与结果**：需求 `REQ-AUTH-01`、`REQ-AUTH-02`、`REQ-FILE-03`；页面 `UI-01`、`UI-02`；案例 `TC-UI-01a`、`TC-UI-02a`、`TC-UI-09a` 及全仓回归。由 **Gemini 4 Neon（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A2d8ac49e-ddc0-4599-a45b-bf449217fae0%3Adelegate-task%3At2-1-rc2-impl-neon` 与 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ac52f8a22-a830-4fbc-b406-df74c1723e90%3Adelegate-task%3At2-1-rc2-fix-neon-r1`）完成开发与测试加固：全解决方案 `Release` / `Debug` 构建 **0 警告 0 错误**；`Core.Tests` **71/71**、`Rendering.Tests` **31/31**、`Desktop.Tests` **151/151**、`Sdk.Net472Tests` **x64 16/16 & x86 16/16** 全部通过。
+- **复核结论与处置**：
+  - 首轮复核（`Codex 6.1 Terra Medium`，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ac52f8a22-a830-4fbc-b406-df74c1723e90%3Adelegate-task%3At2-1-rc2-review-terra-r1`）检出 `[B1]`（`BtwXmlMigrationAnalyzerTests` 在隔离输出目录下向上回溯 5 级定位仓库根失败）与 `[B2]`（`MultiColumnLayoutTests` 与 `ValidationAlertAndGuidanceTests` 构造窗口后未显式切入日常模式）→ 全部采纳修复并在隔离输出目录下复验全绿；
+  - 二次复核（`Codex 6.1 Terra Medium`，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A1c8b8d25-1d1c-48e8-b221-6f263bab253e%3Adelegate-task%3At2-1-rc2-review-terra-r2`）**通过（0 阻断，1 非阻断 `[NB-R2-1]`）**，核验 21/21 SHA-256 一致、隔离目录 `Core.Tests` 71/71、`Desktop.Tests` 151/151、`Sdk.Net472Tests` x64/x86 各 16/16、`check-docs.ps1` 0 issues；已按 `[NB-R2-1]` 在执行记录补登两份只读 BTXML 样本当前 SHA-256 基准。
+- **文档同步矩阵（workflow §6 终核）**：
+  - `prd.md`、`architecture.md`、`ui-coverage.md`（含 Stitch `UI-01` 同步稿；`UI-04` 变更稿与 `UI-08` 原图如实保留待补）、`task-plan.md`、`test-cases.md` / `traceability.md`、`executions`、`user-manual.md`（草稿）、`deployment-and-migration.md`（草稿）、`status-now.md` / `task-status.md` / `changelog.md`：**已同步**；
+  - `AGENTS.md` / `workflow.md`、`docs/reference/`、`CONTEXT.md`、`sdk-guide.md`：**无影响**（协作制度、只读归档样本、业务术语表与 SDK 公开契约均未变化）。
+- **未执行项与下一步**：Windows 10/11 真实交互桌面实窗核对、物理热敏打印机尺测与扫码枪实扫（`TC-HW-01`~`05`）、两机断网/GPU 及独立整体 `TC-E2E-01/02` 尚未执行，任务保持「待验证（未结项）」。
+
+
+## 2026-12-15：T2.4-RC6 窗体与视口尺寸变更时画布自适应实时缩放修复开发前基线同步 — 待开始 → 进行中
+
+- **变化原因与复现根因**：用户实窗反馈窗体尺寸变更后画布未自动跟随缩放（附裁切截图）；按 `workflow.md` 第 1 节与第 7.3 节如实登记同线程缺陷修复子项，并通过只读 WPF STA 连续布局探针（`1800×1000 → 1120×680 → 800×500 → 1600×900`）精确复现 `RefreshDesignerCanvasZoomLayout` 因读取滞后一帧的 `ScrollViewer.ViewportWidth/ViewportHeight` 导致画布尺寸卡在上一布局周期的根因（复现输出与 3 份涉及文件基线 SHA-256 已落盘于 [exec-2026-12-15-t2-4-rc6-doc-sync.md](../testing/executions/exec-2026-12-15-t2-4-rc6-doc-sync.md)）。
+- **任务拆解与文档矩阵（开发前）**：由 **Codex 6.1 Terra（Medium）** 完成拆解（追踪 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Af2b7d0ba-932a-43d2-ab5f-b3fd8e484099%3Adelegate-task%3At2-4-rc6-plan-terra`），保留既有 `MinWidth/MinHeight` 与手动固定倍率契约；`prd.md`（`REQ-DES-03`）、`ui-coverage.md`（`UI-02`）、`task-plan.md`、`test-cases.md`（新增 `TC-UI-16a`）、`traceability.md`、`user-manual.md`（草稿）**已同步**；`AGENTS.md`/`workflow.md`、`docs/reference/`、`CONTEXT.md`、`architecture.md`/`ADR`、`sdk-guide.md`、`deployment-and-migration.md` **无影响**；产品验证记录与收口三件套 **待补充**。
+- **下一步**：委派 **Gemini 4 Neon（Medium）** 在隔离 `ArtifactsPath` 下先写 `TC-UI-16a` 失败回归测试确认复现，再实施修复并运行全套回归。
+
+## 2026-12-15 方式 C 委派节省上下文｜进行中
+
+用户选择方式 C。Terra Medium 拆解，Neon Medium 实施，另委派 Terra Medium 复核。无 HEAD，全仓未跟踪，基线检查 0 issues。范围为 AGENTS、workflow、task-plan 末节治理场景、执行记录及状态三件套。无产品行为、术语、需求、架构、UI、样本、案例映射或交付变化，对应正文和手册无影响。按计划验证正常与异常交接、门禁和引用，未复核不结项。
+
+2026-12-15 方式 C｜进行中，执行方式变更。用户明确本次核心规则由主线亲自处理，停止 Neon 实施委派，接手时两份规则 SHA-256 与基线一致。Terra 已完成计划。后续由主线修改并自检，不再委派，未发起独立复核。例外仅限本次，若后续要求独立复核须针对届时版本另行核查。
+
+2026-12-15 方式 C｜规则已落盘，按本次用户指令主线自检通过，独立复核未执行。AGENTS、workflow、task-plan、[执行记录](../testing/executions/exec-2026-12-15-delegation.md) 与状态三件套已同步。仅调整协作流程，原始资料、术语、PRD、架构与 ADR、UI 与 Stitch、产品案例与追溯、三类交付手册均无影响。快照恢复 T2.1-RC2 单项实窗待验证，其余待办分列。正常与异常场景走查、快照定位、指纹及结构检查通过。未实跑完整委派链路，未将自检记为独立复核。
+
+## 2026-12-15：二维条码默认编码需求 — 待拆解
+
+- 用户确认所有支持文本编码设置的二维条码默认使用 ISO-8859-1，包含 QR Code、Data Matrix、GS1 DataMatrix、PDF417；任务编号和具体兼容方案待拆解。原 T2.1-RC2 保持待验证。
+- 工作区所有项目文件均为未跟踪文件，仓库无 HEAD；保留原有内容。开发前基线：Windows、.NET 10 x64，`dotnet test tests/AutoLabel.Rendering.Tests/AutoLabel.Rendering.Tests.csproj --no-restore --filter "FullyQualifiedName~BarcodeBartenderAlignmentTests"` 31 项通过；`pwsh -NoProfile -File scripts/check-docs.ps1` 通过。以上不是新需求的验证结果。
+- 基线 SHA-256：`LabelElements.cs` 646E9758DDD902502F39192A89019DF82657308C5E4CC4AE624901E90CCE4853；`ZXingBarcodeEncoder.cs` CBB6F3D23A77AC7AFB29EA9B54C9727A6F5CAFE5BFB1715DEF10906E7969684C；`prd.md` 9AC89170B48AE2716318BC0C3C5C9EB7C7302323A7AE254443F60152E6D3A988；`BarcodeBartenderAlignmentTests.cs` BE0AE291266A10FC6145CB9A83E8932BE4FCD5C27A0D2ABE90E2CBDBEB1E5BCA。
+- 文档矩阵初评：PRD、task-plan、test-cases/traceability、executions **待补充**（拆解后确认编号及范围）；architecture、ui-coverage/Stitch、三类交付手册、CONTEXT **待评估**（取决于兼容及界面行为）；AGENTS/workflow、reference **无影响**（不改变协作制度或归档资料）；status-now/task-status/changelog **已登记**，最终实现后仍须复核。
+- 拆解委派：`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A9ccb548e-9853-4f80-a437-c489569aaaf4%3Adelegate-task%3Ae5b564aa-7a24-422e-a013-b38a7cd5bce6`，尚待最终结论。下一步取得结论并在实施前同步需求、计划和测试；未执行新需求测试、独立复核或实机验证。
+
+2026-12-15：只读调查已完成。依据既有兼容要求，拆解按新建对象默认 ISO-8859-1、保留旧模板编码语义及 QR 非二进制模式既有联动、不可表示字符沿用拦截执行；开发前文档与计划委派 Codex 6.1 Terra Medium，追踪 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A9ccb548e-9853-4f80-a437-c489569aaaf4%3Adelegate-task%3A435f6a73-7a78-4797-b641-50b80a116372`。尚未实施和复核。
+
+2026-12-15，T2.8-RC1：待拆解 → 进行中。Terra Medium 已完成开发前需求、架构、计划、TC-BC-09～12 与追溯；文档结构检查通过，不代表产品测试通过。实现前文档矩阵：PRD、architecture、task-plan、test-cases、traceability 已更新；UI-08 默认显示变化的 Stitch 设计证据及 ui-coverage 待补（当前无可用 Stitch 工具），user-manual 待按实际实现同步；executions 待测试后追加；SDK、部署与迁移手册待确认兼容结果；CONTEXT、AGENTS/workflow、reference 无影响（概念、制度和原始资料未变化）。下一步委派 Neon Medium 实现，独立复核和新案例均未执行。
+
+2026-12-15，T2.8-RC1：进行中。实现与测试已委派 Gemini 4 Neon Medium，追踪 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A9ccb548e-9853-4f80-a437-c489569aaaf4%3Adelegate-task%3A04fb1d91-622d-47dc-aa5e-ef4baed6da82`；尚无实施结论。
+
+
+## 2026-12-15：T2.4-RC6 窗体与视口尺寸变更时画布自适应实时缩放修复完成与二次独立复核通过 — 进行中 → 待复核 → 需整改 → 待复核（二次） → 待验证
+
+- **版本与指纹**：AutoLabel `v1.0.0`（`.NET SDK 10.0.101`，Windows 11 `10.0.26100.0`，无 Git 提交）；`MainWindow.xaml`、`MainWindow.xaml.cs`、`CanvasSnapAndEditingTests.cs` 及只读 `.btw` 样本共 4 项最终 SHA-256 指纹见 [执行记录](../testing/executions/exec-2026-12-15-t2-4-rc6.md) 第 1 节。
+- **影响范围、案例与结果**：需求 `REQ-DES-03`；页面 `UI-02`；案例 `TC-UI-16a` 及回归 `TC-UI-07/10/11/16`、`TC-BC-07`。由 **Gemini 4 Neon（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Af2b7d0ba-932a-43d2-ab5f-b3fd8e484099%3Adelegate-task%3At2-4-rc6-impl-neon` 与 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ae93280b0-51bf-4791-8de5-9dff26cb64fa%3Adelegate-task%3At2-4-rc6-fix-neon-r1`）按先复现失败断言再修复完成；全量 `AutoLabel.Desktop.Tests` **156 / 156 通过**，`Core.Tests` **71/71**、`Rendering.Tests` **31/31** 通过，`Release` 与 `Debug` 构建均 **0 警告 0 错误**。
+- **复核结论与处置**：
+  - 首轮复核（`Codex 6.1 Terra Medium`，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ae93280b0-51bf-4791-8de5-9dff26cb64fa%3Adelegate-task%3At2-4-rc6-review-terra-r1`）检出 `[B1]`（并发任务合入后指纹前进）、`[B2]`（`TC-UI-16a` 补齐 `MinCanvasZoom` 滚动条收敛无震荡、重绘次数有界、网格/8 手柄坐标及全部缩放按钮入口断言）、`[NB1]`（`_lastPreviewRenderDpi` 在渲染成功前更新）→ 100% 保留工作区并发改动并逐项采纳修复复测通过；
+  - 二次复核（`Codex 6.1 Terra Medium`，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A9078b805-b193-4f42-af9d-2cf695ad95bf%3Adelegate-task%3At2-4-rc6-review-terra-r2`）**通过（0 项阻断，1 项非阻断说明）**，核验 4/4 SHA-256 前后一致、`check-docs.ps1` 0 issues（59 Markdown）、隔离 `AutoLabel.Desktop.Tests` **156/156 通过**。
+- **文档同步矩阵（workflow §6 终核）**：`prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md` / `traceability.md`、`executions`、`user-manual.md`（草稿）、`status-now.md` / `task-status.md` / `changelog.md` **已同步**；`AGENTS.md` / `workflow.md`、`docs/reference/`、`CONTEXT.md`、`architecture.md` / `ADR`、`sdk-guide.md`、`deployment-and-migration.md` **无影响**。
+- **未执行项与下一步**：Windows 10/11 实窗拖拽窗体边框、系统最大化/还原与真实硬件键盘 `Ctrl+滚轮` 交互核验、物理打印扫码及独立整体 `TC-E2E-01/02` 尚未执行，任务保持「待验证（未结项）」。
+
+## 2026-12-15 复杂任务方案确认｜进行中
+
+本次为局部治理文本修订，主线沿用本次核心规则亲自处理的指令。影响 AGENTS、workflow、计划、执行记录及状态三件套。无产品行为、术语、归档、PRD、架构、UI、案例映射、手册影响。验证分级、确认、恢复及变更。无 HEAD，基线文档检查已有 TC-UI-16e 至 TC-UI-16h 四处未定义，保留并行任务现场。
+
+2026-12-15 复杂任务方案确认｜进行中 → 待验证。规则、计划、启动与委派模板、状态和[执行记录](../testing/executions/exec-2026-12-15-complexity.md)已同步，无其他文档影响。主线走查及 10 项文本核查通过。既有四处未定义引用阻塞全库检查，待相关案例同步后重跑。
+
+
+## 2026-12-15：T2.4-RC8 画布对象定点放置与自定义光标 — 待开始 → 进行中 → 待复核 → 需整改 → 待复核（二次） → 待验证
+
+- **版本与指纹**：AutoLabel（`.NET SDK 10.0.101`，Windows 11 `10.0.26100.0`，无 Git 提交）；核心改动与测试共 7 项最终 SHA-256 前 16 位指纹见 [执行记录](../testing/executions/exec-2026-12-15-t2-4-rc8.md) 第 1 节（其中 `MainWindow.xaml.cs` 为 `FEE106BF36001FFC`，`CanvasObjectPlacementTests.cs` 为 `DDD16DEBAAF4ACD5`）。
+- **影响范围、案例与结果**：需求 `REQ-DES-03`、`REQ-AUTH-02`；页面 `UI-02`（Stitch `screens/60ae3acca3754104acb02e99357fd2c7` / `files/21452b54f30843caa616e271b0187003`）；案例 `TC-UI-16e`～`TC-UI-16h` 及受影响既有回归。拆解由 **Codex 6.1 Terra（Medium）** 完成，实现由 **Gemini 4 Neon（Medium）** 完成；全量 `AutoLabel.Desktop.Tests` **163 / 163 通过**（0 失败，0 跳过），`pwsh -NoProfile -File scripts/check-docs.ps1` **PASSED（0 issues）**。
+- **复核结论与处置**：
+  - 首次独立复核（**Codex 6.1 Terra Medium**，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A44a638d5-21e5-4b47-9f0b-82d109aac1eb%3Adelegate-task%3At2-4-rc8-review-terra-1`）结论「需整改」：检出 `[阻断 #1]` 放置后连续双击可能误弹属性窗、`[阻断 #2]` 右键取消后 `_suppressNextCanvasContextMenu` 若未触发 `ContextMenuOpening` 可能误拦后续正常右键、`[非阻断 #3]` `task-plan.md` / `user-manual.md` / `ui-coverage.md` 表述不一致 → 全部采纳整改并补充双击序列与双路径右键序列回归测试，全量复测 `163/163` 通过；
+  - 二次独立复核（**Codex 6.1 Terra Medium**，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A44a638d5-21e5-4b47-9f0b-82d109aac1eb%3Adelegate-task%3At2-4-rc8-review-terra-2`）**通过（0 阻断）**，确认三项整改全部关闭且未发现新阻断性回归。
+- **文档同步矩阵（workflow §6 终核）**：`prd.md`、`ui-coverage.md`（Stitch `UI-02`）、`task-plan.md`、`test-cases.md` / `traceability.md`、`executions`、`user-manual.md`（草稿）、`status-now.md` / `task-status.md` / `changelog.md` **已同步**；`AGENTS.md` / `workflow.md`、`docs/reference/`、`CONTEXT.md`、`architecture.md` / `ADR`、`sdk-guide.md`、`deployment-and-migration.md` **无影响**（不改变协作制度、业务术语、`.albl` 存储格式、SDK 契约或部署迁移流程）。
+- **未执行项与下一步**：Windows 10/11 交互实窗核验（真实 Win32 光标图标与 `(7,7)` 热点、高 DPI 缩放、按钮高亮、系统 `OpenFileDialog` 交互及真实右键/双击事件时序）与跨模块独立整体测试 `TC-E2E-01/02` 尚未执行，任务保持「待验证（未结项）」。
+
+
+## 2026-12-15：T2.9 形状图形库扩展（BarTender 2016 对齐）完成实现、全量测试与终轮独立复核通过 — 待开始 → 进行中 → 待复核 → 需整改 → 待复核（R2/R3） → 待验证
+
+- **变化原因与调研依据**：用户提出「边框功能需要扩展，支持常见的图形」并确认采用 5 大类 20 项工业常用图形集、1bpp 描边/虚线/黑色实心填充与可调几何参数、工具栏原「边框」升级为「形状 ▾」分类下拉并先通过 Stitch 同步设计稿；只读调研本机 BarTender 2016 R3（`11.0.3.3094`，`BtChs.dll` 字符串与 `DLG#331/#6702/#7305/#7563/#7578`）确定命名与属性分区。
+- **版本与指纹**：AutoLabel `v1.0.0`（`.NET SDK 10.0.101`，`.NET Framework 4.7.2` x64/x86，Windows 11 `10.0.26100.0`，无 Git 提交）；全部 22 份代码、测试与 Stitch 原图 SHA-256 指纹见 [exec-2026-12-15-t2-9.md](../testing/executions/exec-2026-12-15-t2-9.md) 第 1 节。
+- **影响范围、拆解与实施**：需求 `REQ-DES-02`、`REQ-DES-03`、`REQ-DES-10`、`REQ-VAL-02`、`REQ-ACC-01`；页面 `UI-02`、`UI-08`；案例 `TC-SHP-01`~`08`。
+  - 拆解：**Codex 6.1 Terra（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A4c228f80-8679-4339-ab03-3bed85f062f0%3Adelegate-task%3At2-9-plan-terra-20261215`）。
+  - 阶段一实现（Core/Rendering/ZPL/SDK）：**Gemini 4 Neon（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A4c228f80-8679-4339-ab03-3bed85f062f0%3Adelegate-task%3At2-9-impl-core-rend-neon-20261215`）。
+  - 阶段二实现（Desktop UI-02/UI-08 与 WPF STA 测试）：**Gemini 4 Neon（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A57d6ebae-e642-427f-9c95-36e3f63a5b32%3Adelegate-task%3At2-9-impl-desktop-neon-20261215`）。
+- **自动化验证结果**：`Release` 与 `Debug` 全解决方案构建 **0 警告 0 错误**；`Core.Tests` **74/74**、`Rendering.Tests` **40/40**、`Desktop.Tests` **165/165**、`Sdk.Net472Tests` **x64 18/18 & x86 18/18**（18 形状 × 3 样式 × 4 旋转共 216 组 1bpp 位图在 `net10.0`、`net472` x64、`net472` x86 三端逐像素 SHA-256 完全一致：`1EF8C7EDBA188D44D08E047DE771E45C780EC3550B85412DB54ACC83581D0E50`）。
+- **复核结论与处置**：
+  - R1（`Codex 6.1 Terra Medium`，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A8f744c4b-14e7-408e-a8d3-2c62813bb9aa%3Adelegate-task%3At2-9-review-terra-r1-20261215`）：检出 `[B1]`（`TC-SHP-04` 补手工原始 `v1`/`v2`/`v3` ZIP 往返与渲染对比）、`[B2]`（`TC-SHP-07`/`08` 补 ZPL 点阵参数、15 类 `^GFA` 逐像素及跨框架逐像素矩阵校验）、`[NB1]`（`ui-coverage.md` 第 23 行区分 `UI-08` 形状页已归档与条码/数据源页待补）→ 全部采纳整改并复测。
+  - R2（`Codex 6.1 Terra Medium`，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A8f744c4b-14e7-408e-a8d3-2c62813bb9aa%3Adelegate-task%3At2-9-review-terra-r2-20261215`）：`[B2]`、`[NB1]` 闭环，检出 `[B1]` 残余项（补 `RuleDigitLengthSnapshot` 断言并收紧执行记录 `^GFA` 样例组合表述）→ 采纳整改并复测 `Core.Tests` 74/74 通过。
+  - R3（`Codex 6.1 Terra Medium`，`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A8f744c4b-14e7-408e-a8d3-2c62813bb9aa%3Adelegate-task%3At2-9-review-terra-r3-20261215`）：**通过（0 阻断）**，22/22 SHA-256 一致，`Core.Tests` 74/74 与 `check-docs.ps1` PASSED（0 issues）。
+- **文档同步矩阵（workflow §6 终核）**：
+  - `CONTEXT.md`、`docs/design/prd.md`（新增 `REQ-DES-10`）、`docs/design/architecture.md` & `ADR-0005`、`docs/design/ui-coverage.md` & Stitch 原图（`UI-02` `screens/bdcdc989619346ecb087bac72b4653cd`、`UI-08` 形状属性页 `screens/c499a86d8f714523a27a56e0c64bc52f`；`UI-04` 变更稿与 `UI-08` 条码/数据源页如实保留待补）、`docs/governance/task-plan.md`、`docs/testing/test-cases.md`（`TC-SHP-01`~`08`）& `traceability.md`、`docs/testing/executions/exec-2026-12-15-t2-9.md`、`docs/delivery/user-manual.md`（草稿，显式标注待实窗/实机范围）、`status-now.md` / `task-status.md` / `changelog.md`：**已同步**；
+  - `AGENTS.md` / `workflow.md`、`docs/reference/`、`docs/delivery/sdk-guide.md`、`docs/delivery/deployment-and-migration.md`：**无影响**（未变更协作制度、只读归档、SDK 公开调用签名/错误码枚举及部署迁移步骤）。
+- **未执行项与下一步**：Windows 10/11 真实交互桌面实窗核对、真实产线旧版 `.albl` 抽检、物理热敏打印机实打尺测与扫码（`TC-HW-01`~`05`）、两机断网、GPU 及独立整体测试 `TC-E2E-01/02` 待执行，任务保持「待验证（未结项）」。
+
+- **2026-12-15 实窗反馈微调（按钮合并）**：按用户实窗截图将「形状」与「▾」合并为单一 `AddRectElementBtn`（「形状 ▾」），同步更新 `ShapeLibraryDesktopTests.cs`、`ADR-0005`、`user-manual.md` 与 [exec-2026-12-15-t2-9.md](../testing/executions/exec-2026-12-15-t2-9.md)；Release 构建 0 警告 0 错误，`AutoLabel.Desktop.Tests`（Release）**165/165 通过**，`check-docs.ps1` **PASSED（0 issues）**；此项微调尚未另行独立复核，待实窗确认。
+
+
+## 2026-12-15：T3.5 SDK 预览图与缩略图渲染接口 — 待开始 → 进行中 → 待复核 → 需整改 → 待复核（R2） → 待验证
+
+- **变化原因与确认依据**：用户提出「SDK 暴露缩略图/预览图接口」，按复杂任务流程先提交方案并于 2026-12-15 获用户明确确认（单一 `RenderPreviewAsync`、`StrictValidation` 默认 `true` 可切 `false`、本轮仅做 SDK，不含 Desktop UI 与写入 `.albl` `preview.png`）。
+- **版本与指纹**：Windows 11 `10.0.26100.0`，`.NET SDK 10.0.101`，`.NET Framework 4.7.2`（x64 & x86），无 Git 提交；全部 12 份源码与测试文件 SHA-256 指纹见 [exec-2026-12-15-t3-5.md](../testing/executions/exec-2026-12-15-t3-5.md) 第 1 节。
+- **影响范围与分工**：需求 `REQ-SDK-01/03/05`，案例 `TC-SDK-13`~`16`。
+  - 开发前拆解与文档同步：**Codex 6.1 Terra（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ab5cb04e3-c22d-4627-97a2-e997e03bd163%3Adelegate-task%3At3-5-plan-and-docs-20261215`，写入 `prd.md`、`architecture.md`、`task-plan.md`、`test-cases.md`、`traceability.md` 后报告 usage limit，主线核对 `check-docs.ps1` PASSED）。
+  - 实现与双目标测试：**Gemini 4 Neon（Medium）**（主线实施，覆盖 `AutoLabelErrorCode.InvalidArgument`、`IReadOnlyTemplateLockProvider.AcquireReadOnlyAsync`、`AllowEmptyBarcodePlaceholder`、`OnNonFatalElementLengthMismatch`、`IAutoLabelClient.RenderPreviewAsync` 与双目标测试）。
+  - 独立复核与降级记录：2026-12-15 11:05 发起复核时主模型 **Codex 6.1 Terra（Medium）** 明确报告额度上限（`usage limit`，预计 13:08 恢复），依 [AGENTS.md 模型分工](../../AGENTS.md#model-roles) 切换备用模型 **Gemini 4 Carbon（Medium）** 执行一轮复核（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ab5cb04e3-c22d-4627-97a2-e997e03bd163%3Adelegate-task%3At3-5-independent-review-carbon-20261215`，结论「需整改」：P1 只读锁副作用、P2 非严格空必填条码与 RC3 子字符串长度约束、P3 极端 DPI、P4 测试补强、P5 文档措辞 → 全部采纳整改并复测）与二轮独立复核（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A866131a7-8e2b-45f7-9ca3-f660275e696c%3Adelegate-task%3At3-5-recheck-carbon-20261215`，结论 **通过，0 阻断**；附 1 项非阻断建议 NB-1）。
+- **自动化验证结果**：`Core.Tests`（`net10.0` x64）**74/74**、`Rendering.Tests`（`net10.0-windows` x64，含 `TC-SDK-13`~`16` 及 P1~P4 回归）**47/47**、`Sdk.Net472Tests`（`net472` x64 & x86，含 `TC-SDK-01`~`16`）各 **19/19** 全部通过（0 警告 0 错误）；`pwsh -NoProfile -File scripts/check-docs.ps1` **PASSED（0 issues）**。
+- **文档同步矩阵（workflow §6 终核）**：
+  - `docs/design/prd.md`、`docs/design/architecture.md`、`docs/governance/task-plan.md`、`docs/testing/test-cases.md` / `traceability.md`、`docs/testing/executions/exec-2026-12-15-t3-5.md`、`docs/delivery/sdk-guide.md`（草稿）、`status-now.md` / `task-status.md` / `changelog.md`：**已同步**；
+  - `AGENTS.md` / `workflow.md`、`docs/reference/`、`CONTEXT.md`、`ui-coverage.md` / Stitch、`user-manual.md`、`deployment-and-migration.md`：**无影响**（纯 SDK 增量 API，不涉及 UI 页面、桌面操作、术语或部署迁移流程变更）。
+- **未执行项与下一步**：Windows 10 独立环境回归、跨会话/混合权限多进程实测（`TC-FILE-13`）、两机断网、物理设备打印及跨模块整体测试 `TC-E2E-01/02` 尚未执行，任务保持「待验证（未结项）」。

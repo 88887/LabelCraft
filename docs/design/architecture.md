@@ -1,0 +1,235 @@
+# AutoLabel 首期详细技术架构与实现设计
+
+> **对应需求**：[PRD](prd.md) · **关联决策**：[ADR-0001](adr/ADR-0001-new-templates-in-new-software.md)、[ADR-0002](adr/ADR-0002-windows-desktop-printing.md)、[ADR-0003](adr/ADR-0003-data-source-substrings.md)、[ADR-0004](adr/ADR-0004-barcode-bartender-alignment.md)、[ADR-0005](adr/ADR-0005-shape-library-extension.md) · **ZPL 参考**：[zpl-engine-reference.md](../reference/zpl-engine-reference.md)
+
+---
+
+## 1. 系统分层架构与工程划分
+
+核心原则：**WPF 桌面端与 C# 打印 SDK 共享同一套核心引擎**，确保版式计算、前置校验、条码生成与打印输出 100% 一致；打印输出层抽象为 `IPrintBackend`，首期走 Windows 驱动，同时预留 Zebra ZPL / TSC TSPL 原生指令通道。
+
+```mermaid
+flowchart TB
+    subgraph Entry["入口层"]
+        Desktop["AutoLabel.Desktop (WPF net10.0-windows)"]
+        Sdk["AutoLabel.Sdk (net472;net10.0-windows)"]
+        Migrator["AutoLabel.Migrator (BarTender 2016 辅助迁移)"]
+    end
+    subgraph Core["共享核心层 (netstandard2.0)"]
+        Repo["模板仓储 (.albl ZIP + 原子写 + 跨进程锁)"]
+        Val["统一前置校验引擎 (10 项校验 + 稳定错误码)"]
+        Exp["批次展开器 (时钟快照 / 流水号 / 多列排布)"]
+        Rend["SkiaSharp 渲染与 12 码制引擎 (1bpp 保真)"]
+    end
+    subgraph Print["打印输出层 (net472;net10.0-windows)"]
+        Pipe["PrintPipeline (串行锁 / 先落盘后提交)"]
+        Win["WindowsDriverPrintBackend (首期默认)"]
+        Native["Zpl/TsplCommandGenerator (原生预留)"]
+    end
+    Desktop --> Pipe
+    Desktop --> Rend
+    Sdk --> Pipe
+    Migrator -.草稿.-> Repo
+    Pipe --> Repo & Val & Exp & Win
+    Pipe -.按型号切换.-> Native
+    Val --> Rend
+    Win --> Rend
+```
+
+### 1.1 解决方案结构与多目标/架构打包规范
+```text
+AutoLabel.sln
+├── src/
+│   ├── AutoLabel.Core/          # netstandard2.0：领域模型、.albl 仓储、展开器、规则校验、错误码
+│   ├── AutoLabel.Rendering/     # netstandard2.0：SkiaSharp 1bpp 渲染、换行溢出测量、ZXing.Net + GS1
+│   ├── AutoLabel.Printing/      # net472;net10.0-windows：PrintPipeline、Windows 驱动后端、ZPL/TSPL 预留
+│   ├── AutoLabel.Sdk/           # net472;net10.0-windows：第三方 C# 公开契约与分批回调
+│   ├── AutoLabel.Desktop/       # net10.0-windows (WPF)：双模式主界面、UI-01~07 及 UI-08 属性窗（Stitch 待补）
+│   └── AutoLabel.Migrator/      # BarTender 2016 只读解析辅助迁移工具
+└── tests/
+    ├── AutoLabel.Core.Tests/
+    ├── AutoLabel.Rendering.Tests/
+    └── AutoLabel.Sdk.Net472Tests/   # 独立验证 net472 (含 x86 与 x64) 真实兼容性
+```
+
+> **P0 工程硬约束（SDK x86/x64 原生依赖）**：
+> `SkiaSharp` 依赖原生 `libSkiaSharp.dll`。由于老旧 `.NET Framework 4.7.2` 业务程序常以 **x86** 编译，`AutoLabel.Sdk` 必须编译为 `AnyCPU` 并在打包产物中**同时包含 `runtimes/win-x86/native/libSkiaSharp.dll` 与 `runtimes/win-x64/native/libSkiaSharp.dll`**，确保 x86/x64 调用方均零 `BadImageFormatException` / `DllNotFoundException`。
+
+---
+
+## 2. `.albl` 模板容器格式与版本兼容策略
+
+### 2.1 ZIP 归档结构
+```text
+Y00001_33.albl (标准 ZIP)
+├── manifest.json        # schemaVersion=1 or 2, templateId(GUID), createdAt, updatedAt
+├── template.json        # 纯设计态：page、calibrationOffset、fields、elements（全 mm 坐标）
+├── runtime-state.json   # 运行态：lastManualValues、serialProgressMap（最后占用号 + 规则快照）
+├── preview.png          # 保存时生成的预览缩略图
+└── assets/<sha256>.png  # 内嵌图片（按内容哈希去重）
+```
+
+### 2.2 原子写入、跨进程锁与 Fail-Closed 兼容性
+1. **跨进程串行锁（T1.3 实施规格）**：所有桌面端与 SDK 的模板保存和流水号读—修改—落盘均遵循同一协议，从读取最新文件前持锁至临时文件刷盘和原子替换结束；失败或取消时不提交打印队列。
+   - 本机固定磁盘 NTFS 是本轮可实施的锁基线；UNC、映射驱动器、非 NTFS 或无法确认类型时，未证明相同的互斥和原子替换能力前必须拒绝写入。现有需求涉及共享目录断开，不能据此删减共享场景：共享存储支持范围、跨机协调及两机断网验证仍是 T1.3 开发前未解除的门禁。
+   - 以 `Path.GetFullPath` 消除相对路径及 `.`/`..`，用 Windows 长路径解析统一短文件名及大小写，去除等价扩展路径前缀，以 Invariant 大写的 UTF-8 路径计算 SHA-256。路径任一组件为重解析点时拒绝；已有模板的硬链接数大于 1 或无法确认时拒绝。新文件使用已存在的父目录及文件名规范化。操作期间外部不得重命名或替换目录及祖先目录，无法确保的部署不支持；检测到关键操作期间身份改变须安全失败。
+   - 按顺序取得进程内锁、命名 Mutex、同目录 `<模板文件名>.lock` 的 `FileShare.None` 独占句柄。Mutex 优先 `Global\AutoLabel_Tpl_<hash>`，仅权限拒绝时降级 `Local\AutoLabel_Tpl_<hash>`；**两种模式均必须取得同一个文件锁**，以覆盖混合权限和跨会话。锁文件保持存在，不删除或重命名；异常退出由系统释放句柄。锁失败、取消或超时释放已持资源并安全失败；遗弃 Mutex 恢复后重新读取和校验文件。
+   - 同进程同模板请求使用显式 FIFO 队列；跨进程或会话不承诺 FIFO。替换后下一次持锁重新读取最新状态；外部非合作程序不受协议约束。同目录临时文件刷盘后原子替换，失败时停止并报告错误，不假设所有文件系统均支持原子性。
+   - **设计器保存与另存合并/冲突协议**：设计器覆盖保存与同路径「另存为」须在取得模板锁后重新读取磁盘最新 `.albl`；若文件缺失、损坏或 `schemaVersion` 高于当前支持版本，或 `TemplateId` / 设计态指纹（`template.json` 与内嵌资源）发生外部变更，均 fail-closed 阻止盲覆并保持磁盘原文件不变；若仅运行态（`runtime-state.json`）被其他打印进程更新，则以磁盘最新运行态为权威按当前字段定义裁剪合并（保留最新 `LastUsedNumber`（含手改更低值，禁止取最大值替代业务语义）、规则快照与 `LastManualValues`，剔除已删或改型字段陈旧键）后原子落盘并刷新界面。不同路径「另存为」在源路径仍存在且同 `TemplateId` 时在锁内读取最新已保存运行态合并继承（源损坏或高版本时 fail-closed），并生成全新独立 `TemplateId` 以隔离后续进度与本机打印机记忆。
+   - 验收覆盖多进程、不同会话及 Global/Local 混合权限竞争，路径归一、重解析点/硬链接/共享路径拒绝、异常退出及失败不提交。跨会话环境不可用时明确记录未执行。
+2. **版本兼容（Fail-Closed）**：
+   - `manifest.json` 缺失、ZIP 损坏或 JSON 解析失败 → 直接返回 `TEMPLATE_CORRUPTED` 并拒绝加载；
+   - `schemaVersion` 高于当前软件支持版本 → 返回 `TEMPLATE_VERSION_UNSUPPORTED` 并提示升级软件，禁止静默丢字段覆盖保存；
+   - 向下兼容：读取旧 `schemaVersion` 时按显式迁移器补齐默认值。
+   - **按需升版（2026-12-12 v2 / 2026-12-14 RC3 v3 / 2026-12-15 形状扩展 v4，[ADR-0003](adr/ADR-0003-data-source-substrings.md)、[ADR-0005](adr/ADR-0005-shape-library-extension.md)）**：当前软件最大支持 `schemaVersion=4`；保存时无扩展特性写 `1`，仅使用 v2 扩展特性写 `2`，使用 RC3/T2.8 新特性（`Date`/`Time`、`SuppressLeadingZero`/`NegativeFormat`、偏移/抑制/Trim/丢弃/字符数补齐/仅首次替换、`SerialRule` 步长≠1/不补零/自动重置、T2.8 扩展条码选项）写 `3`，使用 T2.9 扩展形状特性（`ShapeKind != Rectangle`、`DashStyle != Solid`、`IsFilled` 或新增几何参数）按需写 `4`（旧 v1~v3 阅读器 fail-closed），`v5+` 拒绝加载。`v1`/`v2`/`v3` 历史边框文件无需迁移，新属性缺省即原矩形/圆角边框行为。
+3. **本机独立配置（不写进 `.albl`）**：`%LocalAppData%\AutoLabel\config.json` 存储「模板 → 本机上次打印机」（`templatePrinterBindings`）与「最近使用模板」（`recentTemplates`）。2026-12-15 `T2.1-RC2` 取消设计模式密码后，新建或保存配置不再生成/写入密码哈希；读取含历史 `designPasswordSaltBase64`、`designPasswordHashBase64`、`passwordIterations` 字段的旧版 `config.json` 时自动忽略冗余字段并完整保留既有打印机绑定与最近模板（配置文件 JSON 损坏仍 fail-closed 返回稳定错误码，不静默吞错）。
+
+---
+
+### 2.3 数据源子字符串模型（历史 RC2 现状；RC3 目标见本文末节）
+
+```jsonc
+// template.json → elements[i].segments[j]
+{
+  "isFieldReference": false,       // v1 已有：true 时 value = 字段 Id
+  "isObjectReference": true,       // v2 新增：true 时 value = 被引用元素 Id（优先级最高）
+  "value": "el_pn_text",
+  "transform": {                   // v2 新增，可缺省
+    "defaultValue": "NA", "searchReplace": [{ "find": "-", "replace": "" }],
+    "caseMode": "Upper", "truncateMode": "KeepLeft", "truncateLength": 8,
+    "prefix": "PN:", "suffix": ""
+  },
+  "dataType": {                    // v2 新增，可缺省
+    "valueType": "Text", "characterFilter": "Alphanumeric",
+    "decimalPlaces": 0, "useThousandsSeparator": false
+  }
+}
+```
+
+- **解析顺序**：取源值（固定文本 / 共享数据源值（含默认输入值/传入值）/ 对象最终值）→ 转换默认值（`transform.defaultValue`）→ 数据类型校验与格式化 → 查找替换 → 大小写 → 截断 → 前后缀。
+- **对象名称（`LabelElement.Name`，2026-12-12 补充）**：`template.json` 中每个元素支持可选字符串属性 `name`（空值省略序列化，兼容 `.albl` `v1`/`v2` 且不触发升版）。`FieldConfigurationService.EnsureElementNames` 在新建/复制/编辑改名时按类型顺序分配唯一编号（`文本 1`、`条码 1`、`图片 1`、`分隔线 1`、`边框 1`）；打开不含 `name` 的旧模板时仅动态展示、不原地写入，避免触发未保存脏状态。
+- **默认输入值与日期/时间兼容（2026-12-12 ~ 2026-12-14 补充）**：普通共享数据源的设计预览与打印默认输入值读写于 `runtime-state.json` 的 `lastManualValues`（兼容 `.albl` `v1`/`v2`，不触发升版，同时作为日常打印默认带出值与 SDK 未传值时的回退值，区别于 `transform.defaultValue`）。UI 将「当前日期」「当前时间」合并为单一「日期 / 时间」类型并通过 `dateTimeFormat` 区分；底层 `FieldSourceType` 仍保留 `CurrentDate` / `CurrentTime` 以兼容历史模板。
+- **ASCII 控制符编解码（2026-12-14 补充）**：属性窗通过 `Ω` 按钮将控制字符以 `«RS»`/`«GS»`/`«EOT»`/`«CR»`/`«LF»`/`«TAB»`（兼容 `<RS>` 等尖括号输入）可视化编辑，落盘至 `template.json` / `runtime-state.json` 及传入渲染/打印引擎时编解码为标准 ASCII 控制字符（`\u001E`/`\u001D`/`\u0004`/`\r`/`\n`/`\t`），不增加额外 schema 字段或版本要求。
+- **统一解析器** `SegmentValueResolver`（Core）：严格模式用于打印展开，遇对象引用无效/循环或数据类型不符即抛出稳定错误码，在流水号落盘与队列提交前中止；宽松模式用于设计期预览，不抛错。
+- **展开结果**：`ExpandedLabelData.ElementValues`（元素 Id → 最终内容）由展开器一次性计算，渲染器、ZPL 生成器与逐号预览统一通过 `IBatchDataExpander.ResolveElementContent` 读取。
+- **SDK**：逐张返回的字段值为字段原值（转换前），转换与对象值只影响渲染输出。
+
+---
+
+## 3. 打印保真渲染（1bpp）与流水线核心接口
+
+### 3.1 热敏条码打印保真规范（P0 技术基线）
+- **1:1 设备 DPI 光栅对齐**：渲染打印页时，按驱动返回的实际 `DpiX / DpiY`（如 203 或 300 dpi）计算物理像素 `dots = mm / 25.4 * dpi`，绘制时将 `PrintDocument` 图形变换设为 1:1 设备像素，禁用驱动隐式缩放与双线性插值。
+- **1bpp 纯黑白二值化**：条码与文字打印路径关闭抗锯齿（`IsAntialias = false`）并经阈值二值化为纯黑白（避免热敏驱动对灰阶像素做半色调抖动导致条码边缘发虚）。
+- **条码清晰度基线（待 M4 实机定标）**：一维码单模块 `< 1.0 dot`、二维码单模块 `< 2.0 dots` 是工程暂定候选值，不是已确认验收阈值；须结合码制、DPI 和实机定标，未定标前不得据此宣称满足清晰度验收。
+
+### 3.2 核心接口契约（摘要）
+```csharp
+public interface ILabelTemplateRepository
+{
+    Task<LoadedTemplate> LoadAsync(string filePath, CancellationToken ct = default);
+    Task SaveTemplateAsync(string filePath, LoadedTemplate loaded, byte[]? previewPng = null, CancellationToken ct = default);
+    Task SaveRuntimeStateAtomicAsync(string filePath, TemplateRuntimeState state, CancellationToken ct = default);
+}
+
+public interface ILabelValidator
+{
+    ValidationResult ValidateBeforeExpand(LabelTemplate template, PrinterMediaInfo media, IReadOnlyDictionary<string, string> manualInputs);
+    ValidationResult ValidateExpandedLabel(LabelTemplate template, ExpandedLabelData labelData, int targetDpi);
+}
+
+public interface IBatchDataExpander
+{
+    IEnumerable<ExpandedLabelData> Expand(LabelTemplate template, TemplateRuntimeState state, PrintExecutionPlan plan, IClock clock);
+    IEnumerable<PrintRow> PackIntoRows(IEnumerable<ExpandedLabelData> labels, int columns);
+}
+
+public interface IPrintBackend
+{
+    string BackendName { get; } // "WindowsDriver" | "ZebraZpl" | "TscTspl"
+    PrinterMediaInfo QueryPrinterMedia(string printerName);
+    PrinterStatusInfo QueryPrinterStatus(string printerName);
+    Task<PrintSubmitResult> SubmitAsync(PrintJobContext job, CancellationToken ct = default);
+}
+```
+- **锁内流水号规则确认契约**：`PrintExecutionPlan.ManualSerialStarts` 仅表示调用方传入的起始号，不得视为对规则变更的人工确认；当锁内重载的模板与进度需要人工核实（前缀/后缀变更、位数缩短或待确认标记）时，须同时提供与锁内当前规则（`Prefix`/`Suffix`/`DigitLength`）及进度状态（`LastUsedNumber`、规则快照与待确认标记）完全匹配的 `PrintExecutionPlan.SerialRuleConfirmations`；在途进度或规则变动后旧确认自动失效并触发 `SERIAL_CONFIRMATION_REQUIRED`（失败前不写进度、不提交队列）。`SdkFixedSerial` 仍按 `REQ-SDK-03` 沿用当前值、不递增不写回。
+
+---
+
+## 4. C# 打印 SDK 契约与稳定错误码
+
+### 4.1 公开接口
+```csharp
+public interface IAutoLabelClient : IDisposable
+{
+    Task<IReadOnlyList<TemplateFieldInfo>> GetTemplateFieldsAsync(string templatePath, CancellationToken ct = default);
+    Task<SdkPreviewResult> RenderPreviewAsync(SdkPreviewRequest request, CancellationToken ct = default);
+    Task<SdkPrintResult> PrintAsync(
+        SdkPrintRequest request,
+        Action<IReadOnlyList<PrintedLabelValues>>? onLabelBatchResolved = null,
+        CancellationToken ct = default);
+}
+```
+- `onLabelBatchResolved` 以 `ResultBatchSize = 500` 作为工程暂定测试值分批回调每张标签的实际字段值（含跨午夜日期/时间）；10 万张低内存运行是待验证目标，非已确认性能指标。回调可选时如何完整返回逐张值、回调失败/取消及提交失败时已回调数据的含义须在 T3.1/T3.3 实施前明确，不能以可选回调替代逐张返回契约。
+
+### 4.1.1 SDK 预览契约（T3.5，已实现，自动化验证与独立复核通过，Windows 10/跨会话/整体待验证）
+
+- `SdkPreviewRequest`：`string TemplatePath` 必填；`Dictionary<string, string>? FieldValues` 可选；`int Dpi = 203`；`int? MaxWidthPx`、`int? MaxHeightPx` 可选；`bool Use1bpp = false`；`bool StrictValidation = true`。DPI 及提供的边界必须大于零；空请求、空路径及非法数值返回 `INVALID_ARGUMENT`。不检查打印机或驱动。
+- `SdkPreviewResult`：`bool Succeeded`、`AutoLabelErrorCode ErrorCode`、`string? ErrorMessage`、`List<FieldValidationError> ValidationErrors`、`byte[]? PngBytes`、`int WidthPx`、`int HeightPx`、`Dictionary<string, string> ResolvedFieldValues`（单张解析后的字段原值）。成功时 `ErrorCode = None`，尺寸与 PNG 一致；失败时不返回 PNG，尺寸为 0，不泄露内部堆栈或敏感路径。
+- 先按 DPI 渲染模板原尺寸 W × H；缩放比例 `s = min(1, MaxWidthPx / W（如提供）, MaxHeightPx / H（如提供）)`，未提供边界不参与计算。各输出尺寸为 `max(1, floor(原尺寸 × s))`，确保不超过所提供边界，整数像素量化可能产生至多一像素的比例误差；未设边界或原图已符合边界时不放大。`Use1bpp=false` 使用 `RenderMode.Preview`，`true` 使用 `RenderMode.Print1bpp`；缩放后 1bpp 输出仍须纯黑白。
+- 字段解析及校验与 `PrintAsync` 一致：不区分大小写、拒绝重复和未知键，同名字段分别校验；默认值、旧模板回退和流水号按 REQ-SDK-03，返回单张字段原值。严格模式有校验错误即失败；非严格模式缺失必填、文本/条码溢出等可渲染问题记入 `ValidationErrors` 并继续出图，无法安全渲染的错误仍失败。文件不存在、损坏、高版本、缺字体、非法参数及重复/未知字段始终失败并返回对应稳定错误码；不得因放宽校验放行不可渲染数据。
+- 以跨进程锁只读加载模板及运行态，预览绝不写回 `lastManualValues`、流水号或模板，亦不生成 .albl 内 `preview.png`；并发调用与打印保持锁一致性。兼容 `net472` x86/x64 与 `net10.0`，无需 UI 或目标打印机驱动。取消遵循现有异步调用的取消契约。
+
+### 4.2 稳定错误码枚举（`AutoLabelErrorCode`）
+第三方程序按错误码做精准分支，不得依赖中文消息文本解析：
+
+| 错误码 | 触发场景 |
+| --- | --- |
+| `TEMPLATE_NOT_FOUND` / `TEMPLATE_CORRUPTED` / `TEMPLATE_VERSION_UNSUPPORTED` | 模板不存在、ZIP/JSON 损坏、版本高于当前软件 |
+| `FONT_MISSING` | 本机缺少模板所用字体（附缺失字体列表） |
+| `INVALID_ARGUMENT` | SDK 预览请求为空、模板路径为空或 DPI / 指定最大尺寸不大于零，或极端 DPI 超出安全像素范围（T3.5） |
+| `PRINTER_INVALID` | 打印机名称无效、未安装或不可用 |
+| `PAPER_SIZE_UNAVAILABLE` / `PAPER_SIZE_MISMATCH` | 无法读取驱动纸张尺寸，或与模板整排尺寸偏差超容差 |
+| `FIELD_REQUIRED_EMPTY` / `FIELD_LENGTH_MISMATCH` | 人工字段必填为空，或长度不等于固定长度 |
+| `SDK_FIELD_UNKNOWN` / `SDK_FIELD_DUPLICATE_CASE` | 传入未知 SDK 字段名，或大小写不同但同名的重复键 |
+| `QUANTITY_INVALID` | 份数、流水号个数或每号份数 `≤ 0` |
+| `SERIAL_LIMIT_EXCEEDED` / `SERIAL_CONFIRMATION_REQUIRED` | 超出数字位数上限，或前后缀变更/缩位/在途规则或进度变动未对当前锁内状态核实确认新起始号 |
+| `SERIAL_STATE_WRITE_FAILED` | 模板只读/共享断开导致流水号原子落盘失败 |
+| `BARCODE_DATA_INVALID` / `BARCODE_TOO_SMALL` | 数据不符合目标码制规范，或目标 DPI 下清晰度不足 |
+| `TEXT_OVERFLOW` | 文字（含自动换行）超出设定文本框区域 |
+| `SPOOLER_SUBMIT_FAILED` | Windows 打印队列拒绝接收（已落盘流水号不回退） |
+| `OBJECT_REFERENCE_INVALID` | 子字符串对象值引用不存在、非文字/条码、自引用或循环引用（2026-12-12 新增） |
+| `DATA_TYPE_MISMATCH` | 子字符串值不符合字符过滤或无法解析为数值（2026-12-12 新增） |
+
+---
+
+## 5. 本地诊断日志与异常脱敏
+
+- **落盘位置**：`%LocalAppData%\AutoLabel\logs\autolabel-YYYYMMDD.log`（JSONL 或结构化文本，按天滚动，工程暂定保留 14 天、单文件上限 20 MB，最终策略待确认）。
+- **记录内容**：模板加载、前置校验失败码、流水号更新前/后值、打印提交结果与底层异常堆栈；**禁止**将完整内部异常堆栈直接展示给产线操作员，界面仅显示清晰可操作的中文引导与错误码。
+
+
+### T2.7-RC2 兼容影响（待设计）
+
+现有 `DataSegment`、`FieldSourceType` 及解析路径将受来源与数据类型重新分类影响。设计须分别覆盖 v1/v2 模板读取、保存重开及按需升版；旧日期/时间和流水号的语义映射；共享字段、对象引用、转换顺序；运行态 `lastManualValues`、变量配置默认值与外部传值的优先级及持久化；SDK 双目标与错误码；流水进度、锁内落盘及队列失败不回退。当前不指定存储结构、版本或迁移策略；接口未传变量时使用配置默认值，即使有上次手工输入值也不采用；具体持久化和旧模板映射仍待设计。历史结果不作为新实现的兼容证据。
+
+### T2.7-RC3 架构与兼容实现（已冻结，待复核）
+
+本节覆盖上文与 RC3 冲突的旧规格。Core 统一三阶段求值流水线顺序已冻结：① **来源求值**（一般数据/变量/引用对象，保留变量默认值优先级与每张标签单次时钟快照，兼容旧 `Transform.DefaultValue`）；② **数据类型解析、偏移与格式化**（`文本`、`日期`/`时间` 支持系统时钟或源值解析、本地/UTC 时区与格式化前常数偏移、`数字` 支持小数位/千分位/前导零/负数括号）；③ **转换顺序**：`字符筛选器` → `搜索并替换（有序、支持仅首次）` → `大小写` → `截短（去左/右空格 → 丢弃左/右 N 位 → 保留左/右 N 位）` → `字符数与左/右补齐` → `前缀和后缀（空值抑制前后缀）` → `单遍相邻抑制（前/后子字符串为空抑制本项，无递归且不重复推进序列号）`。
+
+`DataSegment`、`SegmentDataType`、`SegmentTransform` 与 `SerialRule` 的新字段按需触发 `schemaVersion=3`（`MaxSupportedSchemaVersion=3`），无 RC3 特性保持 v1/v2；详见 [ADR-0003 RC3](adr/ADR-0003-data-source-substrings.md#t27-rc3-兼容与存储决策2026-12-14)。Desktop 预览/打印、SDK 渲染/打印与 ZPL 共用 Core；`SerialRule.Step` 使用可空 `int?` 缺省不落盘，显式 `<=0` 拒绝；`PrintPipeline` 与 `DesignerTemplateSaveService` 在锁内完整保留 `LastUsedDateLocal`，队列失败不回退。
+
+### T2.8 条码与二维码 BarTender 2016 对齐架构设计（2026-12-14）
+
+详见 [ADR-0004](adr/ADR-0004-barcode-bartender-alignment.md)：
+1. **尺寸驱动与双向联动**：`BarcodeElement` 新增 `XDimensionMm`（固定 `尺寸(X)` 毫米模式为新建默认：1D `0.30 mm`、2D `0.40 mm`；`null` 为自动适应外框模式）与双宽码 `WideToNarrowRatio`（`2.0`~`3.0`）。`SkiaLabelRenderer` 按目标 DPI 将 `XDimensionMm` 校验清晰度后对齐整数设备像素绘制 1bpp 模块；设计器画布缩放与属性窗通过 `BarcodeLayoutCalculator` 双向联动 `XDimensionMm`、`HeightMm` 与外框尺寸。
+2. **12 码制特殊选项与跨框架编码**：`ZXingBarcodeEncoder` 注册 `System.Text.Encoding.CodePages` 以在 `net472`（x86/x64）与 `net10.0` 下一致支持 `UTF-8 / GB2312 / Shift-JIS / ISO-8859-1` 及无法表示字符拦截；完整实现 QR Code（版本 1~40、模型 2、掩码 0~7、开始模式、纠错 L/M/Q/H）、Data Matrix / GS1 DM（形状/固定尺寸、Macro 05/06/GS1/阅读器初始化前缀）、PDF417（纠错 0~8、行列、行高 1X~10X、截短）、Code 128/GS1-128（代码集 Auto/A/B/C）、Code 39（Full ASCII、Mod 43 检验位）、ITF-14（13/14 位检验位与保护框）及 EAN/UPC（检验位补算/严格核验与延伸防护条）；`ZplCommandGenerator` 同步映射模块宽度与纠错参数。
+   - 2026-12-15 待实现：区分新建对象的 `ISO-8859-1` 初始选择与历史 `.albl` 缺失 `TextEncoding` 时的 UTF-8 读取语义；显式值及用户选项保留。不得仅修改模型属性初始值而改变旧文件解释；保存、重开及按需 schema 升版须维持实际编码语义。QR 自动模式仍按 UTF-8，其他非二进制模式联动不变。具体实现及跨版本兼容性待测试验证。
+3. **可读性分离与按需升版**：`ElementPropertiesDialog`（`UI-08`）条码导航拆分为「符号体系和大小」与「可读性」两页（二维条码默认无 HRI，支持对齐、偏移、粗斜体、隐藏检验位、Code 39 起止符 `*` 与 GS1 圆括号格式）；启用 T2.8 扩展条码属性时按需写入 `schemaVersion=3`。
+
+### T2.9 形状图形库扩展架构设计（2026-12-15）
+
+详见 [ADR-0005](adr/ADR-0005-shape-library-extension.md)：
+1. **向后兼容模型扩展**：直接扩展 `RectElement`（保留 JSON `"$type": "rect"` 与 `StrokeThicknessMm`/`CornerRadiusMm`），新增 `ShapeKind`（18 个正交几何类型，配合等宽高「正方形」「圆形」预设形成 5 分类 20 项常用形状）、`ShapeDashStyle`（`Solid`/`Dash`/`Dot`/`DashDot`）、`IsFilled`（1bpp 纯黑实心填充）及可空几何参数（`InnerRatio`、`AdjustRatio1`、`AdjustRatio2`、`Sides`、`ArcStartAngleDeg`、`ArcSweepAngleDeg`、`ArcClosure`、`IsDoubleArrow`）；默认缺省不序列化。`TemplateManifest.MaxSupportedSchemaVersion` 升为 `4`，仅当 `RectElement.UsesExtendedShapeFeatures` 为 `true` 时按需写入 `schemaVersion=4`，`v5+` fail-closed 拒绝。
+2. **统一 1bpp 渲染、校验与 ZPL 通道**：`AutoLabel.Rendering` 新增 `ShapeGeometryBuilder` 构建全部 18 种 `SKPath`（`Ring`/`Prohibition` 用 `EvenOdd` 保证中空留白，开放图形禁用填充），由 `SkiaLabelRenderer` 关闭抗锯齿按设备 DPI 对齐线宽与虚线间隔并二值化输出，确保桌面预览、打印与 SDK（`net472` x86/x64 & `net10.0`）一致；`LabelValidator` 校验线宽与几何参数范围，非法时 fail-closed 返回 `TemplateCorrupted`；`ZplCommandGenerator` 对实线矩形/圆角/椭圆输出 `^GB`/`^GC`/`^GE`，其余复杂图形或虚线按 1bpp 光栅化输出标准 `^GFA`。
+3. **设计器交互与属性窗（`UI-02` / `UI-08`）**：工具栏原「边框」升级为「形状 ▾」分类下拉（保留 `AddRectElementBtn` 主按钮与 `T2.4-RC8` 定点放置体验），`ElementPropertiesDialog`「形状属性」页与右侧快速检查器按 `ShapeKind` 动态展示几何参数、线宽/线型与填充开关，支持实时预览、单步撤销重做与日常模式只读守卫。

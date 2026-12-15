@@ -1,0 +1,524 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using AutoLabel.Core.Batch;
+using AutoLabel.Core.Diagnostics;
+using AutoLabel.Core.Errors;
+using AutoLabel.Core.Models;
+using AutoLabel.Core.Storage;
+using AutoLabel.Core.Validation;
+using AutoLabel.Printing.Backends;
+using AutoLabel.Rendering;
+using AutoLabel.Rendering.Barcodes;
+using AutoLabel.Rendering.Fonts;
+
+namespace AutoLabel.Printing
+{
+    public sealed class PrintPipelineRequest
+    {
+        public string TemplatePath { get; set; } = string.Empty;
+        public LoadedTemplate? InMemoryTemplate { get; set; }
+        public string PrinterName { get; set; } = string.Empty;
+        public PrintExecutionPlan Plan { get; set; } = new PrintExecutionPlan();
+        public Dictionary<string, string>? SdkFieldValues { get; set; }
+        public bool PersistManualInputs { get; set; } = true;
+        public int ResultBatchSize { get; set; } = 500;
+        public Action<IReadOnlyList<ExpandedLabelData>>? OnLabelBatchResolved { get; set; }
+    }
+
+    public sealed class PrintPipelineResult
+    {
+        public bool Submitted { get; set; }
+        public AutoLabelErrorCode ErrorCode { get; set; } = AutoLabelErrorCode.None;
+        public string? ErrorMessage { get; set; }
+        public List<ValidationIssue> ValidationIssues { get; } = new List<ValidationIssue>();
+        public int TotalLabelsSubmitted { get; set; }
+        public bool SerialProgressPersisted { get; set; }
+        public bool SubmissionAttempted { get; set; }
+    }
+
+    public sealed class PrintPipelineCanceledException : OperationCanceledException
+    {
+        public bool SerialProgressPersisted { get; }
+        public bool SubmissionAttempted { get; }
+
+        public PrintPipelineCanceledException(
+            string message,
+            bool serialProgressPersisted,
+            bool submissionAttempted = false,
+            Exception? innerException = null,
+            CancellationToken token = default)
+            : base(message, innerException, token)
+        {
+            SerialProgressPersisted = serialProgressPersisted;
+            SubmissionAttempted = submissionAttempted;
+        }
+    }
+
+    public sealed class PrintPipeline
+    {
+        private readonly ILabelTemplateRepository _repository;
+        private readonly ITemplateLockProvider _lockProvider;
+        private readonly ILabelValidator _validator;
+        private readonly IBatchDataExpander _expander;
+        private readonly ILabelRenderer _renderer;
+        private readonly IFontChecker _fontChecker;
+        private readonly IPrintBackend _backend;
+        private readonly IClock _clock;
+        private readonly IDiagnosticLogger _logger;
+        private readonly TimeSpan _lockTimeout;
+
+        public PrintPipeline(
+            ILabelTemplateRepository? repository = null,
+            ITemplateLockProvider? lockProvider = null,
+            ILabelValidator? validator = null,
+            IBatchDataExpander? expander = null,
+            ILabelRenderer? renderer = null,
+            IFontChecker? fontChecker = null,
+            IPrintBackend? backend = null,
+            IClock? clock = null,
+            IDiagnosticLogger? logger = null,
+            TimeSpan? lockTimeout = null)
+        {
+            _repository = repository ?? new AlblTemplateRepository();
+            _lockProvider = lockProvider ?? new CrossProcessTemplateLockProvider();
+            _validator = validator ?? new LabelValidator();
+            _expander = expander ?? new BatchDataExpander();
+            _renderer = renderer ?? new SkiaLabelRenderer(_expander, new ZXingBarcodeEncoder(), fontChecker);
+            _fontChecker = fontChecker ?? new SkiaFontChecker();
+            _backend = backend ?? new WindowsDriverPrintBackend(_renderer);
+            _clock = clock ?? SystemClock.Instance;
+            _logger = logger ?? new FileDiagnosticLogger();
+            _lockTimeout = lockTimeout ?? TimeSpan.FromSeconds(15);
+        }
+
+        public async Task<PrintPipelineResult> ExecuteAsync(PrintPipelineRequest request, CancellationToken ct = default)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+
+            var serialPersisted = false;
+            var submissionAttempted = false;
+            try
+            {
+                var isInMemoryDraft = request.InMemoryTemplate != null;
+                using (isInMemoryDraft ? null : await _lockProvider.AcquireAsync(request.TemplatePath, _lockTimeout, ct).ConfigureAwait(false))
+                {
+                    var loaded = request.InMemoryTemplate ?? await _repository.LoadAsync(request.TemplatePath, ct).ConfigureAwait(false);
+                    var media = _backend.QueryPrinterMedia(request.PrinterName);
+                    if (media.IsAvailable && media.DpiX > 0 && media.DpiY > 0 && media.DpiX != media.DpiY)
+                    {
+                        var dpiMsg = $"当前打印机水平与垂直分辨率不一致（{media.DpiX}×{media.DpiY} dpi），暂不支持非等轴 DPI 打印。";
+                        var dpiFail = new PrintPipelineResult
+                        {
+                            Submitted = false,
+                            ErrorCode = AutoLabelErrorCode.PaperSizeUnavailable,
+                            ErrorMessage = dpiMsg
+                        };
+                        dpiFail.ValidationIssues.Add(new ValidationIssue
+                        {
+                            ErrorCode = AutoLabelErrorCode.PaperSizeUnavailable,
+                            Message = dpiMsg
+                        });
+                        return dpiFail;
+                    }
+
+                    // If SDK field values are provided, map them INSIDE the template lock (no TOCTOU!)
+                    var providedInputs = request.Plan.ResolvedManualInputs;
+                    if (request.SdkFieldValues != null)
+                    {
+                        var mapError = TryMapSdkFieldValues(loaded.Template, request.SdkFieldValues, out providedInputs);
+                        if (mapError != null)
+                        {
+                            return mapError;
+                        }
+                    }
+
+                    var missingFonts = _fontChecker.FindMissingFonts(loaded.Template);
+
+                    var isSdkInputMode = request.SdkFieldValues != null || request.Plan.Mode == PrintMode.SdkFixedSerial;
+                    var mergedManualInputs = MergeManualInputs(loaded, providedInputs, isSdkInputMode);
+                    var preCheck = _validator.ValidateBeforeExpand(loaded.Template, media, mergedManualInputs, missingFonts);
+                    if (!preCheck.IsValid)
+                    {
+                        var first = preCheck.Issues[0];
+                        _logger.LogError("PrintPipeline", first.ErrorCode.ToString(), first.Message);
+                        var fail = new PrintPipelineResult
+                        {
+                            Submitted = false,
+                            ErrorCode = first.ErrorCode,
+                            ErrorMessage = first.Message
+                        };
+                        fail.ValidationIssues.AddRange(preCheck.Issues);
+                        return fail;
+                    }
+
+                    // Build effective plan with merged manual inputs
+                    var effectivePlan = new PrintExecutionPlan
+                    {
+                        Mode = request.Plan.Mode,
+                        FixedQuantity = request.Plan.FixedQuantity,
+                        SerialCount = request.Plan.SerialCount,
+                        CopiesPerSerial = request.Plan.CopiesPerSerial,
+                        ManualSerialStarts = request.Plan.ManualSerialStarts != null
+                            ? new Dictionary<string, long>(request.Plan.ManualSerialStarts, StringComparer.Ordinal)
+                            : new Dictionary<string, long>(StringComparer.Ordinal),
+                        SerialRuleConfirmations = CloneSerialRuleConfirmations(request.Plan.SerialRuleConfirmations),
+                        ResolvedManualInputs = mergedManualInputs
+                    };
+
+                    var targetDpi = media.DpiX > 0 ? media.DpiX : 203;
+                    var renderValidateOptions = new RenderOptions
+                    {
+                        Dpi = targetDpi,
+                        Mode = RenderMode.Print1bpp,
+                        ThrowOnMissingFont = true,
+                        ThrowOnTextOverflow = true
+                    };
+
+                    // Expand labels & validate each label's text overflow + barcode validity/clarity
+                    var allExpanded = new List<ExpandedLabelData>();
+                    var batchBuffer = new List<ExpandedLabelData>();
+                    var batchSize = request.ResultBatchSize > 0 ? request.ResultBatchSize : 500;
+
+                    foreach (var labelData in _expander.Expand(loaded.Template, loaded.RuntimeState, effectivePlan, _clock))
+                    {
+                        ct.ThrowIfCancellationRequested();
+
+                        // Render-validate first label and any label with changing serial/date/time
+                        using (_renderer.RenderLabel(loaded.Template, labelData, loaded.Assets, renderValidateOptions))
+                        {
+                            // Disposed immediately; validates text overflow & barcode clarity
+                        }
+
+                        allExpanded.Add(labelData);
+                    }
+
+                    // Persist runtime state atomically BEFORE submitting to Windows print queue
+                    var isSdkMode = effectivePlan.Mode == PrintMode.SdkFixedSerial;
+                    if (!isInMemoryDraft && !isSdkMode && (effectivePlan.Mode == PrintMode.SerialIncrement || request.PersistManualInputs))
+                    {
+                        var updatedState = CloneRuntimeState(loaded.RuntimeState);
+                        if (request.PersistManualInputs)
+                        {
+                            foreach (var kv in mergedManualInputs)
+                            {
+                                updatedState.LastManualValues[kv.Key] = kv.Value;
+                            }
+                        }
+
+                        var shouldPersistSerial = effectivePlan.Mode == PrintMode.SerialIncrement && allExpanded.Count > 0;
+                        if (shouldPersistSerial)
+                        {
+                            var lastLabel = allExpanded[allExpanded.Count - 1];
+                            foreach (var sf in loaded.Template.Fields.Where(f => f.SourceType == FieldSourceType.SerialNumber && f.SerialRule != null))
+                            {
+                                if (lastLabel.SerialNumbersUsed.TryGetValue(sf.Id, out var lastNum))
+                                {
+                                    updatedState.SerialProgressMap[sf.Id] = new SerialProgress
+                                    {
+                                        LastUsedNumber = lastNum,
+                                        RulePrefixSnapshot = sf.SerialRule!.Prefix ?? string.Empty,
+                                        RuleSuffixSnapshot = sf.SerialRule.Suffix ?? string.Empty,
+                                        RuleDigitLengthSnapshot = sf.SerialRule.DigitLength,
+                                        RequiresManualConfirmation = false,
+                                        LastUsedDateLocal = lastLabel.TimestampSnapshot.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+                                    };
+                                }
+                            }
+                        }
+
+                        await _repository.SaveRuntimeStateAtomicAsync(request.TemplatePath, updatedState, ct).ConfigureAwait(false);
+                        if (shouldPersistSerial)
+                        {
+                            serialPersisted = true;
+                        }
+                    }
+
+                    // Pack into multi-column rows and submit to print backend
+                    var rows = _expander.PackIntoRows(allExpanded, loaded.Template.Page.Columns).ToList();
+                    ct.ThrowIfCancellationRequested();
+                    submissionAttempted = true;
+                    var submitResult = await _backend.SubmitAsync(new PrintJobContext
+                    {
+                        PrinterName = request.PrinterName,
+                        DocumentName = string.IsNullOrWhiteSpace(loaded.Template.Name) ? "AutoLabel" : loaded.Template.Name,
+                        Template = loaded.Template,
+                        Assets = loaded.Assets,
+                        Rows = rows,
+                        TargetDpi = targetDpi
+                    }, ct).ConfigureAwait(false);
+
+                    if (!submitResult.Submitted)
+                    {
+                        // Per REQ-PRT-02: NEVER roll back already-persisted serial progress on spooler failure!
+                        _logger.LogError("PrintPipeline", submitResult.ErrorCode.ToString(), submitResult.ErrorMessage ?? "打印队列提交失败");
+                        return new PrintPipelineResult
+                        {
+                            Submitted = false,
+                            ErrorCode = submitResult.ErrorCode,
+                            ErrorMessage = submitResult.ErrorMessage ?? "提交打印队列失败。",
+                            SerialProgressPersisted = serialPersisted,
+                            SubmissionAttempted = submissionAttempted
+                        };
+                    }
+
+                    // Emit resolved label batches to SDK callback if requested
+                    if (request.OnLabelBatchResolved != null)
+                    {
+                        for (var i = 0; i < allExpanded.Count; i++)
+                        {
+                            batchBuffer.Add(allExpanded[i]);
+                            if (batchBuffer.Count >= batchSize)
+                            {
+                                request.OnLabelBatchResolved(batchBuffer.ToList());
+                                batchBuffer.Clear();
+                            }
+                        }
+
+                        if (batchBuffer.Count > 0)
+                        {
+                            request.OnLabelBatchResolved(batchBuffer.ToList());
+                            batchBuffer.Clear();
+                        }
+                    }
+
+                    _logger.LogInfo("PrintPipeline", $"Print job submitted: {allExpanded.Count} labels ({rows.Count} rows) to {request.PrinterName}.");
+                    return new PrintPipelineResult
+                    {
+                        Submitted = true,
+                        ErrorCode = AutoLabelErrorCode.None,
+                        TotalLabelsSubmitted = allExpanded.Count,
+                        SerialProgressPersisted = serialPersisted,
+                        SubmissionAttempted = submissionAttempted
+                    };
+                }
+            }
+            catch (OperationCanceledException ex)
+            {
+                if (serialPersisted || submissionAttempted)
+                {
+                    string logDetail;
+                    string safeMessage;
+                    if (serialPersisted && submissionAttempted)
+                    {
+                        logDetail = "流水号进度已原子落盘，且已进入打印队列提交后被取消（提交结果不确定，已保存进度不回退）。";
+                        safeMessage = "打印提交已取消，队列提交结果不确定，流水号进度已保存且不自动回退。";
+                    }
+                    else if (submissionAttempted)
+                    {
+                        logDetail = "已进入打印队列提交后被取消（提交结果不确定，未涉及流水号进度落盘）。";
+                        safeMessage = "打印提交已取消，队列提交结果不确定，请检查打印机队列以防重复打印。";
+                    }
+                    else
+                    {
+                        logDetail = "流水号进度已原子落盘，但在提交打印队列前被取消（未提交打印队列，已保存进度不回退）。";
+                        safeMessage = "打印已取消，未提交至打印队列，但流水号进度已保存且不自动回退。";
+                    }
+
+                    _logger.LogError(
+                        "PrintPipeline",
+                        AutoLabelErrorCode.SpoolerSubmitFailed.ToString(),
+                        logDetail,
+                        ex);
+                    throw new PrintPipelineCanceledException(
+                        safeMessage,
+                        serialProgressPersisted: serialPersisted,
+                        submissionAttempted: submissionAttempted,
+                        innerException: ex,
+                        token: ex.CancellationToken);
+                }
+
+                throw;
+            }
+            catch (AutoLabelException ex)
+            {
+                _logger.LogError("PrintPipeline", ex.ErrorCode.ToString(), ex.Message);
+                var result = new PrintPipelineResult
+                {
+                    Submitted = false,
+                    ErrorCode = ex.ErrorCode,
+                    ErrorMessage = ex.Message,
+                    SerialProgressPersisted = serialPersisted,
+                    SubmissionAttempted = submissionAttempted
+                };
+                result.ValidationIssues.Add(new ValidationIssue
+                {
+                    ErrorCode = ex.ErrorCode,
+                    Message = ex.Message,
+                    FieldName = ex.FieldName,
+                    ElementId = ex.ElementId
+                });
+                return result;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError("PrintPipeline", AutoLabelErrorCode.InternalError.ToString(), "打印执行发生未预期异常。", ex);
+                return new PrintPipelineResult
+                {
+                    Submitted = false,
+                    ErrorCode = AutoLabelErrorCode.InternalError,
+                    ErrorMessage = "打印处理发生内部错误，请查看本地诊断日志。",
+                    SerialProgressPersisted = serialPersisted,
+                    SubmissionAttempted = submissionAttempted
+                };
+            }
+        }
+
+        public static PrintPipelineResult? TryMapSdkFieldValues(
+            LabelTemplate template,
+            Dictionary<string, string> sdkFieldValues,
+            out Dictionary<string, string> resolvedByFieldId)
+        {
+            resolvedByFieldId = new Dictionary<string, string>(StringComparer.Ordinal);
+            var normalizedInput = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var kv in sdkFieldValues)
+            {
+                if (normalizedInput.ContainsKey(kv.Key))
+                {
+                    var res = new PrintPipelineResult
+                    {
+                        Submitted = false,
+                        ErrorCode = AutoLabelErrorCode.SdkFieldDuplicateCase,
+                        ErrorMessage = $"传入了大小写不同但同名的重复 SDK 字段：{kv.Key}。"
+                    };
+                    res.ValidationIssues.Add(new ValidationIssue
+                    {
+                        ErrorCode = res.ErrorCode,
+                        FieldName = kv.Key,
+                        Message = res.ErrorMessage
+                    });
+                    return res;
+                }
+                normalizedInput[kv.Key] = kv.Value ?? string.Empty;
+            }
+
+            var fieldsBySdkName = new Dictionary<string, List<TemplateField>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var field in template.Fields)
+            {
+                if (field.SourceType != FieldSourceType.ManualInput || string.IsNullOrWhiteSpace(field.SdkFieldName))
+                {
+                    continue;
+                }
+
+                if (!fieldsBySdkName.TryGetValue(field.SdkFieldName!, out var bucket))
+                {
+                    bucket = new List<TemplateField>();
+                    fieldsBySdkName[field.SdkFieldName!] = bucket;
+                }
+                bucket.Add(field);
+            }
+
+            foreach (var kv in normalizedInput)
+            {
+                if (!fieldsBySdkName.TryGetValue(kv.Key, out var targets))
+                {
+                    var res = new PrintPipelineResult
+                    {
+                        Submitted = false,
+                        ErrorCode = AutoLabelErrorCode.SdkFieldUnknown,
+                        ErrorMessage = $"模板中不存在指定的 SDK 字段名：{kv.Key}。"
+                    };
+                    res.ValidationIssues.Add(new ValidationIssue
+                    {
+                        ErrorCode = res.ErrorCode,
+                        FieldName = kv.Key,
+                        Message = res.ErrorMessage
+                    });
+                    return res;
+                }
+
+                foreach (var targetField in targets)
+                {
+                    resolvedByFieldId[targetField.Id] = kv.Value;
+                }
+            }
+
+            return null;
+        }
+
+        public static Dictionary<string, string> MergeManualInputs(LoadedTemplate loaded, Dictionary<string, string> provided, bool isSdkMode)
+        {
+            var merged = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var field in loaded.Template.Fields)
+            {
+                if (field.SourceType != FieldSourceType.ManualInput) continue;
+
+                if (provided != null && provided.TryGetValue(field.Id, out var val))
+                {
+                    merged[field.Id] = val ?? string.Empty;
+                }
+                else if (isSdkMode && field.DefaultValue != null)
+                {
+                    // REQ-SDK-03 / TC-DS-08b: when external interface omits a variable, use configured DefaultValue even if LastManualValues exists.
+                    merged[field.Id] = field.DefaultValue;
+                }
+                else if (loaded.RuntimeState.LastManualValues.TryGetValue(field.Id, out var lastVal))
+                {
+                    merged[field.Id] = lastVal ?? string.Empty;
+                }
+                else if (field.DefaultValue != null)
+                {
+                    merged[field.Id] = field.DefaultValue;
+                }
+                else
+                {
+                    merged[field.Id] = string.Empty;
+                }
+            }
+            return merged;
+        }
+
+        private static Dictionary<string, SerialRuleConfirmation> CloneSerialRuleConfirmations(
+            Dictionary<string, SerialRuleConfirmation>? source)
+        {
+            var clone = new Dictionary<string, SerialRuleConfirmation>(StringComparer.Ordinal);
+            if (source == null)
+            {
+                return clone;
+            }
+
+            foreach (var kv in source)
+            {
+                if (kv.Value == null) continue;
+                clone[kv.Key] = new SerialRuleConfirmation
+                {
+                    RulePrefix = kv.Value.RulePrefix,
+                    RuleSuffix = kv.Value.RuleSuffix,
+                    RuleDigitLength = kv.Value.RuleDigitLength,
+                    ProgressLastUsedNumber = kv.Value.ProgressLastUsedNumber,
+                    ProgressRulePrefixSnapshot = kv.Value.ProgressRulePrefixSnapshot,
+                    ProgressRuleSuffixSnapshot = kv.Value.ProgressRuleSuffixSnapshot,
+                    ProgressRuleDigitLengthSnapshot = kv.Value.ProgressRuleDigitLengthSnapshot,
+                    ProgressRequiresManualConfirmation = kv.Value.ProgressRequiresManualConfirmation
+                };
+            }
+
+            return clone;
+        }
+
+        private static TemplateRuntimeState CloneRuntimeState(TemplateRuntimeState source)
+        {
+            var clone = new TemplateRuntimeState();
+            foreach (var kv in source.LastManualValues)
+            {
+                clone.LastManualValues[kv.Key] = kv.Value;
+            }
+            foreach (var kv in source.SerialProgressMap)
+            {
+                clone.SerialProgressMap[kv.Key] = new SerialProgress
+                {
+                    LastUsedNumber = kv.Value.LastUsedNumber,
+                    RulePrefixSnapshot = kv.Value.RulePrefixSnapshot,
+                    RuleSuffixSnapshot = kv.Value.RuleSuffixSnapshot,
+                    RuleDigitLengthSnapshot = kv.Value.RuleDigitLengthSnapshot,
+                    RequiresManualConfirmation = kv.Value.RequiresManualConfirmation,
+                    LastUsedDateLocal = kv.Value.LastUsedDateLocal
+                };
+            }
+            return clone;
+        }
+    }
+}

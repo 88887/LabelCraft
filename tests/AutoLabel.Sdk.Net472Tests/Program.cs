@@ -1,0 +1,836 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using AutoLabel.Core.Batch;
+using AutoLabel.Core.Diagnostics;
+using AutoLabel.Core.Errors;
+using AutoLabel.Core.Models;
+using AutoLabel.Core.Storage;
+using AutoLabel.Core.Validation;
+using AutoLabel.Printing;
+using AutoLabel.Printing.Backends;
+using AutoLabel.Rendering;
+using AutoLabel.Sdk;
+using SkiaSharp;
+
+namespace AutoLabel.Sdk.Net472Tests
+{
+    internal static class Program
+    {
+        private sealed class FakePrintBackend : IPrintBackend
+        {
+            public bool FailOnSubmit { get; set; }
+            public bool CancelOnSubmit { get; set; }
+            public int SubmitCalls { get; private set; }
+            public string BackendName => "FakeTestBackend";
+
+            public PrinterMediaInfo QueryPrinterMedia(string printerName)
+            {
+                if (string.Equals(printerName, "INVALID_PRINTER", StringComparison.OrdinalIgnoreCase))
+                {
+                    return new PrinterMediaInfo { PrinterName = printerName, IsAvailable = false };
+                }
+
+                return new PrinterMediaInfo
+                {
+                    PrinterName = printerName,
+                    IsAvailable = true,
+                    DpiX = 203,
+                    DpiY = 203,
+                    PaperSizeAvailable = true,
+                    PaperWidthMm = 80.0,
+                    PaperHeightMm = 50.0
+                };
+            }
+
+            public PrinterStatusInfo QueryPrinterStatus(string printerName) =>
+                new PrinterStatusInfo { PrinterName = printerName, IsOnline = true, StatusText = "就绪" };
+
+            public Task<PrintSubmitResult> SubmitAsync(PrintJobContext job, CancellationToken ct = default)
+            {
+                SubmitCalls++;
+                ct.ThrowIfCancellationRequested();
+                if (CancelOnSubmit)
+                {
+                    throw new OperationCanceledException("模拟打印队列提交取消", ct);
+                }
+
+                if (FailOnSubmit)
+                {
+                    return Task.FromResult(new PrintSubmitResult
+                    {
+                        Submitted = false,
+                        ErrorCode = AutoLabelErrorCode.SpoolerSubmitFailed,
+                        ErrorMessage = "模拟打印队列拒绝接收"
+                    });
+                }
+
+                return Task.FromResult(new PrintSubmitResult
+                {
+                    Submitted = true,
+                    ErrorCode = AutoLabelErrorCode.None,
+                    RowsSubmitted = job.Rows.Count
+                });
+            }
+        }
+
+        private sealed class StepClock : IClock
+        {
+            private int _tick;
+            public DateTime Now
+            {
+                get
+                {
+                    var n = Interlocked.Increment(ref _tick);
+                    return n <= 2
+                        ? new DateTime(2026, 12, 10, 23, 59, 59)
+                        : new DateTime(2026, 12, 11, 0, 0, 1);
+                }
+            }
+        }
+
+        private static int Main(string[] args)
+        {
+            try
+            {
+                var arch = IntPtr.Size == 4 ? "x86" : "x64";
+                var nativeOk = SdkRuntimeProbe.VerifyNativeRuntime();
+                Console.WriteLine($"[NET472-{arch}] IntPtr.Size={IntPtr.Size}, VerifyNativeRuntime={nativeOk}");
+                if (!nativeOk) return 1;
+
+                RunAllSdkAndPipelineTestsAsync(arch).GetAwaiter().GetResult();
+                Console.WriteLine($"[NET472-{arch}] ALL SDK & PIPELINE TESTS PASSED (TC-SDK-01~16 + TC-UI-06).");
+                return 0;
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[NET472] TEST FAILED: {ex}");
+                return 1;
+            }
+        }
+
+        private static async Task RunAllSdkAndPipelineTestsAsync(string arch)
+        {
+            var scratch = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sdk-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(scratch);
+            try
+            {
+                var repo = new AlblTemplateRepository();
+                var tplPath = Path.Combine(scratch, "sdk_sample.albl");
+                await repo.SaveTemplateAsync(tplPath, CreateSdkTemplate());
+
+                var backend = new FakePrintBackend();
+                var logger = new FileDiagnosticLogger(Path.Combine(scratch, "logs"));
+                using (var client = new AutoLabelClient(repo, new CrossProcessTemplateLockProvider(), backend, new StepClock(), logger: logger))
+                {
+                    // TC-SDK-01 & 02: GetTemplateFields returns all fields including same-named SDK fields individually
+                    var fields = await client.GetTemplateFieldsAsync(tplPath);
+                    Assert(fields.Count == 5, $"Expected 5 fields, got {fields.Count}");
+                    Assert(fields.Count(f => f.SdkFieldName == "Lot") == 2, "Expected 2 fields sharing SDK name 'Lot'");
+
+                    // TC-SDK-03: Case-insensitive matching
+                    var r3 = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = tplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 2,
+                        FieldValues = new Dictionary<string, string> { ["productcode"] = "P001", ["lot"] = "12345678" }
+                    });
+                    Assert(r3.Submitted && r3.TotalLabelsSubmitted == 2, "TC-SDK-03 failed: " + r3.ErrorMessage);
+
+                    // TC-SDK-04: Duplicate case keys rejected
+                    var r4 = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = tplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 1,
+                        FieldValues = new Dictionary<string, string> { ["ProductCode"] = "A", ["productcode"] = "B" }
+                    });
+                    Assert(!r4.Submitted && r4.ErrorCode == AutoLabelErrorCode.SdkFieldDuplicateCase, "TC-SDK-04 failed");
+
+                    // TC-SDK-05: Unknown SDK field name rejected
+                    var r5 = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = tplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 1,
+                        FieldValues = new Dictionary<string, string> { ["UnknownKey"] = "X" }
+                    });
+                    Assert(!r5.Submitted && r5.ErrorCode == AutoLabelErrorCode.SdkFieldUnknown, "TC-SDK-05 failed");
+
+                    // TC-SDK-06: Same-named fields validated independently (field B requires length 8)
+                    var r6 = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = tplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 1,
+                        FieldValues = new Dictionary<string, string> { ["ProductCode"] = "P001", ["Lot"] = "12345" }
+                    });
+                    Assert(!r6.Submitted && r6.ErrorCode == AutoLabelErrorCode.FieldLengthMismatch, "TC-SDK-06 failed");
+
+                    // TC-SDK-07: Omitted field uses saved LastManualValue; empty required fails
+                    var r7 = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = tplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 1,
+                        FieldValues = new Dictionary<string, string>() // ProductCode has saved "OLD_PN", Lot is required & empty
+                    });
+                    Assert(!r7.Submitted && r7.ErrorCode == AutoLabelErrorCode.FieldRequiredEmpty, "TC-SDK-07 failed");
+
+                    // TC-SDK-08 & 09: Explicit SDK value NOT written back; Serial stays 100 and NOT incremented/written back
+                    var beforeWrite = File.GetLastWriteTimeUtc(tplPath);
+                    var resolved = new List<PrintedLabelValues>();
+                    var r89 = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = tplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 5,
+                        ResultBatchSize = 2,
+                        FieldValues = new Dictionary<string, string> { ["ProductCode"] = "NEW_PN", ["Lot"] = "87654321" }
+                    }, batch => resolved.AddRange(batch));
+                    Assert(r89.Submitted && resolved.Count == 5, "TC-SDK-08/09 print failed");
+                    Assert(resolved.All(x => x.FieldValues["f_sn"] == "A-0100"), "TC-SDK-09 serial must stay A-0100");
+                    var afterLoad = await repo.LoadAsync(tplPath);
+                    Assert(afterLoad.RuntimeState.LastManualValues["f_pn"] == "OLD_PN", "TC-SDK-08 must NOT write back");
+                    Assert(afterLoad.RuntimeState.SerialProgressMap["f_sn"].LastUsedNumber == 100, "TC-SDK-09 serial must NOT increment");
+                    Assert(File.GetLastWriteTimeUtc(tplPath) == beforeWrite, "TC-SDK-09 template file must NOT be modified");
+
+                    // TC-DS-08b (net472): variable with configured DefaultValue "DEF_A" and different LastManualValue "MANUAL_C"
+                    var defTplPath = Path.Combine(scratch, "sdk_var_default.albl");
+                    var defLoaded = CreateSdkTemplate();
+                    defLoaded.Template.Fields[0].DefaultValue = "DEF_A";
+                    defLoaded.RuntimeState.LastManualValues["f_pn"] = "MANUAL_C";
+                    await repo.SaveTemplateAsync(defTplPath, defLoaded);
+                    var defFields = await client.GetTemplateFieldsAsync(defTplPath);
+                    Assert(defFields[0].DefaultValue == "DEF_A", "TC-DS-08b GetTemplateFieldsAsync must return DefaultValue");
+
+                    var omittedBatch = new List<PrintedLabelValues>();
+                    var rDefOmit = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = defTplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 1,
+                        FieldValues = new Dictionary<string, string> { ["Lot"] = "12345678" }
+                    }, b => omittedBatch.AddRange(b));
+                    Assert(rDefOmit.Submitted && omittedBatch.Single().FieldValues["f_pn"] == "DEF_A", "TC-DS-08b omitted variable must use DefaultValue DEF_A, not MANUAL_C");
+
+                    var passedBatch = new List<PrintedLabelValues>();
+                    var rDefPass = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = defTplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 1,
+                        FieldValues = new Dictionary<string, string> { ["ProductCode"] = "SDK_B", ["Lot"] = "12345678" }
+                    }, b => passedBatch.AddRange(b));
+                    Assert(rDefPass.Submitted && passedBatch.Single().FieldValues["f_pn"] == "SDK_B", "TC-DS-08b explicit value SDK_B must override DefaultValue");
+
+                    // TC-SDK-10: Concurrent requests to same template; failure in #1 does not block #2 and #3
+                    var t1 = client.PrintAsync(new SdkPrintRequest { TemplatePath = tplPath, PrinterName = "Zebra_Test", Quantity = 1, FieldValues = new Dictionary<string, string> { ["Lot"] = "BAD" } });
+                    var t2 = client.PrintAsync(new SdkPrintRequest { TemplatePath = tplPath, PrinterName = "Zebra_Test", Quantity = 1, FieldValues = new Dictionary<string, string> { ["Lot"] = "11111111" } });
+                    var t3 = client.PrintAsync(new SdkPrintRequest { TemplatePath = tplPath, PrinterName = "Zebra_Test", Quantity = 1, FieldValues = new Dictionary<string, string> { ["Lot"] = "22222222" } });
+                    var results = await Task.WhenAll(t1, t2, t3);
+                    Assert(!results[0].Submitted && results[1].Submitted && results[2].Submitted, "TC-SDK-10 failed");
+
+                    // TC-SDK-11: Batched callback + cross-midnight dates preserved per label
+                    var batchCalls = 0;
+                    var batchItems = new List<PrintedLabelValues>();
+                    var r11 = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = tplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 4,
+                        ResultBatchSize = 2,
+                        FieldValues = new Dictionary<string, string> { ["Lot"] = "12345678" }
+                    }, b => { batchCalls++; batchItems.AddRange(b); });
+                    Assert(r11.Submitted && batchCalls == 2 && batchItems.Count == 4, "TC-SDK-11 failed");
+
+                    // TC-UI-06: Pipeline persists serial BEFORE submit, and does NOT roll back when spooler rejects!
+                    backend.FailOnSubmit = true;
+                    var pipe = new PrintPipeline(repo, new CrossProcessTemplateLockProvider(), backend: backend, logger: logger);
+                    var failPipeRes = await pipe.ExecuteAsync(new PrintPipelineRequest
+                    {
+                        TemplatePath = tplPath,
+                        PrinterName = "Zebra_Test",
+                        Plan = new PrintExecutionPlan
+                        {
+                            Mode = PrintMode.SerialIncrement,
+                            SerialCount = 3,
+                            CopiesPerSerial = 1,
+                            ResolvedManualInputs = new Dictionary<string, string> { ["f_pn"] = "P001", ["f_lot1"] = "12345678", ["f_lot2"] = "12345678" }
+                        }
+                    });
+                    Assert(!failPipeRes.Submitted && failPipeRes.ErrorCode == AutoLabelErrorCode.SpoolerSubmitFailed && failPipeRes.SerialProgressPersisted, "TC-UI-06 pipeline result mismatch");
+                    var afterSpoolFail = await repo.LoadAsync(tplPath);
+                    Assert(afterSpoolFail.RuntimeState.SerialProgressMap["f_sn"].LastUsedNumber == 103, "TC-UI-06 serial progress must stay 103 (no rollback)");
+
+                    // SDK cancellation contract: pre-canceled token & submit cancellation MUST still propagate OperationCanceledException
+                    backend.FailOnSubmit = false;
+                    backend.CancelOnSubmit = false;
+                    var sdkPreCanceled = false;
+                    using (var preCts = new CancellationTokenSource())
+                    {
+                        preCts.Cancel();
+                        try
+                        {
+                            await client.PrintAsync(new SdkPrintRequest
+                            {
+                                TemplatePath = tplPath,
+                                PrinterName = "Zebra_Test",
+                                Quantity = 1,
+                                FieldValues = new Dictionary<string, string> { ["Lot"] = "12345678" }
+                            }, ct: preCts.Token);
+                        }
+                        catch (OperationCanceledException ex)
+                        {
+                            sdkPreCanceled = !(ex is PrintPipelineCanceledException);
+                        }
+                    }
+                    Assert(sdkPreCanceled, "SDK PrintAsync pre-canceled token must propagate raw OperationCanceledException");
+
+                    backend.CancelOnSubmit = true;
+                    var sdkSubmitCanceled = false;
+                    try
+                    {
+                        await client.PrintAsync(new SdkPrintRequest
+                        {
+                            TemplatePath = tplPath,
+                            PrinterName = "Zebra_Test",
+                            Quantity = 1,
+                            FieldValues = new Dictionary<string, string> { ["Lot"] = "12345678" }
+                        });
+                    }
+                    catch (OperationCanceledException ex)
+                    {
+                        sdkSubmitCanceled = ex is PrintPipelineCanceledException pce &&
+                            pce.SubmissionAttempted &&
+                            !pce.SerialProgressPersisted &&
+                            !pce.Message.Contains(":\\");
+                    }
+                    Assert(sdkSubmitCanceled, "SDK PrintAsync submit cancellation must still propagate OperationCanceledException with SubmissionAttempted=true, SerialProgressPersisted=false and sanitized message");
+
+                    // Pipeline FixedContent submit cancellation: SubmissionAttempted=true, SerialProgressPersisted=false
+                    var pipeFixedCancel = false;
+                    try
+                    {
+                        await pipe.ExecuteAsync(new PrintPipelineRequest
+                        {
+                            TemplatePath = tplPath,
+                            PrinterName = "Zebra_Test",
+                            PersistManualInputs = false,
+                            Plan = new PrintExecutionPlan
+                            {
+                                Mode = PrintMode.FixedContent,
+                                FixedQuantity = 2,
+                                ResolvedManualInputs = new Dictionary<string, string> { ["f_pn"] = "P001", ["f_lot1"] = "12345678", ["f_lot2"] = "12345678" }
+                            }
+                        });
+                    }
+                    catch (PrintPipelineCanceledException ex)
+                    {
+                        pipeFixedCancel = ex.SubmissionAttempted && !ex.SerialProgressPersisted;
+                    }
+                    Assert(pipeFixedCancel, "Pipeline FixedContent submit cancel must throw PrintPipelineCanceledException with SubmissionAttempted=true and SerialProgressPersisted=false");
+
+                    // Pipeline post-persistence cancellation: throws PrintPipelineCanceledException (subclass of OperationCanceledException) with SubmissionAttempted=true and SerialProgressPersisted=true
+                    var pipeCanceledAfterPersist = false;
+                    try
+                    {
+                        await pipe.ExecuteAsync(new PrintPipelineRequest
+                        {
+                            TemplatePath = tplPath,
+                            PrinterName = "Zebra_Test",
+                            Plan = new PrintExecutionPlan
+                            {
+                                Mode = PrintMode.SerialIncrement,
+                                SerialCount = 2,
+                                CopiesPerSerial = 1,
+                                ResolvedManualInputs = new Dictionary<string, string> { ["f_pn"] = "P001", ["f_lot1"] = "12345678", ["f_lot2"] = "12345678" }
+                            }
+                        });
+                    }
+                    catch (PrintPipelineCanceledException ex)
+                    {
+                        pipeCanceledAfterPersist = ex.SubmissionAttempted && ex.SerialProgressPersisted;
+                    }
+                    Assert(pipeCanceledAfterPersist, "Pipeline post-persistence cancel must throw PrintPipelineCanceledException with SubmissionAttempted=true and SerialProgressPersisted=true");
+                    var afterCancelPersist = await repo.LoadAsync(tplPath);
+                    Assert(afterCancelPersist.RuntimeState.SerialProgressMap["f_sn"].LastUsedNumber == 105, "Post-persistence cancel must keep persisted serial 105");
+                    backend.CancelOnSubmit = false;
+
+                    // TC-BC-08 (net472 x86/x64): Shift-JIS & GB2312 QR Code + Macro 06 Data Matrix + CodeSetC Code 128
+                    var bcTplPath = Path.Combine(scratch, "sdk_t28_barcode.albl");
+                    var bcLoaded = new LoadedTemplate
+                    {
+                        Template = new LabelTemplate
+                        {
+                            Name = "SDK_T28_Barcode",
+                            Page = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 50, Columns = 1 },
+                            Fields = new List<TemplateField>
+                            {
+                                new TemplateField { Id = "f_code", DisplayName = "Code", SourceType = FieldSourceType.ManualInput, SdkFieldName = "Code", DefaultValue = "123456" }
+                            },
+                            Elements = new List<LabelElement>
+                            {
+                                new BarcodeElement
+                                {
+                                    Id = "bc_qr_sjis",
+                                    XMm = 4, YMm = 4, WidthMm = 20, HeightMm = 20,
+                                    Symbology = BarcodeSymbology.QrCode,
+                                    ShowHumanReadableText = false,
+                                    XDimensionMm = 0.40,
+                                    QrStartMode = QrStartMode.Binary,
+                                    QrErrorCorrection = QrErrorCorrectionLevel.L,
+                                    TextEncoding = BarcodeTextEncoding.ShiftJis,
+                                    Segments = new List<DataSegment> { DataSegment.Fixed("テスト123") }
+                                },
+                                new BarcodeElement
+                                {
+                                    Id = "bc_qr_gb",
+                                    XMm = 28, YMm = 4, WidthMm = 20, HeightMm = 20,
+                                    Symbology = BarcodeSymbology.QrCode,
+                                    ShowHumanReadableText = false,
+                                    XDimensionMm = 0.40,
+                                    QrStartMode = QrStartMode.Binary,
+                                    QrErrorCorrection = QrErrorCorrectionLevel.M,
+                                    TextEncoding = BarcodeTextEncoding.Gb2312,
+                                    Segments = new List<DataSegment> { DataSegment.Fixed("中文标签") }
+                                },
+                                new BarcodeElement
+                                {
+                                    Id = "bc_dm_m06",
+                                    XMm = 54, YMm = 4, WidthMm = 18, HeightMm = 18,
+                                    Symbology = BarcodeSymbology.DataMatrix,
+                                    ShowHumanReadableText = false,
+                                    XDimensionMm = 0.40,
+                                    DataMatrixPrefix = DataMatrixPrefixMode.Macro06,
+                                    Segments = new List<DataSegment> { DataSegment.Fixed("1P98765") }
+                                },
+                                new BarcodeElement
+                                {
+                                    Id = "bc_c128_c",
+                                    XMm = 4, YMm = 30, WidthMm = 45, HeightMm = 12,
+                                    Symbology = BarcodeSymbology.Code128,
+                                    ShowHumanReadableText = true,
+                                    XDimensionMm = 0.35,
+                                    Code128CodeSet = Code128CodeSetMode.CodeSetC,
+                                    Segments = new List<DataSegment> { DataSegment.Field("f_code") }
+                                }
+                            }
+                        }
+                    };
+                    await repo.SaveTemplateAsync(bcTplPath, bcLoaded);
+
+                    var rBcOk = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = bcTplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 1
+                    });
+                    Assert(rBcOk.Submitted && rBcOk.TotalLabelsSubmitted == 1, $"TC-BC-08 (net472-{arch}) valid print failed: {rBcOk.ErrorCode} {rBcOk.ErrorMessage}");
+
+                    var rBcBad = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = bcTplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 1,
+                        FieldValues = new Dictionary<string, string> { ["Code"] = "12345" } // odd length invalid for CodeSetC
+                    });
+                    Assert(!rBcBad.Submitted && rBcBad.ErrorCode == AutoLabelErrorCode.BarcodeDataInvalid, $"TC-BC-08 (net472-{arch}) invalid CodeSetC must be rejected with BarcodeDataInvalid");
+
+                    // 17. TC-BC-12: New 4 2D barcodes default ISO-8859-1 across net472 x86/x64 (ASCII/Extended Latin ok, Chinese intercepted, explicit UTF-8 ok)
+                    var bc12Cases = new[]
+                    {
+                        new { Sym = BarcodeSymbology.QrCode, QrMode = QrStartMode.Binary, Ascii = "QR-ASCII-01", Latin = "CAFÉ-01", Chinese = "中文QR" },
+                        new { Sym = BarcodeSymbology.DataMatrix, QrMode = QrStartMode.Auto, Ascii = "DM-ASCII-01", Latin = "CAFÉ-02", Chinese = "中文DM" },
+                        new { Sym = BarcodeSymbology.Gs1DataMatrix, QrMode = QrStartMode.Auto, Ascii = "(01)09501101530003(10)ABC1", Latin = "(01)09501101530003(10)CAFÉ", Chinese = "(01)09501101530003(10)中文" },
+                        new { Sym = BarcodeSymbology.Pdf417, QrMode = QrStartMode.Auto, Ascii = "PDF-ASCII-01", Latin = "CAFÉ-04", Chinese = "中文PDF" }
+                    };
+
+                    foreach (var c in bc12Cases)
+                    {
+                        var p = Path.Combine(scratch, $"tc_bc_12_{c.Sym}.albl");
+                        var el = BarcodeElement.CreateNew(c.Sym);
+                        Assert(el.TextEncoding == BarcodeTextEncoding.Iso8859_1, $"TC-BC-12 (net472-{arch}) CreateNew({c.Sym}) must default to Iso8859_1");
+                        el.Id = $"bc12_{c.Sym}";
+                        el.XMm = 4;
+                        el.YMm = 4;
+                        el.WidthMm = 60;
+                        el.HeightMm = 35;
+                        el.XDimensionMm = 0.40;
+                        el.QrStartMode = c.QrMode;
+                        el.Segments = new List<DataSegment> { DataSegment.Field("f_val") };
+
+                        var tpl = new LoadedTemplate
+                        {
+                            Template = new LabelTemplate
+                            {
+                                Name = $"BC12_{c.Sym}",
+                                Page = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 50, Columns = 1 },
+                                Fields = new List<TemplateField>
+                                {
+                                    new TemplateField { Id = "f_val", DisplayName = "Val", SourceType = FieldSourceType.ManualInput, SdkFieldName = "Val", DefaultValue = c.Ascii }
+                                },
+                                Elements = new List<LabelElement> { el }
+                            }
+                        };
+                        await repo.SaveTemplateAsync(p, tpl);
+
+                        var rAscii = await client.PrintAsync(new SdkPrintRequest { TemplatePath = p, PrinterName = "Zebra_Test", Quantity = 1, FieldValues = new Dictionary<string, string> { ["Val"] = c.Ascii } });
+                        Assert(rAscii.Submitted, $"TC-BC-12 (net472-{arch}) {c.Sym} ASCII failed: {rAscii.ErrorCode} {rAscii.ErrorMessage}");
+
+                        var rLatin = await client.PrintAsync(new SdkPrintRequest { TemplatePath = p, PrinterName = "Zebra_Test", Quantity = 1, FieldValues = new Dictionary<string, string> { ["Val"] = c.Latin } });
+                        Assert(rLatin.Submitted, $"TC-BC-12 (net472-{arch}) {c.Sym} Extended Latin failed: {rLatin.ErrorCode} {rLatin.ErrorMessage}");
+
+                        var rZhBad = await client.PrintAsync(new SdkPrintRequest { TemplatePath = p, PrinterName = "Zebra_Test", Quantity = 1, FieldValues = new Dictionary<string, string> { ["Val"] = c.Chinese } });
+                        Assert(!rZhBad.Submitted && rZhBad.ErrorCode == AutoLabelErrorCode.BarcodeDataInvalid, $"TC-BC-12 (net472-{arch}) {c.Sym} Chinese under ISO-8859-1 must fail with BarcodeDataInvalid");
+
+                        el.TextEncoding = BarcodeTextEncoding.Utf8;
+                        await repo.SaveTemplateAsync(p, tpl);
+                        var rZhOk = await client.PrintAsync(new SdkPrintRequest { TemplatePath = p, PrinterName = "Zebra_Test", Quantity = 1, FieldValues = new Dictionary<string, string> { ["Val"] = c.Chinese } });
+                        Assert(rZhOk.Submitted, $"TC-BC-12 (net472-{arch}) {c.Sym} explicit UTF-8 Chinese failed: {rZhOk.ErrorCode} {rZhOk.ErrorMessage}");
+                    }
+
+                    // 18. TC-SHP-08 (net472 x86/x64): v4 shape library template (all 18 ShapeKind + styles + rotations)
+                    var shpTplPath = Path.Combine(scratch, "sdk_t29_shapes_v4.albl");
+                    var shpElements = new List<LabelElement>();
+                    var allShapeKinds = (ShapeKind[])Enum.GetValues(typeof(ShapeKind));
+                    Assert(allShapeKinds.Length == 18, $"TC-SHP-08 (net472-{arch}) expected 18 ShapeKind values");
+                    for (var i = 0; i < allShapeKinds.Length; i++)
+                    {
+                        var colIdx = i % 6;
+                        var rowIdx = i / 6;
+                        var kind = allShapeKinds[i];
+                        shpElements.Add(new RectElement
+                        {
+                            Id = $"shp_{i}_{kind}",
+                            Name = $"形状 {i + 1}",
+                            XMm = 2 + (colIdx * 12.5),
+                            YMm = 2 + (rowIdx * 15.0),
+                            WidthMm = 11.0,
+                            HeightMm = 11.0,
+                            ShapeKind = kind,
+                            DashStyle = (ShapeDashStyle)(i % 4),
+                            IsFilled = (i % 2 == 0) && RectElement.ShapeSupportsFill(kind),
+                            StrokeThicknessMm = 0.4,
+                            CornerRadiusMm = kind == ShapeKind.RoundedRectangle || kind == ShapeKind.ChamferedRectangle ? 1.5 : 0.0,
+                            Rotation = (RotationDegrees)((i % 4) * 90),
+                            IsDoubleArrow = kind == ShapeKind.LineArrow || kind == ShapeKind.BlockArrow
+                        });
+                    }
+
+                    var shpLoaded = new LoadedTemplate
+                    {
+                        Template = new LabelTemplate
+                        {
+                            Name = "SDK_T29_Shapes_V4",
+                            Page = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 50, Columns = 1 },
+                            Elements = shpElements
+                        }
+                    };
+                    await repo.SaveTemplateAsync(shpTplPath, shpLoaded);
+                    var shpReopened = await repo.LoadAsync(shpTplPath);
+                    Assert(shpReopened.Manifest.SchemaVersion == 4, $"TC-SHP-08 (net472-{arch}) expected schemaVersion=4, got {shpReopened.Manifest.SchemaVersion}");
+
+                    var rShpOk = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = shpTplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 1
+                    });
+                    Assert(rShpOk.Submitted && rShpOk.TotalLabelsSubmitted == 1, $"TC-SHP-08 (net472-{arch}) v4 shape print failed: {rShpOk.ErrorCode} {rShpOk.ErrorMessage}");
+
+                    var renderer = new SkiaLabelRenderer();
+                    using (var bmp = renderer.RenderLabel(shpReopened.Template, new ExpandedLabelData(), null, new RenderOptions { Dpi = 203, Mode = RenderMode.Print1bpp, ThrowOnMissingFont = false }))
+                    {
+                        var blackCount = 0;
+                        foreach (var px in bmp.Pixels)
+                        {
+                            if (px == SKColors.Black) blackCount++;
+                            else Assert(px == SKColors.White, $"TC-SHP-08 (net472-{arch}) rendered 1bpp pixel must be strictly black or white");
+                        }
+                        Assert(blackCount > 0, $"TC-SHP-08 (net472-{arch}) rendered v4 shape template must have non-empty black pixels");
+                    }
+
+                    // Cross-framework pixel-for-pixel 1bpp equivalence across all 18 ShapeKind x 3 styles x 4 rotations (216 bitmaps)
+                    string matrixSha256;
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    using (var ms = new MemoryStream())
+                    {
+                        var rotations = new[] { RotationDegrees.Deg0, RotationDegrees.Deg90, RotationDegrees.Deg180, RotationDegrees.Deg270 };
+                        var styles = new[]
+                        {
+                            new { Dash = ShapeDashStyle.Solid, Filled = false },
+                            new { Dash = ShapeDashStyle.Dash, Filled = false },
+                            new { Dash = ShapeDashStyle.Solid, Filled = true }
+                        };
+                        foreach (var kind in allShapeKinds)
+                        {
+                            foreach (var st in styles)
+                            {
+                                foreach (var rot in rotations)
+                                {
+                                    var el = new RectElement
+                                    {
+                                        XMm = 2,
+                                        YMm = 2,
+                                        WidthMm = 14,
+                                        HeightMm = 10,
+                                        ShapeKind = kind,
+                                        DashStyle = st.Dash,
+                                        IsFilled = st.Filled && RectElement.ShapeSupportsFill(kind),
+                                        StrokeThicknessMm = 0.4,
+                                        CornerRadiusMm = kind == ShapeKind.RoundedRectangle || kind == ShapeKind.ChamferedRectangle ? 1.5 : 0.0,
+                                        Rotation = rot,
+                                        IsDoubleArrow = kind == ShapeKind.LineArrow || kind == ShapeKind.BlockArrow
+                                    };
+                                    using (var bmp = SkiaLabelRenderer.RenderShapeElement1bpp(el, 203))
+                                    {
+                                        var wBytes = BitConverter.GetBytes(bmp.Width);
+                                        var hBytes = BitConverter.GetBytes(bmp.Height);
+                                        ms.Write(wBytes, 0, wBytes.Length);
+                                        ms.Write(hBytes, 0, hBytes.Length);
+                                        foreach (var px in bmp.Pixels)
+                                        {
+                                            Assert(px == SKColors.Black || px == SKColors.White, $"TC-SHP-08 (net472-{arch}) 1bpp matrix pixel must be pure black or white");
+                                            ms.WriteByte(px == SKColors.Black ? (byte)1 : (byte)0);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        matrixSha256 = BitConverter.ToString(sha.ComputeHash(ms.ToArray())).Replace("-", string.Empty);
+                    }
+                    const string expectedCrossFrameworkMatrixSha256 = "1EF8C7EDBA188D44D08E047DE771E45C780EC3550B85412DB54ACC83581D0E50";
+                    Assert(string.Equals(matrixSha256, expectedCrossFrameworkMatrixSha256, StringComparison.Ordinal),
+                        $"TC-SHP-08 (net472-{arch}) 216-case 1bpp matrix SHA-256 mismatch: expected {expectedCrossFrameworkMatrixSha256}, actual {matrixSha256}");
+                    Console.WriteLine($"[INFO] TC-SHP-08 (net472-{arch}) 216-case 1bpp matrix SHA-256 = {matrixSha256}");
+
+                    var badShpPath = Path.Combine(scratch, "sdk_t29_shapes_bad.albl");
+                    var badShpLoaded = new LoadedTemplate
+                    {
+                        Template = new LabelTemplate
+                        {
+                            Name = "SDK_T29_BadShape",
+                            Page = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 50, Columns = 1 },
+                            Elements = new List<LabelElement>
+                            {
+                                new RectElement { Id = "bad_star", XMm = 4, YMm = 4, WidthMm = 16, HeightMm = 16, ShapeKind = ShapeKind.Star, Sides = 99 }
+                            }
+                        }
+                    };
+                    await repo.SaveTemplateAsync(badShpPath, badShpLoaded);
+                    var rShpBad = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = badShpPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 1
+                    });
+                    Assert(!rShpBad.Submitted && rShpBad.ErrorCode == AutoLabelErrorCode.TemplateCorrupted, $"TC-SHP-08 (net472-{arch}) invalid shape must fail closed with TemplateCorrupted");
+                }
+
+                // 19) TC-SDK-13~16: SDK RenderPreviewAsync (single PNG, thumbnail scaling, strict/non-strict, read-only & concurrency)
+                {
+                    var previewPath = Path.Combine(scratch, "sdk_preview.albl");
+                    var previewTpl = CreateSdkTemplate();
+                    previewTpl.Template.Fields[0].DefaultValue = "DEF_PN_01";
+                    // Add a legacy field (DefaultValue=null) with LastManualValues fallback
+                    previewTpl.Template.Fields.Add(new TemplateField
+                    {
+                        Id = "f_legacy_p",
+                        DisplayName = "旧模板字段",
+                        SourceType = FieldSourceType.ManualInput,
+                        SdkFieldName = "LegacyField",
+                        IsRequired = true,
+                        DefaultValue = null
+                    });
+                    previewTpl.RuntimeState.LastManualValues["f_legacy_p"] = "LEGACY_SAVED_VAL";
+                    await repo.SaveTemplateAsync(previewPath, previewTpl);
+                    var beforePreviewBytes = File.ReadAllBytes(previewPath);
+
+                    // No printer backend needed for preview
+                    var previewLock = new CrossProcessTemplateLockProvider();
+                    var previewClock = new StepClock();
+                    using (var previewClient = new AutoLabelClient(repository: repo, lockProvider: previewLock, clock: previewClock, logger: logger))
+                    using (var printClient = new AutoLabelClient(repository: repo, lockProvider: previewLock, backend: backend, clock: previewClock, logger: logger))
+                    {
+                        // TC-SDK-13: default + case-insensitive explicit + DefaultValue priority + legacy fallback + 1bpp
+                        var pRes = await previewClient.RenderPreviewAsync(new SdkPreviewRequest
+                        {
+                            TemplatePath = previewPath,
+                            FieldValues = new Dictionary<string, string> { ["lot"] = "LOT12345" }
+                        });
+                        Assert(pRes.Succeeded && pRes.ErrorCode == AutoLabelErrorCode.None, $"TC-SDK-13 (net472-{arch}) default preview failed: {pRes.ErrorCode} {pRes.ErrorMessage}");
+                        Assert(pRes.PngBytes != null && pRes.PngBytes.Length > 0, $"TC-SDK-13 (net472-{arch}) PNG bytes missing");
+                        Assert(pRes.ResolvedFieldValues["f_pn"] == "DEF_PN_01", $"TC-SDK-13 (net472-{arch}) DefaultValue priority failed");
+                        Assert(pRes.ResolvedFieldValues["f_legacy_p"] == "LEGACY_SAVED_VAL", $"TC-SDK-13 (net472-{arch}) legacy LastManualValues fallback failed");
+                        Assert(pRes.ResolvedFieldValues["f_sn"] == "A-0100", $"TC-SDK-13 (net472-{arch}) serial read-only failed");
+                        using (var bmp = SKBitmap.Decode(pRes.PngBytes))
+                        {
+                            Assert(bmp != null && bmp.Width == pRes.WidthPx && bmp.Height == pRes.HeightPx, $"TC-SDK-13 (net472-{arch}) PNG dimensions mismatch");
+                        }
+
+                        // TC-SDK-14: thumbnail scaling + 1bpp pure B&W + no upscale
+                        var thumbRes = await previewClient.RenderPreviewAsync(new SdkPreviewRequest
+                        {
+                            TemplatePath = previewPath,
+                            MaxWidthPx = 220,
+                            MaxHeightPx = 120,
+                            Use1bpp = true,
+                            FieldValues = new Dictionary<string, string> { ["LOT"] = "LOT12345" }
+                        });
+                        Assert(thumbRes.Succeeded && thumbRes.WidthPx <= 220 && thumbRes.HeightPx <= 120, $"TC-SDK-14 (net472-{arch}) thumbnail bounds violated");
+                        using (var bmp1bpp = SKBitmap.Decode(thumbRes.PngBytes))
+                        {
+                            Assert(bmp1bpp != null && bmp1bpp.Width == thumbRes.WidthPx && bmp1bpp.Height == thumbRes.HeightPx, $"TC-SDK-14 (net472-{arch}) 1bpp thumb decode mismatch");
+                            var px = bmp1bpp!.Pixels;
+                            for (var i = 0; i < px.Length; i++)
+                            {
+                                var c = px[i];
+                                var isBw = (c.Red == 0 && c.Green == 0 && c.Blue == 0 && c.Alpha == 255)
+                                    || (c.Red == 255 && c.Green == 255 && c.Blue == 255 && c.Alpha == 255);
+                                Assert(isBw, $"TC-SDK-14 (net472-{arch}) scaled 1bpp pixel not pure B&W");
+                            }
+                        }
+
+                        var noUpscaleRes = await previewClient.RenderPreviewAsync(new SdkPreviewRequest
+                        {
+                            TemplatePath = previewPath,
+                            MaxWidthPx = pRes.WidthPx * 3,
+                            MaxHeightPx = pRes.HeightPx * 3,
+                            FieldValues = new Dictionary<string, string> { ["LOT"] = "LOT12345" }
+                        });
+                        Assert(noUpscaleRes.Succeeded && noUpscaleRes.WidthPx == pRes.WidthPx && noUpscaleRes.HeightPx == pRes.HeightPx, $"TC-SDK-14 (net472-{arch}) must never upscale beyond source dimensions");
+
+                        // TC-SDK-15: strict vs non-strict + INVALID_ARGUMENT + missing dir no .lock side-effect
+                        var badArg = await previewClient.RenderPreviewAsync(new SdkPreviewRequest { TemplatePath = previewPath, Dpi = 0 });
+                        Assert(!badArg.Succeeded && badArg.ErrorCode == AutoLabelErrorCode.InvalidArgument && badArg.PngBytes == null, $"TC-SDK-15 (net472-{arch}) invalid DPI must return InvalidArgument");
+
+                        var missingNestedDir = Path.Combine(scratch, "no_such_dir_" + arch);
+                        var missingNestedPath = Path.Combine(missingNestedDir, "missing.albl");
+                        var missingRes = await previewClient.RenderPreviewAsync(new SdkPreviewRequest { TemplatePath = missingNestedPath, StrictValidation = false });
+                        Assert(!missingRes.Succeeded && missingRes.ErrorCode == AutoLabelErrorCode.TemplateNotFound && !Directory.Exists(missingNestedDir), $"TC-SDK-15 (net472-{arch}) missing path must return TemplateNotFound without creating dir/lock");
+
+                        var strictMissing = await previewClient.RenderPreviewAsync(new SdkPreviewRequest
+                        {
+                            TemplatePath = previewPath,
+                            StrictValidation = true
+                        });
+                        Assert(!strictMissing.Succeeded && strictMissing.ErrorCode == AutoLabelErrorCode.FieldRequiredEmpty && strictMissing.PngBytes == null, $"TC-SDK-15 (net472-{arch}) strict required missing must fail");
+
+                        var relaxedMissing = await previewClient.RenderPreviewAsync(new SdkPreviewRequest
+                        {
+                            TemplatePath = previewPath,
+                            StrictValidation = false
+                        });
+                        Assert(relaxedMissing.Succeeded && relaxedMissing.PngBytes != null && relaxedMissing.ValidationErrors.Any(v => v.ErrorCode == AutoLabelErrorCode.FieldRequiredEmpty), $"TC-SDK-15 (net472-{arch}) non-strict required missing should render with warning");
+
+                        // TC-SDK-16: read-only & concurrent preview + print
+                        var previewTasks = new List<Task<SdkPreviewResult>>();
+                        for (var c = 0; c < 4; c++)
+                        {
+                            previewTasks.Add(previewClient.RenderPreviewAsync(new SdkPreviewRequest
+                            {
+                                TemplatePath = previewPath,
+                                MaxWidthPx = 200,
+                                FieldValues = new Dictionary<string, string> { ["Lot"] = "LOT12345" }
+                            }));
+                        }
+                        var printTask = printClient.PrintAsync(new SdkPrintRequest
+                        {
+                            TemplatePath = previewPath,
+                            PrinterName = "FAKE_PRINTER",
+                            Quantity = 1,
+                            FieldValues = new Dictionary<string, string> { ["Lot"] = "LOT12345" }
+                        });
+                        await Task.WhenAll(previewTasks.Cast<Task>().Concat(new Task[] { printTask }));
+                        foreach (var pt in previewTasks)
+                        {
+                            Assert(pt.Result.Succeeded && pt.Result.PngBytes != null, $"TC-SDK-16 (net472-{arch}) concurrent preview failed");
+                        }
+                        Assert(printTask.Result.Submitted, $"TC-SDK-16 (net472-{arch}) concurrent print failed");
+                    }
+
+                    var afterPreviewBytes = File.ReadAllBytes(previewPath);
+                    Assert(beforePreviewBytes.SequenceEqual(afterPreviewBytes), $"TC-SDK-16 (net472-{arch}) preview must not modify template file bytes");
+                }
+
+                Console.WriteLine($"[NET472-{arch}] Verified 19/19 SDK & Pipeline assertions (incl. TC-SDK-13~16, TC-BC-08, TC-BC-12, TC-SHP-08).");
+            }
+            finally
+            {
+                if (Directory.Exists(scratch))
+                {
+                    try { Directory.Delete(scratch, recursive: true); } catch { }
+                }
+            }
+        }
+
+        private static LoadedTemplate CreateSdkTemplate()
+        {
+            return new LoadedTemplate
+            {
+                Template = new LabelTemplate
+                {
+                    Name = "SDK_Sample",
+                    Page = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 50, Columns = 1 },
+                    Fields = new List<TemplateField>
+                    {
+                        new TemplateField { Id = "f_pn", DisplayName = "产品编号", SourceType = FieldSourceType.ManualInput, SdkFieldName = "ProductCode", IsRequired = true },
+                        new TemplateField { Id = "f_lot1", DisplayName = "批次A", SourceType = FieldSourceType.ManualInput, SdkFieldName = "Lot", IsRequired = true },
+                        new TemplateField { Id = "f_lot2", DisplayName = "批次B", SourceType = FieldSourceType.ManualInput, SdkFieldName = "Lot", FixedLength = 8 },
+                        new TemplateField { Id = "f_date", DisplayName = "日期", SourceType = FieldSourceType.CurrentDate, DateTimeFormat = "yyyyMMdd" },
+                        new TemplateField
+                        {
+                            Id = "f_sn",
+                            DisplayName = "流水号",
+                            SourceType = FieldSourceType.SerialNumber,
+                            SerialRule = new SerialRule { Prefix = "A-", DigitLength = 4, InitialStart = 1 }
+                        }
+                    },
+                    Elements = new List<LabelElement>
+                    {
+                        new TextElement
+                        {
+                            XMm = 4, YMm = 4, WidthMm = 70, HeightMm = 10,
+                            FontFamily = "Arial", FontSizePt = 9,
+                            Segments = new List<DataSegment> { DataSegment.Field("f_pn"), DataSegment.Fixed("-"), DataSegment.Field("f_sn") }
+                        },
+                        new BarcodeElement
+                        {
+                            XMm = 4, YMm = 16, WidthMm = 70, HeightMm = 20,
+                            Symbology = BarcodeSymbology.Code128,
+                            ShowHumanReadableText = false,
+                            Segments = new List<DataSegment> { DataSegment.Field("f_pn"), DataSegment.Fixed("-"), DataSegment.Field("f_sn") }
+                        }
+                    }
+                },
+                RuntimeState = new TemplateRuntimeState
+                {
+                    LastManualValues = new Dictionary<string, string> { ["f_pn"] = "OLD_PN" },
+                    SerialProgressMap = new Dictionary<string, SerialProgress>
+                    {
+                        ["f_sn"] = new SerialProgress
+                        {
+                            LastUsedNumber = 100,
+                            RulePrefixSnapshot = "A-",
+                            RuleSuffixSnapshot = string.Empty,
+                            RuleDigitLengthSnapshot = 4
+                        }
+                    }
+                }
+            };
+        }
+
+        private static void Assert(bool condition, string message)
+        {
+            if (!condition)
+            {
+                throw new InvalidOperationException(message);
+            }
+        }
+    }
+}

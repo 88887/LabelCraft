@@ -1,0 +1,239 @@
+using System;
+using System.Globalization;
+using System.Text;
+using AutoLabel.Core.Batch;
+using AutoLabel.Core.Models;
+using AutoLabel.Rendering;
+using AutoLabel.Rendering.Barcodes;
+using SkiaSharp;
+
+namespace AutoLabel.Printing.Backends
+{
+    /// <summary>
+    /// Clean-room ZPL II command generator per Zebra ZPL Programming Guide (T4.2).
+    /// </summary>
+    public sealed class ZplCommandGenerator : IPrinterCommandGenerator
+    {
+        private readonly IBatchDataExpander _expander;
+
+        public ZplCommandGenerator(IBatchDataExpander? expander = null)
+        {
+            _expander = expander ?? new BatchDataExpander();
+        }
+
+        public string Language => "ZPL";
+
+        public byte[] GenerateJob(PrintJobContext job, PrinterCapability capability)
+        {
+            if (job == null) throw new ArgumentNullException(nameof(job));
+            if (capability == null) throw new ArgumentNullException(nameof(capability));
+
+            var dpi = capability.Dpi > 0 ? capability.Dpi : job.TargetDpi;
+            var pw = SkiaLabelRenderer.MmToDots(job.Template.Page.TotalRowWidthMm, dpi);
+            var ll = SkiaLabelRenderer.MmToDots(job.Template.Page.LabelHeightMm, dpi);
+            var lhX = Math.Max(0, SkiaLabelRenderer.MmToDots(job.Template.CalibrationOffset.OffsetXMm, dpi));
+            var lhY = Math.Max(0, SkiaLabelRenderer.MmToDots(job.Template.CalibrationOffset.OffsetYMm, dpi));
+
+            var sb = new StringBuilder();
+            foreach (var row in job.Rows)
+            {
+                sb.AppendLine("^XA");
+                sb.AppendLine($"^PW{pw}");
+                sb.AppendLine($"^LL{ll}");
+                sb.AppendLine($"^LH{lhX},{lhY}");
+
+                for (var col = 0; col < row.Slots.Length; col++)
+                {
+                    var slot = row.Slots[col];
+                    if (slot == null) continue;
+
+                    var colX = SkiaLabelRenderer.MmToDots(col * (job.Template.Page.LabelWidthMm + job.Template.Page.ColumnGapMm), dpi);
+                    foreach (var el in job.Template.Elements)
+                    {
+                        var x = colX + SkiaLabelRenderer.MmToDots(el.XMm, dpi);
+                        var y = SkiaLabelRenderer.MmToDots(el.YMm, dpi);
+                        var w = Math.Max(1, SkiaLabelRenderer.MmToDots(el.WidthMm, dpi));
+                        var h = Math.Max(1, SkiaLabelRenderer.MmToDots(el.HeightMm, dpi));
+                        var rot = MapRotation(el.Rotation);
+
+                        if (el is TextElement textEl)
+                        {
+                            var fontH = Math.Max(10, (int)Math.Round(textEl.FontSizePt / 72.0 * dpi));
+                            var txt = _expander.ResolveElementContent(job.Template, textEl, slot);
+                            sb.AppendLine($"^FO{x},{y}^A0{rot},{fontH},{fontH}^FD{EscapeZpl(txt)}^FS");
+                        }
+                        else if (el is BarcodeElement bcEl)
+                        {
+                            var data = _expander.ResolveElementContent(job.Template, bcEl, slot);
+                            var hri = bcEl.ShowHumanReadableText ? "Y" : "N";
+                            var hriAbove = bcEl.HriPosition == HriPosition.Top ? "Y" : "N";
+                            var is2D = BarcodeElement.Is2DSymbology(bcEl.Symbology);
+                            var moduleDots = bcEl.XDimensionMm.HasValue && bcEl.XDimensionMm.Value > 0
+                                ? Math.Max(1, SkiaLabelRenderer.MmToDots(bcEl.XDimensionMm.Value, dpi))
+                                : (is2D ? 4 : 2);
+
+                            if (bcEl.Symbology == BarcodeSymbology.DataMatrix || bcEl.Symbology == BarcodeSymbology.Gs1DataMatrix)
+                            {
+                                sb.AppendLine($"^FO{x},{y}^BX{rot},{moduleDots},200^FD{EscapeZpl(data)}^FS");
+                            }
+                            else if (bcEl.Symbology == BarcodeSymbology.QrCode)
+                            {
+                                var mag = Math.Max(1, Math.Min(10, moduleDots));
+                                var ec = MapQrErrorCorrectionZpl(bcEl.QrErrorCorrection);
+                                sb.AppendLine($"^FO{x},{y}^BQ{rot},2,{mag}^FD{ec}A,{EscapeZpl(data)}^FS");
+                            }
+                            else if (bcEl.Symbology == BarcodeSymbology.Pdf417)
+                            {
+                                var rowH = Math.Max(1, moduleDots * Math.Max(1, Math.Min(10, bcEl.Pdf417RowHeightMultiplier)));
+                                var ec = bcEl.Pdf417ErrorCorrectionLevel ?? 2;
+                                var cols = bcEl.Pdf417Columns ?? 0;
+                                var rows = bcEl.Pdf417Rows ?? 0;
+                                var trunc = bcEl.Pdf417Compact ? "Y" : "N";
+                                sb.AppendLine($"^FO{x},{y}^BY{moduleDots}^B7{rot},{rowH},{ec},{cols},{rows},{trunc}^FD{EscapeZpl(data)}^FS");
+                            }
+                            else
+                            {
+                                var barH = Math.Max(1, SkiaLabelRenderer.MmToDots(BarcodeLayoutCalculator.GetLocalBarHeightMm(bcEl), dpi));
+                                var ratio = bcEl.WideToNarrowRatio.HasValue
+                                    ? bcEl.WideToNarrowRatio.Value.ToString("0.#", CultureInfo.InvariantCulture)
+                                    : "2.5";
+                                sb.AppendLine($"^FO{x},{y}^BY{moduleDots},{ratio},{barH}^BC{rot},{barH},{hri},{hriAbove},N^FD{EscapeZpl(data)}^FS");
+                            }
+                        }
+                        else if (el is RectElement rectEl)
+                        {
+                            AppendShapeZpl(sb, rectEl, x, y, w, h, dpi);
+                        }
+                        else if (el is LineElement lineEl)
+                        {
+                            var stroke = Math.Max(1, SkiaLabelRenderer.MmToDots(lineEl.StrokeThicknessMm, dpi));
+                            sb.AppendLine(lineEl.IsHorizontal
+                                ? $"^FO{x},{y}^GB{w},{stroke},{stroke}^FS"
+                                : $"^FO{x},{y}^GB{stroke},{h},{stroke}^FS");
+                        }
+                    }
+                }
+
+                sb.AppendLine("^PQ1");
+                sb.AppendLine("^XZ");
+            }
+
+            return Encoding.UTF8.GetBytes(sb.ToString());
+        }
+
+        private static string MapQrErrorCorrectionZpl(QrErrorCorrectionLevel level)
+        {
+            switch (level)
+            {
+                case QrErrorCorrectionLevel.H: return "H";
+                case QrErrorCorrectionLevel.Q: return "Q";
+                case QrErrorCorrectionLevel.L: return "L";
+                default: return "M";
+            }
+        }
+
+        private static string MapRotation(RotationDegrees r)
+        {
+            switch (r)
+            {
+                case RotationDegrees.Deg90: return "R";
+                case RotationDegrees.Deg180: return "I";
+                case RotationDegrees.Deg270: return "B";
+                default: return "N";
+            }
+        }
+
+        private static string EscapeZpl(string value)
+        {
+            return (value ?? string.Empty).Replace("^", " ").Replace("~", " ");
+        }
+
+        private static void AppendShapeZpl(StringBuilder sb, RectElement rectEl, int x, int y, int w, int h, int dpi)
+        {
+            var isSolid = rectEl.DashStyle == ShapeDashStyle.Solid;
+            var stroke = rectEl.StrokeThicknessMm > 0
+                ? Math.Max(1, SkiaLabelRenderer.MmToDots(rectEl.StrokeThicknessMm, dpi))
+                : 1;
+
+            if (isSolid && (rectEl.ShapeKind == ShapeKind.Rectangle || rectEl.ShapeKind == ShapeKind.RoundedRectangle))
+            {
+                var thickness = rectEl.IsFilled ? Math.Min(w, h) : stroke;
+                var radiusPx = Math.Max(0, SkiaLabelRenderer.MmToDots(rectEl.CornerRadiusMm, dpi));
+                var halfMin = Math.Min(w, h) / 2.0;
+                var rounding = (radiusPx > 0 && halfMin > 0)
+                    ? Math.Max(1, Math.Min(8, (int)Math.Round((radiusPx / halfMin) * 8.0, MidpointRounding.AwayFromZero)))
+                    : 0;
+
+                if (rounding > 0)
+                {
+                    sb.AppendLine($"^FO{x},{y}^GB{w},{h},{thickness},B,{rounding}^FS");
+                }
+                else if (rectEl.IsFilled)
+                {
+                    sb.AppendLine($"^FO{x},{y}^GB{w},{h},{thickness},B,0^FS");
+                }
+                else
+                {
+                    sb.AppendLine($"^FO{x},{y}^GB{w},{h},{thickness}^FS");
+                }
+                return;
+            }
+
+            if (isSolid && rectEl.ShapeKind == ShapeKind.Ellipse)
+            {
+                if (w == h)
+                {
+                    var thickness = rectEl.IsFilled ? w : stroke;
+                    sb.AppendLine($"^FO{x},{y}^GC{w},{thickness},B^FS");
+                }
+                else
+                {
+                    var thickness = rectEl.IsFilled ? Math.Min(w, h) : stroke;
+                    sb.AppendLine($"^FO{x},{y}^GE{w},{h},{thickness},B^FS");
+                }
+                return;
+            }
+
+            using (var bmp = SkiaLabelRenderer.RenderShapeElement1bpp(rectEl, dpi))
+            {
+                var gfa = EncodeBitmapToZplGfa(bmp);
+                sb.AppendLine($"^FO{x},{y}{gfa}^FS");
+            }
+        }
+
+        private static string EncodeBitmapToZplGfa(SKBitmap bitmap)
+        {
+            var width = bitmap.Width;
+            var height = bitmap.Height;
+            var bytesPerRow = (width + 7) / 8;
+            var totalBytes = bytesPerRow * height;
+            var pixels = bitmap.Pixels;
+            var hex = new StringBuilder(totalBytes * 2);
+
+            for (var py = 0; py < height; py++)
+            {
+                var rowOffset = py * width;
+                for (var bx = 0; bx < bytesPerRow; bx++)
+                {
+                    byte b = 0;
+                    for (var bit = 0; bit < 8; bit++)
+                    {
+                        var px = (bx * 8) + bit;
+                        if (px < width)
+                        {
+                            var c = pixels[rowOffset + px];
+                            var lum = (c.Red * 299 + c.Green * 587 + c.Blue * 114) / 1000;
+                            if (lum < 128)
+                            {
+                                b |= (byte)(0x80 >> bit);
+                            }
+                        }
+                    }
+                    hex.Append(b.ToString("X2", CultureInfo.InvariantCulture));
+                }
+            }
+
+            return $"^GFA,{totalBytes},{totalBytes},{bytesPerRow},{hex}";
+        }
+    }
+}

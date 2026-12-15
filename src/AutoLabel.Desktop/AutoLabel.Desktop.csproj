@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>AutoLabel.Desktop</RootNamespace>
+    <AssemblyName>AutoLabel.Desktop</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AutoLabel.Core\AutoLabel.Core.csproj" />
+    <ProjectReference Include="..\AutoLabel.Rendering\AutoLabel.Rendering.csproj" />
+    <ProjectReference Include="..\AutoLabel.Printing\AutoLabel.Printing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AutoLabel.Desktop.Tests" />
+  </ItemGroup>
+</Project>

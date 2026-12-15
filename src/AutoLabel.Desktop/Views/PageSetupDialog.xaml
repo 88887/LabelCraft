@@ -1,0 +1,235 @@
+<Window x:Class="AutoLabel.Desktop.Views.PageSetupDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="页面设置与打印偏移校准" Width="880" Height="640"
+        WindowStartupLocation="CenterOwner" ResizeMode="NoResize" Background="#F8FAFC"
+        FontFamily="Microsoft YaHei UI, Segoe UI">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Border Grid.Row="0" Background="White" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="20,14">
+            <DockPanel>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="页面设置与打印偏移校准" FontSize="15" FontWeight="SemiBold" Foreground="#0F172A"/>
+                    <TextBlock x:Name="TemplateSubtitleText" FontSize="13" Foreground="#64748B" Margin="8,2,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Two-Column Body (Stitch UI-03) -->
+        <Grid Grid.Row="1" Margin="20,14,20,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.15*"/>
+                <ColumnDefinition Width="16"/>
+                <ColumnDefinition Width="0.85*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Column: Settings Cards -->
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <!-- Inline Validation Banner -->
+                    <Border x:Name="ValidationErrorBorder" Visibility="Collapsed"
+                            Background="#FEF2F2" BorderBrush="#FCA5A5" BorderThickness="1"
+                            CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+                        <TextBlock x:Name="ValidationErrorText" Foreground="#B91C1C" FontSize="12" TextWrapping="Wrap"/>
+                    </Border>
+
+                    <!-- Card 1: Single Label Dimensions -->
+                    <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="14,12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock Text="1. 单张标签尺寸" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A"/>
+                                <TextBlock Text="常用预设" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
+                            </DockPanel>
+
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                <Button x:Name="Preset40x30Btn" Content="40×30" Padding="10,4" Margin="0,0,6,0" Background="White" BorderBrush="#CBD5E1" Click="OnPresetClick" Tag="40,30"/>
+                                <Button x:Name="Preset60x40Btn" Content="60×40" Padding="10,4" Margin="0,0,6,0" Background="White" BorderBrush="#CBD5E1" Click="OnPresetClick" Tag="60,40"/>
+                                <Button x:Name="Preset80x50Btn" Content="80×50" Padding="10,4" Margin="0,0,6,0" Background="White" BorderBrush="#CBD5E1" Click="OnPresetClick" Tag="80,50"/>
+                                <Button x:Name="Preset100x60Btn" Content="100×60 mm" Padding="10,4" Background="White" BorderBrush="#CBD5E1" Click="OnPresetClick" Tag="100,60"/>
+                            </StackPanel>
+
+                            <UniformGrid Columns="2">
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="宽度 (mm)" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="WidthBox" Height="30" Padding="8,4" VerticalContentAlignment="Center" TextChanged="OnAnyInputChanged"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="高度 (mm)" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="HeightBox" Height="30" Padding="8,4" VerticalContentAlignment="Center" TextChanged="OnAnyInputChanged"/>
+                                </StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Card 2: Multi-Column Layout -->
+                    <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="14,12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock Text="2. 多列标签纸排布" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A"/>
+                                <TextBlock Text="列数 ≥ 1" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
+                            </DockPanel>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.1*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="1*"/>
+                                    <ColumnDefinition Width="10"/>
+                                    <ColumnDefinition Width="1*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="列数" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="28"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="28"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="ColumnsMinusBtn" Grid.Column="0" Content="-" Height="30" Background="#F8FAFC" BorderBrush="#CBD5E1" Click="OnColumnsStepClick" Tag="-1"/>
+                                        <TextBox x:Name="ColumnsBox" Grid.Column="1" Height="30" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" TextChanged="OnAnyInputChanged"/>
+                                        <Button x:Name="ColumnsPlusBtn" Grid.Column="2" Content="+" Height="30" Background="#F8FAFC" BorderBrush="#CBD5E1" Click="OnColumnsStepClick" Tag="1"/>
+                                    </Grid>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="列间距 (mm)" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                    <TextBox x:Name="ColGapBox" Height="30" Padding="8,4" VerticalContentAlignment="Center" TextChanged="OnAnyInputChanged"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="行间距 (mm，预留)" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"
+                                               ToolTip="当前随模板保存，暂不参与单排水平宽度计算与排布"/>
+                                    <TextBox x:Name="RowGapBox" Height="30" Padding="8,4" VerticalContentAlignment="Center" TextChanged="OnAnyInputChanged"
+                                             ToolTip="当前随模板保存，暂不参与单排水平宽度计算与排布"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <Border Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="4" Padding="10,7">
+                                <TextBlock x:Name="TotalRowWidthText" Foreground="#0066CC" FontWeight="SemiBold" FontSize="12"/>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Card 3: Overall Print Offset Calibration -->
+                    <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="14,12" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="3. 整体打印偏移校准 (mm)" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A" Margin="0,0,0,8"/>
+
+                            <UniformGrid Columns="2" Margin="0,0,0,6">
+                                <StackPanel Margin="0,0,10,0">
+                                    <TextBlock Text="水平偏移 X (mm)" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="38"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="38"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="OffsetXMinusBtn" Grid.Column="0" Content="-0.1" Height="30" FontSize="11" Background="#F8FAFC" BorderBrush="#CBD5E1" Click="OnOffsetStepClick" Tag="X,-0.1"/>
+                                        <TextBox x:Name="OffsetXBox" Grid.Column="1" Height="30" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" TextChanged="OnAnyInputChanged"/>
+                                        <Button x:Name="OffsetXPlusBtn" Grid.Column="2" Content="+0.1" Height="30" FontSize="11" Background="#F8FAFC" BorderBrush="#CBD5E1" Click="OnOffsetStepClick" Tag="X,0.1"/>
+                                    </Grid>
+                                </StackPanel>
+
+                                <StackPanel>
+                                    <TextBlock Text="垂直偏移 Y (mm)" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="38"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="38"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="OffsetYMinusBtn" Grid.Column="0" Content="-0.1" Height="30" FontSize="11" Background="#F8FAFC" BorderBrush="#CBD5E1" Click="OnOffsetStepClick" Tag="Y,-0.1"/>
+                                        <TextBox x:Name="OffsetYBox" Grid.Column="1" Height="30" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" TextChanged="OnAnyInputChanged"/>
+                                        <Button x:Name="OffsetYPlusBtn" Grid.Column="2" Content="+0.1" Height="30" FontSize="11" Background="#F8FAFC" BorderBrush="#CBD5E1" Click="OnOffsetStepClick" Tag="Y,0.1"/>
+                                    </Grid>
+                                </StackPanel>
+                            </UniformGrid>
+
+                            <TextBlock Text="偏移随模板保存复用，不修改画布元素坐标" FontSize="11.5" Foreground="#64748B"/>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Card 4: Driver Paper Check -->
+                    <Border Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="14,12">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,8">
+                                <TextBlock x:Name="DriverPrinterHeaderText" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button x:Name="RefreshDriverBtn" Content="重新核对" Padding="8,4" Margin="0,0,6,0" Background="White" BorderBrush="#CBD5E1" FontSize="11.5" Click="OnRefreshDriverClick"/>
+                                    <Button x:Name="OpenDriverPrefsBtn" Content="打开驱动首选项" Padding="10,4" Background="White" BorderBrush="#CBD5E1" FontSize="11.5" Click="OnOpenDriverPrefsClick"/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <Border x:Name="DriverPaperStatusBorder" Background="#F0FDF4" BorderBrush="#86EFAC" BorderThickness="1" CornerRadius="4" Padding="10,8">
+                                <StackPanel>
+                                    <TextBlock x:Name="DriverPaperStatusText" FontSize="12" FontWeight="SemiBold" Foreground="#15803D" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="DriverPaperGuidanceText" FontSize="11.5" Foreground="#475569" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+
+            <!-- Right Column: Visual Schematic & Multi-Column Rule -->
+            <Border Grid.Column="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="14,12">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                        <TextBlock Text="直观排布与偏移方向示意图" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A"/>
+                        <TextBlock Text="比例示意" DockPanel.Dock="Right" HorizontalAlignment="Right" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
+                    </DockPanel>
+
+                    <Border Grid.Row="1" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4" ClipToBounds="True">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="SchematicRowHeaderText" Grid.Row="0" HorizontalAlignment="Center"
+                                       Foreground="#0066CC" FontWeight="SemiBold" FontSize="12" Margin="0,12,0,4"/>
+                            <Canvas x:Name="SchematicCanvas" Grid.Row="1" SizeChanged="OnSchematicSizeChanged"/>
+                            <StackPanel Grid.Row="2" HorizontalAlignment="Center" Margin="0,4,0,12">
+                                <TextBlock x:Name="SchematicOffsetSummaryText" HorizontalAlignment="Center" FontSize="11.5" Foreground="#0066CC" TextAlignment="Center" Margin="0,0,0,4"/>
+                                <TextBlock Text="↑ 出纸方向（走纸方向）" HorizontalAlignment="Center" FontSize="11.5" Foreground="#64748B"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <Border Grid.Row="2" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="4" Padding="10,8" Margin="0,10,0,0">
+                        <TextBlock Text="ℹ 同号连续排列，末排不足自动留空；新任务从新一排第 1 列开始" FontSize="11.5" Foreground="#475569" TextWrapping="Wrap"/>
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- Footer -->
+        <Border Grid.Row="2" Background="White" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="20,12">
+            <DockPanel>
+                <Button x:Name="TestPageBtn" Content="校准测试页（待实机验证）" Padding="12,6" Height="32"
+                        Background="#F8FAFC" Foreground="#94A3B8" BorderBrush="#E2E8F0"
+                        IsEnabled="False"
+                        ToolTip="校准测试页需现场实机验证，当前未启用"
+                        DockPanel.Dock="Left"/>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button x:Name="CancelBtn" Content="取消" Width="84" Height="32" Margin="0,0,8,0" Background="White" BorderBrush="#CBD5E1" IsCancel="True"/>
+                    <Button x:Name="SaveBtn" Content="保存页面设置" Width="116" Height="32" Background="#0066CC" Foreground="White" BorderThickness="0" IsDefault="True" Click="OnSaveClick"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

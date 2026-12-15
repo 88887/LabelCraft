@@ -1,0 +1,70 @@
+using System;
+using System.Collections.Generic;
+using AutoLabel.Core.Models;
+using SkiaSharp;
+
+namespace AutoLabel.Rendering.Fonts
+{
+    public interface IFontChecker
+    {
+        bool IsFontInstalled(string fontFamily);
+        IReadOnlyList<string> FindMissingFonts(LabelTemplate template);
+    }
+
+    public sealed class SkiaFontChecker : IFontChecker
+    {
+        private readonly HashSet<string> _installedFamilies;
+
+        public SkiaFontChecker()
+        {
+            _installedFamilies = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var family in SKFontManager.Default.FontFamilies)
+            {
+                if (!string.IsNullOrWhiteSpace(family))
+                {
+                    _installedFamilies.Add(family);
+                }
+            }
+        }
+
+        public bool IsFontInstalled(string fontFamily)
+        {
+            if (string.IsNullOrWhiteSpace(fontFamily))
+            {
+                return false;
+            }
+
+            return _installedFamilies.Contains(fontFamily.Trim());
+        }
+
+        public IReadOnlyList<string> FindMissingFonts(LabelTemplate template)
+        {
+            if (template == null) throw new ArgumentNullException(nameof(template));
+
+            var missing = new List<string>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var element in template.Elements)
+            {
+                string? fontFamily = null;
+                if (element is TextElement text)
+                {
+                    fontFamily = text.FontFamily;
+                }
+                else if (element is BarcodeElement barcode && barcode.ShowHumanReadableText)
+                {
+                    fontFamily = barcode.HriFontFamily;
+                }
+
+                if (!string.IsNullOrWhiteSpace(fontFamily) &&
+                    seen.Add(fontFamily!) &&
+                    !IsFontInstalled(fontFamily!))
+                {
+                    missing.Add(fontFamily!);
+                }
+            }
+
+            return missing;
+        }
+    }
+}
