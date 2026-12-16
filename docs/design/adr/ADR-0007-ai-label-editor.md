@@ -1,6 +1,6 @@
 # ADR-0007：桌面 AI 标签编辑助手
 
-- **状态**：2026-12-16 用户确认方案，待实现和验证（T2.10，L3）。
+- **状态**：2026-12-16 用户确认方案，待实现和验证（T2.12，L3）。
 - **关联需求**：REQ-AI-01、REQ-AI-02、REQ-AI-03、REQ-AI-04、REQ-AI-05。
 - **前置决策**：[ADR-0002](ADR-0002-windows-desktop-printing.md)、[ADR-0006](ADR-0006-mcp-server-integration.md)；不改变既有打印、文件与 MCP 安全契约。
 

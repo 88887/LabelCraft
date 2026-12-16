@@ -777,13 +777,46 @@ L3，用户选择 A、要求每个子任务单列。本次主线亲自修改自�
 - **文档核对**：PRD、架构、task-plan、test-cases、traceability、exec-2026-12-15-t3-8、deployment-and-migration（草稿）、user-manual（草稿）及状态三件套均**已同步**；AGENTS/workflow、docs/reference、CONTEXT、ui-coverage/Stitch、sdk-guide **无影响**。
 - **验证与未执行项**：Win11 Release 构建 0 警告 0 错误，`Core.Tests` **84/84**、`Mcp.Tests` **19/19**、`Rendering.Tests` **47/47**、`Desktop.Tests` **166/166**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19** 全通过，证据见 [exec-2026-12-15-t3-8.md](../testing/executions/exec-2026-12-15-t3-8.md)。Windows 10、无 BarTender 实体机、跨 Windows 会话/两机共享断网、物理热敏打印机新旧实打对照及独立整体测试（`TC-E2E-01/02`）未执行，保持「待验证（未结项）」。
 
-## 2026-12-16 — T2.10 桌面端右侧 AI 标签编辑助手：自动化验证与独立复核 R6 通过（0 阻断），待实窗与真实 LLM 服务验证（未结项）
 
-- **任务与变更范围**：`T2.10`（L3 复杂，用户于 2026-12-16 明确确认右侧三栏区域、方案 A 手动确认卡片应用、三类输入一次性交付）；覆盖 `REQ-AI-01`～`REQ-AI-05`、`UI-10`（及 `UI-02` 右侧三栏扩展）、`TC-AI-01`～`TC-AI-08`。下沉共享 Patch 与 Schema 至 `AutoLabel.Core.Editing`（`netstandard2.0`，MCP 9 工具零回归），新增独立轻量 `AutoLabel.Ai`（原生 OpenAI-Compatible HTTP、DPAPI CurrentUser 密钥保护、日志脱敏、参考图 vs 内嵌 Logo 区分、受限流读取消除图片/样本/`.btw` 大小 TOCTOU 竞态、隔离只读副本与显式重试必清理），桌面端 `MainWindow` 实现模板设计模式右侧可折叠/可拖宽 AI 面板（日常打印模式严格只读隐藏）、`AiSettingsDialog`、2 轮 `LabelValidator` 自动修正、未绑定/切页/手改/重复旧方案 fail-closed 拒绝与 `UndoRedoManager` 单步撤销（含 `Assets`）；未修改 `AutoLabel.Sdk` 契约、`.albl` 格式及原始 `.btw`/`.xml` 样本。
+## 2026-12-16 — T2.7-P2 数据源转换与序列化 P2：全链路实现、R1～R5 独立复核通过（0 阻断），转入待验证（未结项）
+
+- **范围与确认**：L3 复杂任务，用户于 2026-12-16 明确确认先实施 `T2.7-P2` 后实施 `T2.8-P2`、跳过 Stitch（`UI-08` 数据源页原图保留缺口）及序列化「每序号份数」采用方案 2（`M > 1` 覆盖批次每号份数，未设置或 `M = 1` 沿用批次份数）。
+- **核心交付**：`AutoLabel.Core` 落地 `.albl` 按需升版 `v5`（未启用 P2 特性保持 `v1`～`v4`，`v6+`/损坏 fail-closed）、6 项 P2 能力（字符模板/自定义字符集/输入掩码、6 种复杂条件抑制、变量日期偏移含统一依赖图循环拦截、正则搜索替换含 200ms 防 ReDoS 超时与脱敏、UTF-16 位置插删防拆代理对、递减/36·34 进制/`ResetAt`/方案 2 每序号份数与 `CopiesUsed` 跨批续接）、12 步固定执行顺序；`AutoLabel.Printing` / `Desktop` / `Mcp` 完整保全 `CopiesUsed` 与 P2 规则快照，日常打印支持多流水号规则变更聚合确认与批次份数切换时默认起始号自动同步/手工值显式保护，`UI-08` 接入 6 项配置且日常模式只读。
+- **验证与独立复核**：Debug 全量编译 **0 警告 0 错误**；`Core.Tests` **93/93**、`Rendering.Tests` **50/50**、`Mcp.Tests` **19/19**、`Desktop.Tests` **173/173**（共 **335/335**）；`Sdk.Net472Tests` `win-x64` 与 `win-x86` 各 **20/20** 通过；`scripts/check-docs.ps1` **0 issues**。经 **Codex 6.1 Terra（Medium）** 独立复核 R1～R5 逐项闭环全部阻断项，R5 结论 **通过（0 阻断）**。
+- **文档同步评估**：PRD / ADR-0003 / architecture / ui-coverage（登记跳过 Stitch 例外） / task-plan / test-cases（`TC-DS-17`～`26`） / traceability / exec-2026-12-16-t2-7-p2 / user-manual（草稿） / sdk-guide（草稿） / deployment-and-migration（草稿） / 状态三件套：**已同步**；CONTEXT / docs/reference / AGENTS / workflow：**无影响**（无新增业务术语或流程制度变化，原始参考样本只读）。
+- **未验证与交接**：Windows 10/11 交互实窗、真实旧版软件（v4）打开 v5、物理热敏打印机、真实跨会话/两机并发与独立整体测试 `TC-E2E-01/02` 未执行，保持「待验证（未结项）」。证据：[exec-2026-12-16-t2-7-p2.md](../testing/executions/exec-2026-12-16-t2-7-p2.md)。
+
+## 2026-12-16 T2.10 应用图标（已阻塞）
+
+- 用户选 A 并要求保留 Stitch。REQ-BRAND-01、UI-01/02、TC-BRAND-01～03。已同步 PRD、计划、案例、追溯、执行记录和治理三表。设计清单已登记，Stitch 原图待补。
+- 无影响：协作制度、参考资料、术语、架构与 ADR、三类手册，因只规划标识资源，无操作、契约、安装依赖或迁移变化。
+- [拆解与基线](../testing/executions/exec-2026-12-16-t2-10.md)已登记。由进行中转已阻塞，恢复 Stitch 访问后按[已确认方案](task-plan.md#brand-icon)绘制。未开发、未实测、未复核。
+
+### T2.10 恢复设计
+
+2026-12-16 用户取消等待 Stitch，指定 Astra Medium 设计，已更新计划、设计清单、案例与追溯。原范围及其余文档评估不变。main，D:/code/AutoLabel，8a94716，48 项已有变动含主窗口，串行共享，仅新增品牌资源和必要桌面引用。
+
+T2.10 原创 SVG 两版已完成，Neon 导出及接入中，委派见[记录](../testing/executions/exec-2026-12-16-t2-10.md)。
+
+### T2.10 应用图标已接入，待验证
+
+REQ-BRAND-01，UI-01/02。资源通过，Win11 100% 实窗及桌面回归 174/174 通过，R1 实现复核无阻断。PRD、设计清单、计划、案例、追溯、[执行证据](../testing/executions/exec-2026-12-16-t2-10.md)及治理记录已同步，其余文档无影响，理由同启动评估。补验 TC-BRAND-02/03 的 Win10 和其他缩放。
+
+
+## 2026-12-16 — T2.11 主窗体标题菜单栏融合（WindowChrome 集成顶栏）：实施完成、R3 独立复核通过（0 阻断），转入待验证（未结项）
+
+- **范围与确认**：L3 复杂任务，用户于 2026-12-16 在主线对话明确确认“方案A 开始实施”；基线 `main` / `8a94716`，共享工作区串行保护已有未提交改动。
+- **核心交付**：基于项目统一 Stitch 设计系统生成并归档 `UI-01`（`screens/8c9b0e061d404202a67439f85cd430dc`）与 `UI-02`（`screens/f16d94ca17d04f7f825bd76a94f0f52b`）最新高清原图；WPF 端落地 `WindowChrome` 40px 单行融合标题菜单栏（三列 `Grid` 布局、正式品牌图标 `TitleBarBrandIcon`、设计态「文件 ▾」下拉菜单与 `Esc` 关闭、快捷保存/打印/预览/纯图标撤销重做/页面与偏移/数据源管理、日常态只读精简、中段可拖拽区与精简标题、右侧 MCP 徽章/模式切换/自绘 Win11 窗口控制按钮、跨屏 `GetSystemMetricsForDpi` + `OnDpiChanged` 最大化边缘防裁切补偿），并将纸张规格胶囊 `PageSpecText` 移至底部状态栏左侧（设计态可点击打开「页面与偏移」，日常态只读）。
+- **验证与独立复核**：`dotnet build AutoLabel.sln -v minimal` 0 警告 0 错误；`dotnet test tests/AutoLabel.Desktop.Tests/AutoLabel.Desktop.Tests.csproj -v minimal` **182/182 通过**（含 `TC-UI-23`～`26`、`TC-UI-23b/23c`、`TC-UI-24b` 及既有回归）；经 **Codex 6.1 Terra（Medium）** 独立复核 R1～R3 逐条闭环 `R1-1`（品牌图标）、`R1-2`（Esc 关菜单）、`R1-3`（跨 DPI 最大化补偿），R3 结论 **通过（0 阻断）**。
+- **文档同步评估**：PRD / ui-coverage / Stitch（`UI-01`、`UI-02`） / task-plan（`#t2-11`） / test-cases（`TC-UI-23`～`28`、`TC-UI-01b`） / traceability / exec-2026-12-16-t2-11 / user-manual（草稿） / 状态三件套：**已同步**；architecture / ADR / sdk-guide / deployment-and-migration / CONTEXT / docs/reference / AGENTS / workflow：**无影响**（仅桌面 UI 层顶栏/底栏布局调整，不改变分层、契约、存储、部署或协作制度，原始参考资料只读）。
+- **未验证与交接**：Windows 10/11 真机 `100%/125%/150%/200%` DPI 交互实窗、跨不同 DPI 显示器与任务栏位置最大化边缘核验（`TC-UI-27` / `TC-UI-28`）及独立整体测试 `TC-E2E-01/02` 未执行，保持「待验证（未结项）」。证据：[exec-2026-12-16-t2-11.md](../testing/executions/exec-2026-12-16-t2-11.md)。
+## 2026-12-16 — T2.12 桌面端右侧 AI 标签编辑助手：自动化验证与独立复核 R6 通过（0 阻断），待实窗与真实 LLM 服务验证（未结项）
+
+- **任务与变更范围**：`T2.12`（L3 复杂，用户于 2026-12-16 明确确认右侧三栏区域、方案 A 手动确认卡片应用、三类输入一次性交付）；覆盖 `REQ-AI-01`～`REQ-AI-05`、`UI-10`（及 `UI-02` 右侧三栏扩展）、`TC-AI-01`～`TC-AI-08`。下沉共享 Patch 与 Schema 至 `AutoLabel.Core.Editing`（`netstandard2.0`，MCP 9 工具零回归），新增独立轻量 `AutoLabel.Ai`（原生 OpenAI-Compatible HTTP、DPAPI CurrentUser 密钥保护、日志脱敏、参考图 vs 内嵌 Logo 区分、受限流读取消除图片/样本/`.btw` 大小 TOCTOU 竞态、隔离只读副本与显式重试必清理），桌面端 `MainWindow` 实现模板设计模式右侧可折叠/可拖宽 AI 面板（日常打印模式严格只读隐藏）、`AiSettingsDialog`、2 轮 `LabelValidator` 自动修正、未绑定/切页/手改/重复旧方案 fail-closed 拒绝与 `UndoRedoManager` 单步撤销（含 `Assets`）；未修改 `AutoLabel.Sdk` 契约、`.albl` 格式及原始 `.btw`/`.xml` 样本。
 - **Stitch 设计与模型分工闭环**：
   - Stitch 设计：在项目 `projects/958565078278369753`（设计系统 `assets/d1383cc39e114a84b304d636321230ab`）生成并归档 `UI-10` 原图 [UI-10-ai-assistant.png](../design/ui/UI-10-ai-assistant.png)（`screens/6f89cebbb41943b696f54e0a83c450a5`）。
   - 拆解与开发前基线：**Codex 6.1 Terra（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A022cc6c7-00ce-4813-b5f6-fe24d221fe33%3Adelegate-task%3At2-10-plan-terra-01`）。
   - 实现与自动化测试：**Gemini 4 Neon（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A022cc6c7-00ce-4813-b5f6-fe24d221fe33%3Adelegate-task%3At2-10-impl-neon-01`）；R1/R2/R4/R5 局部精准整改由主线（Gemini 4 Neon Medium）直接修正并复验。
   - 独立复核 R1～R6：**Codex 6.1 Terra（Medium）** 逐轮核验并闭环 `R1-01`、`R1-02`、`R2-01`、`R4-01`、`R4-02`、`R5-01`、`R5-02`，最终 R6（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ad51dc8e5-faaf-412a-9fbd-6583db5b2d75%3Adelegate-task%3At2-10-review-terra-r6`）结论 **通过（0 阻断，0 建议）**。
 - **文档核对**：PRD、architecture、ADR-0007、ui-coverage/Stitch、task-plan、test-cases、traceability、exec-2026-12-16-t2-10、user-manual（草稿 §6）、deployment-and-migration（草稿 §5）及状态三件套均**已同步**；AGENTS/workflow、docs/reference、CONTEXT、sdk-guide **无影响**。
-- **验证与未执行项**：Win11 `net10.0-windows` 下 `Ai.Tests` **8/8**、`Core.Tests` **86/86**、`Rendering.Tests` **47/47**、`Mcp.Tests` **19/19**、`Desktop.Tests` **169/169**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19**、`scripts/check-docs.ps1` **0 issues** 全通过，证据见 [exec-2026-12-16-t2-10.md](../testing/executions/exec-2026-12-16-t2-10.md)。Windows 10/11 交互实窗、真实在线/内网 LLM 服务、有/无 BarTender 本机实测、跨会话 DPAPI、物理打印及独立整体测试（`TC-E2E-01/02`）未执行，保持「待验证（未结项）」。
+- **验证与未执行项**：Win11 `net10.0-windows` 下 `Ai.Tests` **8/8**、`Core.Tests` **86/86**、`Rendering.Tests` **47/47**、`Mcp.Tests` **19/19**、`Desktop.Tests` **169/169**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19**、`scripts/check-docs.ps1` **0 issues** 全通过，证据见 [exec-2026-12-16-t2-12.md](../testing/executions/exec-2026-12-16-t2-12.md)。Windows 10/11 交互实窗、真实在线/内网 LLM 服务、有/无 BarTender 本机实测、跨会话 DPAPI、物理打印及独立整体测试（`TC-E2E-01/02`）未执行，保持「待验证（未结项）」。

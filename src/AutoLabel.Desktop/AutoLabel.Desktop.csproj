@@ -5,6 +5,7 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>AutoLabel.Desktop</RootNamespace>
     <AssemblyName>AutoLabel.Desktop</AssemblyName>
+    <ApplicationIcon>Assets\Brand\AutoLabel.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,6 +14,10 @@
     <ProjectReference Include="..\AutoLabel.Printing\AutoLabel.Printing.csproj" />
     <ProjectReference Include="..\AutoLabel.Mcp\AutoLabel.Mcp.csproj" />
     <ProjectReference Include="..\AutoLabel.Ai\AutoLabel.Ai.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\Brand\AutoLabel.ico" />
   </ItemGroup>
 
   <ItemGroup>

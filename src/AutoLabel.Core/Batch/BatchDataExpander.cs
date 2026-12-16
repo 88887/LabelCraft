@@ -11,6 +11,122 @@ namespace AutoLabel.Core.Batch
     {
         public const string DefaultDateFormat = "yyyyMMdd";
         public const string DefaultTimeFormat = "HH:mm:ss";
+        public const string Radix10Alphabet = "0123456789";
+        public const string Radix36Alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        public const string Radix34Alphabet = "0123456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+
+        private sealed class SerialFieldState
+        {
+            public string FieldId { get; set; } = string.Empty;
+            public string FieldName { get; set; } = string.Empty;
+            public SerialRule Rule { get; set; } = null!;
+            public long MaxVal { get; set; }
+            public int EffectiveM { get; set; }
+            public long CurrentNumber { get; set; }
+            public int CopiesUsed { get; set; }
+        }
+
+        public static bool IsSupportedRadix(int radix) => radix == 10 || radix == 36 || radix == 34;
+
+        public static bool ValidateSerialRule(
+            SerialRule? rule,
+            string fieldName,
+            out AutoLabelErrorCode errorCode,
+            out string? errorMessage)
+        {
+            errorCode = AutoLabelErrorCode.None;
+            errorMessage = null;
+
+            if (rule == null || rule.DigitLength <= 0 || rule.DigitLength > 18)
+            {
+                errorCode = AutoLabelErrorCode.TemplateCorrupted;
+                errorMessage = $"流水号字段「{fieldName}」规则无效（数字位数须在 1 到 18 之间）。";
+                return false;
+            }
+
+            if (!Enum.IsDefined(typeof(SerialDirection), rule.Direction))
+            {
+                errorCode = AutoLabelErrorCode.TemplateCorrupted;
+                errorMessage = $"流水号字段「{fieldName}」序列化方向无效。";
+                return false;
+            }
+
+            if (!IsSupportedRadix(rule.EffectiveRadix))
+            {
+                errorCode = AutoLabelErrorCode.TemplateCorrupted;
+                errorMessage = $"流水号字段「{fieldName}」进制仅支持 10、36 或 34 进制。";
+                return false;
+            }
+
+            if (rule.Step.HasValue && rule.Step.Value <= 0)
+            {
+                errorCode = AutoLabelErrorCode.TemplateCorrupted;
+                errorMessage = $"流水号字段「{fieldName}」步长必须为大于 0 的整数。";
+                return false;
+            }
+
+            if (rule.CopiesPerNumber.HasValue && rule.CopiesPerNumber.Value <= 0)
+            {
+                errorCode = AutoLabelErrorCode.TemplateCorrupted;
+                errorMessage = $"流水号字段「{fieldName}」每序号份数必须为大于 0 的整数。";
+                return false;
+            }
+
+            var maxVal = ComputeMaxSerialValue(rule.DigitLength, rule.EffectiveRadix);
+            if (rule.InitialStart < 0 || rule.InitialStart > maxVal)
+            {
+                errorCode = AutoLabelErrorCode.SerialLimitExceeded;
+                errorMessage = $"流水号字段「{fieldName}」初始起始号超出 {rule.DigitLength} 位（{rule.EffectiveRadix} 进制）范围（0 ~ {maxVal}）。";
+                return false;
+            }
+
+            if (rule.ResetAt.HasValue)
+            {
+                var resetAt = rule.ResetAt.Value;
+                if (resetAt < 0 || resetAt > maxVal)
+                {
+                    errorCode = AutoLabelErrorCode.SerialLimitExceeded;
+                    errorMessage = $"流水号字段「{fieldName}」到达重置值超出 {rule.DigitLength} 位（{rule.EffectiveRadix} 进制）范围（0 ~ {maxVal}）。";
+                    return false;
+                }
+
+                var step = (ulong)rule.EffectiveStep;
+                if (rule.Direction == SerialDirection.Ascending)
+                {
+                    if (resetAt < rule.InitialStart)
+                    {
+                        errorCode = AutoLabelErrorCode.TemplateCorrupted;
+                        errorMessage = $"流水号字段「{fieldName}」递增模式下到达重置值（{resetAt}）不能小于初始起始号（{rule.InitialStart}）。";
+                        return false;
+                    }
+
+                    if (((ulong)resetAt - (ulong)rule.InitialStart) % step != 0)
+                    {
+                        errorCode = AutoLabelErrorCode.TemplateCorrupted;
+                        errorMessage = $"流水号字段「{fieldName}」步长（{rule.EffectiveStep}）将跨过到达重置值（{resetAt}），配置不可达。";
+                        return false;
+                    }
+                }
+                else
+                {
+                    if (resetAt > rule.InitialStart)
+                    {
+                        errorCode = AutoLabelErrorCode.TemplateCorrupted;
+                        errorMessage = $"流水号字段「{fieldName}」递减模式下到达重置值（{resetAt}）不能大于初始起始号（{rule.InitialStart}）。";
+                        return false;
+                    }
+
+                    if (((ulong)rule.InitialStart - (ulong)resetAt) % step != 0)
+                    {
+                        errorCode = AutoLabelErrorCode.TemplateCorrupted;
+                        errorMessage = $"流水号字段「{fieldName}」步长（{rule.EffectiveStep}）将跨过到达重置值（{resetAt}），配置不可达。";
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
 
         public IEnumerable<ExpandedLabelData> Expand(
             LabelTemplate template,
@@ -30,40 +146,39 @@ namespace AutoLabel.Core.Batch
             {
                 if (field.SourceType == FieldSourceType.SerialNumber)
                 {
-                    if (field.SerialRule == null || field.SerialRule.DigitLength <= 0 || field.SerialRule.DigitLength > 18)
+                    if (!ValidateSerialRule(field.SerialRule, field.DisplayName, out var errCode, out var errMsg))
                     {
-                        throw new AutoLabelException(
-                            AutoLabelErrorCode.TemplateCorrupted,
-                            "流水号字段规则无效（数字位数须在 1 到 18 之间）。",
-                            fieldName: field.DisplayName);
-                    }
-                    if (field.SerialRule.Step.HasValue && field.SerialRule.Step.Value <= 0)
-                    {
-                        throw new AutoLabelException(
-                            AutoLabelErrorCode.TemplateCorrupted,
-                            "流水号字段步长必须为大于 0 的整数。",
-                            fieldName: field.DisplayName);
+                        throw new AutoLabelException(errCode, errMsg!, fieldName: field.DisplayName);
                     }
                     serialFields.Add(field);
                 }
             }
 
-            // Pre-validate serial starts, confirmation flags, and digit-length upper bounds BEFORE emitting any label
-            var serialStartByFieldId = new Dictionary<string, long>(StringComparer.Ordinal);
+            var fieldStates = new Dictionary<string, SerialFieldState>(StringComparer.Ordinal);
+            long totalLabels;
+
             if (plan.Mode == PrintMode.SerialIncrement)
             {
+                try
+                {
+                    totalLabels = checked((long)plan.SerialCount * plan.CopiesPerSerial);
+                }
+                catch (OverflowException)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.QuantityInvalid,
+                        "流水号个数与每号份数乘积超出有效整数范围。");
+                }
+
+                var now = clock.Now;
                 foreach (var sf in serialFields)
                 {
                     var rule = sf.SerialRule!;
-                    var maxVal = ComputeMaxSerialValue(rule.DigitLength);
+                    var maxVal = ComputeMaxSerialValue(rule.DigitLength, rule.EffectiveRadix);
                     var hasProgress = state.SerialProgressMap.TryGetValue(sf.Id, out var progress);
 
                     // Always detect rule changes against saved progress snapshot even if caller did not pre-run evaluator
-                    var requiresConfirmation = hasProgress && (
-                        progress!.RequiresManualConfirmation ||
-                        !string.Equals(progress.RulePrefixSnapshot ?? string.Empty, rule.Prefix ?? string.Empty, StringComparison.Ordinal) ||
-                        !string.Equals(progress.RuleSuffixSnapshot ?? string.Empty, rule.Suffix ?? string.Empty, StringComparison.Ordinal) ||
-                        rule.DigitLength < progress.RuleDigitLengthSnapshot);
+                    var requiresConfirmation = SerialRuleChangeEvaluator.RequiresManualConfirmation(sf, state);
 
                     SerialRuleConfirmation? confirmation = null;
                     var hasConfirmation = plan.SerialRuleConfirmations != null &&
@@ -89,77 +204,162 @@ namespace AutoLabel.Core.Batch
                             fieldName: sf.DisplayName);
                     }
 
+                    var effectiveM = GetEffectiveCopiesPerNumber(rule, plan.CopiesPerSerial);
                     var stepSize = rule.EffectiveStep;
                     long startNumber;
-                    long lastNumber;
-                    try
+                    int initialCopiesUsed;
+
+                    if (plan.ManualSerialStarts.TryGetValue(sf.Id, out var manualStart))
                     {
-                        if (plan.ManualSerialStarts.TryGetValue(sf.Id, out var manualStart))
+                        startNumber = manualStart;
+                        initialCopiesUsed = 0;
+                    }
+                    else if (hasProgress && !ShouldResetSerial(rule, progress!, now))
+                    {
+                        if (progress!.CopiesUsed.HasValue && progress.CopiesUsed.Value > 0 && progress.CopiesUsed.Value < effectiveM)
                         {
-                            startNumber = manualStart;
-                        }
-                        else if (hasProgress && !ShouldResetSerial(rule, progress!, clock.Now))
-                        {
-                            startNumber = checked(progress!.LastUsedNumber + stepSize);
+                            startNumber = progress.LastUsedNumber;
+                            initialCopiesUsed = progress.CopiesUsed.Value;
                         }
                         else
                         {
-                            startNumber = rule.InitialStart;
+                            startNumber = AdvanceOneStep(rule, progress.LastUsedNumber, maxVal, sf.DisplayName);
+                            initialCopiesUsed = 0;
                         }
+                    }
+                    else
+                    {
+                        startNumber = rule.InitialStart;
+                        initialCopiesUsed = 0;
+                    }
 
-                        if (startNumber < 0)
+                    if (startNumber < 0)
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.SerialLimitExceeded,
+                            $"流水号字段「{sf.DisplayName}」起始号不能为负数。",
+                            fieldName: sf.DisplayName);
+                    }
+
+                    if (startNumber > maxVal)
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.SerialLimitExceeded,
+                            $"流水号字段「{sf.DisplayName}」超出 {rule.DigitLength} 位上限（最大 {maxVal}），已停止打印。",
+                            fieldName: sf.DisplayName);
+                    }
+
+                    if (rule.ResetAt.HasValue)
+                    {
+                        var resetAt = rule.ResetAt.Value;
+                        if (rule.Direction == SerialDirection.Ascending)
+                        {
+                            if (startNumber > resetAt)
+                            {
+                                throw new AutoLabelException(
+                                    AutoLabelErrorCode.SerialLimitExceeded,
+                                    $"流水号字段「{sf.DisplayName}」起始号（{startNumber}）已超过到达重置值（{resetAt}），不可达。",
+                                    fieldName: sf.DisplayName);
+                            }
+
+                            if (((ulong)resetAt - (ulong)startNumber) % (ulong)stepSize != 0)
+                            {
+                                throw new AutoLabelException(
+                                    AutoLabelErrorCode.TemplateCorrupted,
+                                    $"流水号字段「{sf.DisplayName}」步长（{stepSize}）从起始号（{startNumber}）出发将跨过到达重置值（{resetAt}）。",
+                                    fieldName: sf.DisplayName);
+                            }
+                        }
+                        else
+                        {
+                            if (startNumber < resetAt)
+                            {
+                                throw new AutoLabelException(
+                                    AutoLabelErrorCode.SerialLimitExceeded,
+                                    $"流水号字段「{sf.DisplayName}」递减起始号（{startNumber}）低于到达重置值（{resetAt}），不可达。",
+                                    fieldName: sf.DisplayName);
+                            }
+
+                            if (((ulong)startNumber - (ulong)resetAt) % (ulong)stepSize != 0)
+                            {
+                                throw new AutoLabelException(
+                                    AutoLabelErrorCode.TemplateCorrupted,
+                                    $"流水号字段「{sf.DisplayName}」步长（{stepSize}）从递减起始号（{startNumber}）出发将跨过到达重置值（{resetAt}）。",
+                                    fieldName: sf.DisplayName);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        var remainingOnFirst = effectiveM - initialCopiesUsed;
+                        long advances = totalLabels <= remainingOnFirst
+                            ? 0
+                            : 1 + ((totalLabels - remainingOnFirst - 1) / effectiveM);
+
+                        try
+                        {
+                            var totalDelta = checked(advances * stepSize);
+                            if (rule.Direction == SerialDirection.Ascending)
+                            {
+                                var lastNumber = checked(startNumber + totalDelta);
+                                if (lastNumber > maxVal)
+                                {
+                                    throw new AutoLabelException(
+                                        AutoLabelErrorCode.SerialLimitExceeded,
+                                        $"流水号字段「{sf.DisplayName}」超出 {rule.DigitLength} 位数字上限（最大 {maxVal}），已停止打印。",
+                                        fieldName: sf.DisplayName);
+                                }
+                            }
+                            else
+                            {
+                                var lastNumber = checked(startNumber - totalDelta);
+                                if (lastNumber < 0)
+                                {
+                                    throw new AutoLabelException(
+                                        AutoLabelErrorCode.SerialLimitExceeded,
+                                        $"流水号字段「{sf.DisplayName}」递减低于 0，已停止打印。",
+                                        fieldName: sf.DisplayName);
+                                }
+                            }
+                        }
+                        catch (OverflowException)
                         {
                             throw new AutoLabelException(
                                 AutoLabelErrorCode.SerialLimitExceeded,
-                                $"流水号字段「{sf.DisplayName}」起始号不能为负数。",
+                                $"流水号字段「{sf.DisplayName}」超出 {rule.DigitLength} 位数字上限，已停止打印。",
                                 fieldName: sf.DisplayName);
                         }
-
-                        lastNumber = checked(startNumber + checked((long)(plan.SerialCount - 1) * stepSize));
                     }
-                    catch (OverflowException)
+
+                    fieldStates[sf.Id] = new SerialFieldState
                     {
-                        throw new AutoLabelException(
-                            AutoLabelErrorCode.SerialLimitExceeded,
-                            $"流水号字段「{sf.DisplayName}」超出 {rule.DigitLength} 位数字上限，已停止打印。",
-                            fieldName: sf.DisplayName);
-                    }
-
-                    if (startNumber > maxVal || lastNumber > maxVal)
-                    {
-                        throw new AutoLabelException(
-                            AutoLabelErrorCode.SerialLimitExceeded,
-                            $"流水号字段「{sf.DisplayName}」超出 {rule.DigitLength} 位数字上限（最大 {maxVal}），已停止打印。",
-                            fieldName: sf.DisplayName);
-                    }
-
-                    serialStartByFieldId[sf.Id] = startNumber;
+                        FieldId = sf.Id,
+                        FieldName = sf.DisplayName,
+                        Rule = rule,
+                        MaxVal = maxVal,
+                        EffectiveM = effectiveM,
+                        CurrentNumber = startNumber,
+                        CopiesUsed = initialCopiesUsed
+                    };
                 }
             }
             else
             {
+                totalLabels = plan.FixedQuantity;
                 // FixedContent or SdkFixedSerial: use saved LastUsedNumber (or InitialStart if none), no increment, still validate bounds
                 foreach (var sf in serialFields)
                 {
                     var rule = sf.SerialRule!;
-                    var maxVal = ComputeMaxSerialValue(rule.DigitLength);
+                    var maxVal = ComputeMaxSerialValue(rule.DigitLength, rule.EffectiveRadix);
                     var hasProgress = state.SerialProgressMap.TryGetValue(sf.Id, out var progress);
 
-                    if (plan.Mode == PrintMode.FixedContent && hasProgress)
+                    if (plan.Mode == PrintMode.FixedContent && hasProgress &&
+                        SerialRuleChangeEvaluator.RequiresManualConfirmation(sf, state))
                     {
-                        var fixedNeedsConfirm =
-                            progress!.RequiresManualConfirmation ||
-                            !string.Equals(progress.RulePrefixSnapshot ?? string.Empty, rule.Prefix ?? string.Empty, StringComparison.Ordinal) ||
-                            !string.Equals(progress.RuleSuffixSnapshot ?? string.Empty, rule.Suffix ?? string.Empty, StringComparison.Ordinal) ||
-                            rule.DigitLength < progress.RuleDigitLengthSnapshot;
-
-                        if (fixedNeedsConfirm)
-                        {
-                            throw new AutoLabelException(
-                                AutoLabelErrorCode.SerialConfirmationRequired,
-                                $"流水号字段「{sf.DisplayName}」规则已变更，请先人工核实起始号。",
-                                fieldName: sf.DisplayName);
-                        }
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.SerialConfirmationRequired,
+                            $"流水号字段「{sf.DisplayName}」规则已变更，请先人工核实起始号。",
+                            fieldName: sf.DisplayName);
                     }
 
                     var current = hasProgress ? progress!.LastUsedNumber : rule.InitialStart;
@@ -167,15 +367,24 @@ namespace AutoLabel.Core.Batch
                     {
                         throw new AutoLabelException(
                             AutoLabelErrorCode.SerialLimitExceeded,
-                            $"流水号字段「{sf.DisplayName}」当前值超出 {rule.DigitLength} 位数字有效范围。",
+                            $"流水号字段「{sf.DisplayName}」当前值超出 {rule.DigitLength} 位有效范围。",
                             fieldName: sf.DisplayName);
                     }
 
-                    serialStartByFieldId[sf.Id] = current;
+                    fieldStates[sf.Id] = new SerialFieldState
+                    {
+                        FieldId = sf.Id,
+                        FieldName = sf.DisplayName,
+                        Rule = rule,
+                        MaxVal = maxVal,
+                        EffectiveM = 1,
+                        CurrentNumber = current,
+                        CopiesUsed = progress?.CopiesUsed ?? 0
+                    };
                 }
             }
 
-            return ExpandIterator(template, state, plan, clock, serialStartByFieldId);
+            return ExpandIterator(template, state, plan, clock, totalLabels, fieldStates);
         }
 
         public IEnumerable<PrintRow> PackIntoRows(IEnumerable<ExpandedLabelData> labels, int columns)
@@ -210,12 +419,17 @@ namespace AutoLabel.Core.Batch
                 return SegmentValueResolver.ResolveSegmentsLenient(SegmentValueResolver.GetSegments(element), fieldValues);
             }
 
-            var lenient = SegmentValueResolver.ResolveElementValues(template, fieldValues, strict: false, timestampSnapshot: labelData?.TimestampSnapshot);
+            var segMap = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            var lenient = SegmentValueResolver.ResolveElementValues(template, fieldValues, strict: false, timestampSnapshot: labelData?.TimestampSnapshot, onNonFatalLengthMismatch: null, segmentValuesOut: segMap);
             if (labelData != null)
             {
                 foreach (var kv in lenient)
                 {
                     labelData.ElementValues[kv.Key] = kv.Value;
+                }
+                foreach (var kv in segMap)
+                {
+                    labelData.ElementSegmentValues[kv.Key] = kv.Value;
                 }
             }
 
@@ -224,11 +438,231 @@ namespace AutoLabel.Core.Batch
                 : SegmentValueResolver.ResolveSegmentsLenient(SegmentValueResolver.GetSegments(element), fieldValues);
         }
 
+        public readonly struct DefaultSerialStartResult
+        {
+            public DefaultSerialStartResult(
+                long startNumber,
+                int initialCopiesUsed,
+                bool isReset,
+                bool isResumingPartial,
+                bool isOutOfBounds)
+            {
+                StartNumber = startNumber;
+                InitialCopiesUsed = initialCopiesUsed;
+                IsReset = isReset;
+                IsResumingPartial = isResumingPartial;
+                IsOutOfBounds = isOutOfBounds;
+            }
+
+            public long StartNumber { get; }
+            public int InitialCopiesUsed { get; }
+            public bool IsReset { get; }
+            public bool IsResumingPartial { get; }
+            public bool IsOutOfBounds { get; }
+        }
+
+        public static DefaultSerialStartResult ResolveDefaultSerialStart(
+            SerialRule rule,
+            SerialProgress? progress,
+            DateTime localNow,
+            int batchCopiesPerSerial = 1)
+        {
+            if (rule == null) throw new ArgumentNullException(nameof(rule));
+
+            var digits = Math.Max(1, Math.Min(18, rule.DigitLength));
+            var radix = IsSupportedRadix(rule.EffectiveRadix) ? rule.EffectiveRadix : 10;
+            var maxVal = ComputeMaxSerialValue(digits, radix);
+            var effectiveM = GetEffectiveCopiesPerNumber(rule, batchCopiesPerSerial);
+
+            if (progress == null)
+            {
+                var init = rule.InitialStart;
+                return new DefaultSerialStartResult(
+                    startNumber: init,
+                    initialCopiesUsed: 0,
+                    isReset: false,
+                    isResumingPartial: false,
+                    isOutOfBounds: init < 0 || init > maxVal);
+            }
+
+            if (ShouldResetSerial(rule, progress, localNow))
+            {
+                var resetInit = rule.InitialStart;
+                return new DefaultSerialStartResult(
+                    startNumber: resetInit,
+                    initialCopiesUsed: 0,
+                    isReset: true,
+                    isResumingPartial: false,
+                    isOutOfBounds: resetInit < 0 || resetInit > maxVal);
+            }
+
+            if (progress.CopiesUsed.HasValue &&
+                progress.CopiesUsed.Value > 0 &&
+                progress.CopiesUsed.Value < effectiveM)
+            {
+                var resumeNum = progress.LastUsedNumber;
+                return new DefaultSerialStartResult(
+                    startNumber: resumeNum,
+                    initialCopiesUsed: progress.CopiesUsed.Value,
+                    isReset: false,
+                    isResumingPartial: true,
+                    isOutOfBounds: resumeNum < 0 || resumeNum > maxVal);
+            }
+
+            if (rule.ResetAt.HasValue && progress.LastUsedNumber == rule.ResetAt.Value)
+            {
+                var wrappedInit = rule.InitialStart;
+                return new DefaultSerialStartResult(
+                    startNumber: wrappedInit,
+                    initialCopiesUsed: 0,
+                    isReset: false,
+                    isResumingPartial: false,
+                    isOutOfBounds: wrappedInit < 0 || wrappedInit > maxVal);
+            }
+
+            var step = rule.EffectiveStep;
+            long nextNumber;
+            bool outOfBounds;
+            try
+            {
+                if (rule.Direction == SerialDirection.Descending)
+                {
+                    nextNumber = checked(progress.LastUsedNumber - step);
+                    outOfBounds = nextNumber < 0 || nextNumber > maxVal ||
+                                  (rule.ResetAt.HasValue && nextNumber < rule.ResetAt.Value);
+                }
+                else
+                {
+                    nextNumber = checked(progress.LastUsedNumber + step);
+                    outOfBounds = nextNumber < 0 || nextNumber > maxVal ||
+                                  (rule.ResetAt.HasValue && nextNumber > rule.ResetAt.Value);
+                }
+            }
+            catch (OverflowException)
+            {
+                nextNumber = rule.Direction == SerialDirection.Descending ? -1 : long.MaxValue;
+                outOfBounds = true;
+            }
+
+            return new DefaultSerialStartResult(
+                startNumber: nextNumber,
+                initialCopiesUsed: 0,
+                isReset: false,
+                isResumingPartial: false,
+                isOutOfBounds: outOfBounds);
+        }
+
+        public static int GetEffectiveCopiesPerNumber(SerialRule rule, int batchCopiesPerSerial)
+        {
+            if (rule != null && rule.CopiesPerNumber.HasValue && rule.CopiesPerNumber.Value > 1)
+            {
+                return rule.CopiesPerNumber.Value;
+            }
+            return Math.Max(1, batchCopiesPerSerial);
+        }
+
+        public static long AdvanceOneStep(SerialRule rule, long current, long maxVal, string fieldName)
+        {
+            if (rule.ResetAt.HasValue && current == rule.ResetAt.Value)
+            {
+                return rule.InitialStart;
+            }
+
+            try
+            {
+                if (rule.Direction == SerialDirection.Ascending)
+                {
+                    var next = checked(current + rule.EffectiveStep);
+                    if (next > maxVal)
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.SerialLimitExceeded,
+                            $"流水号字段「{fieldName}」超出 {rule.DigitLength} 位上限（最大 {maxVal}），已停止打印。",
+                            fieldName: fieldName);
+                    }
+                    if (rule.ResetAt.HasValue && next > rule.ResetAt.Value)
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.TemplateCorrupted,
+                            $"流水号字段「{fieldName}」步长（{rule.EffectiveStep}）跨过到达重置值（{rule.ResetAt.Value}）。",
+                            fieldName: fieldName);
+                    }
+                    return next;
+                }
+                else
+                {
+                    var next = checked(current - rule.EffectiveStep);
+                    if (next < 0)
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.SerialLimitExceeded,
+                            $"流水号字段「{fieldName}」递减低于 0，已停止打印。",
+                            fieldName: fieldName);
+                    }
+                    if (rule.ResetAt.HasValue && next < rule.ResetAt.Value)
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.TemplateCorrupted,
+                            $"流水号字段「{fieldName}」步长（{rule.EffectiveStep}）跨过到达重置值（{rule.ResetAt.Value}）。",
+                            fieldName: fieldName);
+                    }
+                    return next;
+                }
+            }
+            catch (OverflowException)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.SerialLimitExceeded,
+                    $"流水号字段「{fieldName}」超出有效数值范围，已停止打印。",
+                    fieldName: fieldName);
+            }
+        }
+
+        public static string FormatSerialDigits(long number, int radix, int digitLength, bool padZeros)
+        {
+            if (number < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(number), "Serial number must be non-negative.");
+            }
+
+            string digits;
+            if (radix == 10)
+            {
+                digits = number.ToString(CultureInfo.InvariantCulture);
+            }
+            else
+            {
+                var alphabet = radix == 34 ? Radix34Alphabet : (radix == 36 ? Radix36Alphabet : throw new ArgumentOutOfRangeException(nameof(radix)));
+                if (number == 0)
+                {
+                    digits = "0";
+                }
+                else
+                {
+                    var chars = new char[24];
+                    var pos = chars.Length;
+                    var remaining = number;
+                    while (remaining > 0)
+                    {
+                        var rem = (int)(remaining % radix);
+                        chars[--pos] = alphabet[rem];
+                        remaining /= radix;
+                    }
+                    digits = new string(chars, pos, chars.Length - pos);
+                }
+            }
+
+            if (padZeros && digitLength > 0 && digits.Length < digitLength)
+            {
+                digits = digits.PadLeft(digitLength, '0');
+            }
+
+            return digits;
+        }
+
         public static string FormatSerial(SerialRule rule, long number)
         {
-            var digits = rule.PreserveCharacterLength
-                ? number.ToString("D" + rule.DigitLength, CultureInfo.InvariantCulture)
-                : number.ToString(CultureInfo.InvariantCulture);
+            var digits = FormatSerialDigits(number, rule.EffectiveRadix, rule.DigitLength, rule.PreserveCharacterLength);
             return (rule.Prefix ?? string.Empty) + digits + (rule.Suffix ?? string.Empty);
         }
 
@@ -264,17 +698,28 @@ namespace AutoLabel.Core.Batch
             }
         }
 
-        public static long ComputeMaxSerialValue(int digitLength)
+        public static long ComputeMaxSerialValue(int digitLength) => ComputeMaxSerialValue(digitLength, 10);
+
+        public static long ComputeMaxSerialValue(int digitLength, int radix)
         {
             if (digitLength <= 0 || digitLength > 18)
             {
                 throw new ArgumentOutOfRangeException(nameof(digitLength), "DigitLength must be between 1 and 18.");
             }
 
+            if (!IsSupportedRadix(radix))
+            {
+                throw new ArgumentOutOfRangeException(nameof(radix), "Radix must be 10, 36, or 34.");
+            }
+
             long max = 0;
             for (var i = 0; i < digitLength; i++)
             {
-                max = (max * 10) + 9;
+                if (max > (long.MaxValue - (radix - 1)) / radix)
+                {
+                    return long.MaxValue;
+                }
+                max = (max * radix) + (radix - 1);
             }
             return max;
         }
@@ -306,25 +751,26 @@ namespace AutoLabel.Core.Batch
             TemplateRuntimeState state,
             PrintExecutionPlan plan,
             IClock clock,
-            Dictionary<string, long> serialStartByFieldId)
+            long totalLabels,
+            Dictionary<string, SerialFieldState> fieldStates)
         {
-            var seq = 0;
-            if (plan.Mode == PrintMode.SerialIncrement)
+            var isSerialIncrement = plan.Mode == PrintMode.SerialIncrement;
+            for (long seq = 0; seq < totalLabels; seq++)
             {
-                for (var step = 0; step < plan.SerialCount; step++)
+                if (isSerialIncrement)
                 {
-                    for (var copy = 0; copy < plan.CopiesPerSerial; copy++)
+                    foreach (var fs in fieldStates.Values)
                     {
-                        yield return BuildSingleLabel(template, state, plan, clock.Now, seq++, step, serialStartByFieldId);
+                        if (fs.CopiesUsed >= fs.EffectiveM)
+                        {
+                            fs.CurrentNumber = AdvanceOneStep(fs.Rule, fs.CurrentNumber, fs.MaxVal, fs.FieldName);
+                            fs.CopiesUsed = 0;
+                        }
+                        fs.CopiesUsed++;
                     }
                 }
-            }
-            else
-            {
-                for (var i = 0; i < plan.FixedQuantity; i++)
-                {
-                    yield return BuildSingleLabel(template, state, plan, clock.Now, seq++, 0, serialStartByFieldId);
-                }
+
+                yield return BuildSingleLabel(template, state, plan, clock.Now, (int)seq, fieldStates, isSerialIncrement);
             }
         }
 
@@ -334,11 +780,12 @@ namespace AutoLabel.Core.Batch
             PrintExecutionPlan plan,
             DateTime timestampSnapshot,
             int sequenceIndex,
-            int serialStepOffset,
-            Dictionary<string, long> serialStartByFieldId)
+            Dictionary<string, SerialFieldState> fieldStates,
+            bool isSerialIncrement)
         {
             var values = new Dictionary<string, string>(StringComparer.Ordinal);
             var serialsUsed = new Dictionary<string, long>(StringComparer.Ordinal);
+            var serialCopiesUsed = new Dictionary<string, int>(StringComparer.Ordinal);
 
             foreach (var field in template.Fields)
             {
@@ -378,13 +825,25 @@ namespace AutoLabel.Core.Batch
                         break;
 
                     case FieldSourceType.SerialNumber:
-                        var rule = field.SerialRule!;
-                        var num = serialStartByFieldId[field.Id] + ((long)serialStepOffset * rule.EffectiveStep);
-                        values[field.Id] = FormatSerial(rule, num);
-                        serialsUsed[field.Id] = num;
+                        var fs = fieldStates[field.Id];
+                        values[field.Id] = FormatSerial(fs.Rule, fs.CurrentNumber);
+                        serialsUsed[field.Id] = fs.CurrentNumber;
+                        if (isSerialIncrement)
+                        {
+                            serialCopiesUsed[field.Id] = fs.CopiesUsed;
+                        }
                         break;
                 }
             }
+
+            var elementSegmentValues = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            var elementValues = SegmentValueResolver.ResolveElementValues(
+                template,
+                values,
+                strict: !plan.LenientElementResolution,
+                timestampSnapshot: timestampSnapshot,
+                onNonFatalLengthMismatch: plan.OnNonFatalElementLengthMismatch,
+                segmentValuesOut: elementSegmentValues);
 
             return new ExpandedLabelData
             {
@@ -392,13 +851,10 @@ namespace AutoLabel.Core.Batch
                 TimestampSnapshot = timestampSnapshot,
                 FieldValues = values,
                 SerialNumbersUsed = serialsUsed,
+                SerialCopiesUsed = serialCopiesUsed,
                 // Strict by default (print/SDK fail-closed); lenient only when explicitly requested by live preview
-                ElementValues = SegmentValueResolver.ResolveElementValues(
-                    template,
-                    values,
-                    strict: !plan.LenientElementResolution,
-                    timestampSnapshot: timestampSnapshot,
-                    onNonFatalLengthMismatch: plan.OnNonFatalElementLengthMismatch)
+                ElementValues = elementValues,
+                ElementSegmentValues = elementSegmentValues
             };
         }
 

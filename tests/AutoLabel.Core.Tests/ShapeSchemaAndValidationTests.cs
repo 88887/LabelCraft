@@ -258,14 +258,15 @@ namespace AutoLabel.Core.Tests
                 var v4Json = ReadTemplateJsonFromArchive(v4Path);
                 Assert.Contains("\"type\": \"rect\"", v4Json);
 
-                // 5. v5+ fails closed with TemplateVersionUnsupported without modifying the file
-                Assert.Equal(4, TemplateManifest.MaxSupportedSchemaVersion);
-                var v5Path = Path.Combine(dir, "future_v5.albl");
-                WriteRawAlbl(v5Path, 5);
-                var beforeBytes = File.ReadAllBytes(v5Path);
-                var exV5 = await Assert.ThrowsAsync<AutoLabelException>(() => repo.LoadAsync(v5Path, TestContext.Current.CancellationToken));
-                Assert.Equal(AutoLabelErrorCode.TemplateVersionUnsupported, exV5.ErrorCode);
-                Assert.Equal(beforeBytes, File.ReadAllBytes(v5Path));
+                // 5. Higher schema version (MaxSupportedSchemaVersion + 1) fails closed with TemplateVersionUnsupported without modifying the file
+                Assert.True(TemplateManifest.MaxSupportedSchemaVersion >= TemplateManifest.ShapeSchemaVersion);
+                var futureVersion = TemplateManifest.MaxSupportedSchemaVersion + 1;
+                var futurePath = Path.Combine(dir, $"future_v{futureVersion}.albl");
+                WriteRawAlbl(futurePath, futureVersion);
+                var beforeBytes = File.ReadAllBytes(futurePath);
+                var exFuture = await Assert.ThrowsAsync<AutoLabelException>(() => repo.LoadAsync(futurePath, TestContext.Current.CancellationToken));
+                Assert.Equal(AutoLabelErrorCode.TemplateVersionUnsupported, exFuture.ErrorCode);
+                Assert.Equal(beforeBytes, File.ReadAllBytes(futurePath));
 
                 // 6. Corrupted file fails closed with TemplateCorrupted
                 var corruptPath = Path.Combine(dir, "corrupt.albl");

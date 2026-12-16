@@ -1,10 +1,38 @@
 # 项目变更记录
 
-## 2026-12-16：完成 T2.10 桌面端右侧 AI 标签编辑助手实现、Stitch UI-10 归档与独立复核 R6 通过（0 阻断，转入待验证）
+## 2026-12-16：完成 T2.12 桌面端右侧 AI 标签编辑助手实现、Stitch UI-10 归档与独立复核 R6 通过（0 阻断，转入待验证）
 
 - **修改内容与原因**：响应用户需求「在右侧区域增加 AI 对话功能，支持提示词、上传文件/图片或 BarTender 模板对标签进行编辑和修改」（确认方案 A 手动确认应用 + 三类输入一次性交付）：① 将 `AutoLabel.Mcp` 中的标签增量 Patch 合并与 Schema 描述能力下沉至 `AutoLabel.Core/Editing`（`TemplateEditingHelper.cs`、`LabelSchemaBuilder.cs`，保持 `netstandard2.0` 兼容），`AutoLabel.Mcp` 复用且 9 工具零回归；② 扩展 `LocalAppConfig.Ai`（可选节点向下兼容）并新增独立轻量 `src/AutoLabel.Ai`（原生 `HttpClient` + `System.Text.Json` OpenAI-Compatible 接口，兼容内网 Ollama/vLLM 与公网网关，DPAPI CurrentUser 密钥保护、日志脱敏、离线降级；`AutoLabel.Sdk` 零依赖）；③ 实现三类输入与安全边界：图片显式区分「参考图仿制」与「内嵌 Logo」（本地注册 `ImageAsset`，禁止模型输出 base64），`.csv`/`.txt`/`.json`/`.albl` 与 `.btw`/`.xml` 全面采用单次受限流读取消除大小 TOCTOU 竞态（上限 5 MB / 2 MB / 20 MB），`.btw`/`.xml` 与 `.albl` 从工作区外隔离只读副本解析并在 `finally` 显式重试清理；④ `AutoLabel.Desktop` 经 Stitch 归档 `UI-10`（`screens/6f89cebbb41943b696f54e0a83c450a5`），在模板设计模式实现右侧可折叠/可拖宽 AI 面板（默认 360px、可拖 280–480px，日常打印模式严格只读隐藏）、`AiSettingsDialog`、2 轮 `LabelValidator` 自动修正、变更摘要确认卡片、未绑定/切页/手改/重复旧方案 fail-closed 拒绝与 `UndoRedoManager` 单步撤销（含 `Assets`）。
-- **受影响文件与关联需求/测试**：`AutoLabel.sln`、`src/AutoLabel.Core/Editing/**`、`LocalAppConfigService.cs`、`src/AutoLabel.Ai/**`、`src/AutoLabel.Mcp/**`、`src/AutoLabel.Desktop/MainWindow.xaml(.cs)`、`MainWindow.AiAssistant.cs`、`AiSettingsDialog.xaml(.cs)`、`UndoRedoManager.cs`、`tests/AutoLabel.Ai.Tests/**`、`AiConfigAndEditingTests.cs`、`AiAssistantPanelTests.cs`、`UI-10-ai-assistant.png`、`prd.md`、`architecture.md`、`ADR-0007-ai-label-editor.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`exec-2026-12-16-t2-10.md`、`user-manual.md`（草稿 §6）、`deployment-and-migration.md`（草稿 §5）及状态三件套；关联 `REQ-AI-01`～`REQ-AI-05`、`UI-10` 与 `TC-AI-01`～`TC-AI-08`。
+- **受影响文件与关联需求/测试**：`AutoLabel.sln`、`src/AutoLabel.Core/Editing/**`、`LocalAppConfigService.cs`、`src/AutoLabel.Ai/**`、`src/AutoLabel.Mcp/**`、`src/AutoLabel.Desktop/MainWindow.xaml(.cs)`、`MainWindow.AiAssistant.cs`、`AiSettingsDialog.xaml(.cs)`、`UndoRedoManager.cs`、`tests/AutoLabel.Ai.Tests/**`、`AiConfigAndEditingTests.cs`、`AiAssistantPanelTests.cs`、`UI-10-ai-assistant.png`、`prd.md`、`architecture.md`、`ADR-0007-ai-label-editor.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`exec-2026-12-16-t2-12.md`、`user-manual.md`（草稿 §6）、`deployment-and-migration.md`（草稿 §5）及状态三件套；关联 `REQ-AI-01`～`REQ-AI-05`、`UI-10` 与 `TC-AI-01`～`TC-AI-08`。
 - **验证与复核结果**：`Ai.Tests` **8/8**、`Core.Tests` **86/86**、`Rendering.Tests` **47/47**、`Mcp.Tests` **19/19**、`Desktop.Tests` **169/169**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19**、`scripts/check-docs.ps1` **PASSED (0 issues)** 全通过；经 **Codex 6.1 Terra（Medium）** 独立复核 R1～R6 逐项闭环全部阻断（`R1-01`、`R1-02`、`R2-01`、`R4-01`、`R5-01`、`R5-02`）及手册建议（`R4-02`），R6 结论 **通过（0 阻断，0 建议）**；Windows 10/11 交互实窗、真实在线/内网 LLM 服务、有/无 BarTender 本机实测、跨会话 DPAPI、物理打印与独立整体测试 `TC-E2E-01/02` 待补验，保持「待验证（未结项）」。
+
+## 2026-12-16：完成 T2.11 主窗体标题菜单栏融合（WindowChrome 集成顶栏）实施、R1～R3 独立复核通过（0 阻断，转入待验证）
+
+- **修改内容与原因**：响应用户确认的 L3 方案 A，解决主窗体顶部 4 层头栏挤压画布高度及中等宽度/高 DPI 下右侧模式切换按钮截断的问题：① 通过 Stitch 统一设计系统生成并归档 `UI-01`（`screens/8c9b0e061d404202a67439f85cd430dc`）与 `UI-02`（`screens/f16d94ca17d04f7f825bd76a94f0f52b`）融合顶栏原图；② `AutoLabel.Desktop` 集成 `WindowChrome` 单行 40px 融合标题菜单栏（三列 `Grid`、正式品牌资源 `TitleBarBrandIcon`、设计态「文件 ▾」下拉菜单及 `Esc` 键盘关闭、快捷保存/打印/预览/纯图标撤销重做/页面与偏移/数据源管理、日常态只读精简、中段可拖拽区与精简标题、右侧 MCP 徽章/模式切换与自绘 Win11 窗口控制按钮、`GetSystemMetricsForDpi` + `OnDpiChanged` 跨 DPI 最大化边缘防裁切补偿）；③ 将长纸张规格胶囊 `PageSpecText` 移至底部状态栏左侧（设计态点击打开「页面与偏移」，日常态只读）。
+- **受影响文件与关联需求/测试**：`AutoLabel.Desktop.csproj`、`MainWindow.xaml`、`MainWindow.xaml.cs`、`FluentLight.xaml`、`MergedTitleBarUiTests.cs`、`CanvasSnapAndEditingTests.cs`、`DesignModeAndTemplateSaveTests.cs`、`UI-01-daily-print.png`、`UI-02-designer.png`、`prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）、`exec-2026-12-16-t2-11.md` 及状态三件套；关联 `REQ-AUTH-01/02`、`REQ-DES-01/03/04`、`REQ-FILE-03`、`REQ-MCP-05`、`REQ-BRAND-01` 与 `TC-UI-01b`、`TC-UI-23`～`28`。
+- **验证与复核结果**：`dotnet build AutoLabel.sln -v minimal` 0 警告 0 错误；`AutoLabel.Desktop.Tests` **182/182 通过**（0 失败，0 跳过）；经 **Codex 6.1 Terra（Medium）** 独立复核 R1～R3 逐条闭环全部意见（`R1-1`、`R1-2`、`R1-3`），R3 结论 **通过（0 阻断）**；Windows 10/11 多 DPI（100%/125%/150%/200%）与跨屏交互实窗（`TC-UI-27/28`）及独立整体测试 `TC-E2E-01/02` 待验证，保持「待验证（未结项）」。
+
+## 2026-12-16：T2.10 接入 Windows 应用图标
+
+- REQ-BRAND-01 使用多帧 ICO 统一 EXE、快捷方式和窗口图标。TC-BRAND-01 通过，TC-BRAND-02/03 已核对 Win11 100%，其余系统与缩放待验。[验证与复核](../testing/executions/exec-2026-12-16-t2-10.md)。
+
+## 2026-12-16：T2.10 新增图标源稿
+
+- 新增标签穿孔星芒与折带 A 主图，另绘 16～24 px 简化版。
+
+## 2026-12-16：T2.10 恢复设计
+
+- 用户指定 Astra Medium 绘制方案 A，取消本次 Stitch 等待。
+
+## 2026-12-16：T2.10 确认智能标签图标方案 A
+
+- 登记 REQ-BRAND-01、多尺寸资源与 Windows 入口验收范围。按用户要求等 Stitch 接通后再绘制，未替换程序图标。见[执行记录](../testing/executions/exec-2026-12-16-t2-10.md)。
+
+## 2026-12-16：完成 T2.7-P2 数据源转换与序列化 P2 实现、R1～R5 独立复核通过（0 阻断，转入待验证）
+
+- **修改内容与原因**：按用户确认的 L3 方案实施 `T2.7-P2`（6 项数据源转换与序列化 P2 能力、序列化每序号份数采用方案 2、本次授权跳过 Stitch）：① `AutoLabel.Core` 将 `.albl` 最高支持版本按需升至 `schemaVersion=5`（未启用 P2 特性严格保持 `v1`～`v4`，`v6+` 与损坏 fail-closed），落地字符模板/自定义字符集/输入掩码、6 种复杂条件抑制、变量日期偏移（含对象值与字段偏移统一依赖图循环拦截）、正则搜索替换（含 200ms 超时与脱敏）、UTF-16 位置插删（防拆分代理对）以及递增/递减、10/36/34（排除 I/O）进制、`ResetAt` 到达重置、方案 2 每序号份数与 `SerialProgress.CopiesUsed` 跨批续接；② `AutoLabel.Printing`、`Desktop` 与 `Mcp` 跨进程锁内完整保全 `CopiesUsed` 与 P2 规则快照，日常打印工作台补齐多流水号字段规则变更聚合确认、批次每号份数联动同步默认起始号与显式手工起始号保护，设计器画布预览统一复用 `BatchDataExpander.ResolveDefaultSerialStart`；③ `UI-08`（`ElementPropertiesDialog`）接入 6 项 P2 配置、摘要联动与日常模式只读守卫。
+- **受影响文件与关联需求/测试**：`TemplateModels.cs`、`LabelElements.cs`、`SegmentValueResolver.cs`、`BatchDataExpander.cs`、`BatchModels.cs`、`SerialRuleChangeEvaluator.cs`、`LabelValidator.cs`、`PrintPipeline.cs`、`DailyPrintWorkbenchService.cs`、`DesignerTemplateSaveService.cs`、`FieldConfigurationService.cs`、`MultiColumnLayoutPreviewService.cs`、`MainWindow.xaml(.cs)`、`ElementPropertiesDialog.xaml(.cs)`、`TemplateMergeHelper.cs`、`DataSourceP2Tests.cs`、`DataSourceP2RenderingAndSdkTests.cs`、`DataSourceP2UiTests.cs`、`ShapeSchemaAndValidationTests.cs`、`Sdk.Net472Tests/Program.cs`、`prd.md`、`ADR-0003`、`architecture.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`exec-2026-12-16-t2-7-p2.md`、三份交付手册草稿及状态三件套；关联 `REQ-DES-05/06/08/09`、`REQ-VAL-02`、`REQ-FILE-01/04`、`REQ-SDK-01/03` 与 `TC-DS-17`～`26`。
+- **验证与复核结果**：Debug 全量构建 0 警告 0 错误，`Core.Tests` **93/93**、`Rendering.Tests` **50/50**、`Mcp.Tests` **19/19**、`Desktop.Tests` **173/173**（共 **335/335**）、`Sdk.Net472Tests`（`net472` x64/x86）各 **20/20** 全通过，`scripts/check-docs.ps1` **PASSED（0 issues）**；经 **Codex 6.1 Terra（Medium）** 独立复核 R1～R5 逐项闭环全部阻断项，R5 结论 **通过（0 阻断）**；Windows 10/11 交互实窗、真实旧版 v4 软件打开 v5、物理热敏打印机、真实跨会话/两机并发及独立整体测试 `TC-E2E-01/02` 待验证，保持「待验证（未结项）」。
 
 ## 2026-12-15：完成 T3.8 MCP BarTender 转换功能实现、安全加固与独立复核 R5 通过（0 阻断，转入待验证）
 

@@ -121,6 +121,7 @@ namespace AutoLabel.Core.Validation
             // as a non-blocking yellow warning in UI status/dialogs and does not block printing.
 
             var validFieldIds = new HashSet<string>(StringComparer.Ordinal);
+            var serialRuleByFieldId = new Dictionary<string, SerialRule>(StringComparer.Ordinal);
             if (template.Fields == null)
             {
                 result.Add(AutoLabelErrorCode.TemplateCorrupted, "模板字段集合缺失，无法执行打印。");
@@ -142,29 +143,25 @@ namespace AutoLabel.Core.Validation
 
                 if (field.SourceType == FieldSourceType.SerialNumber)
                 {
-                    if (field.SerialRule == null || field.SerialRule.DigitLength <= 0 || field.SerialRule.DigitLength > 18)
+                    if (!BatchDataExpander.ValidateSerialRule(field.SerialRule, field.DisplayName, out var serialErrCode, out var serialErrMsg))
                     {
-                        result.Add(
-                            AutoLabelErrorCode.TemplateCorrupted,
-                            $"流水号字段「{field.DisplayName}」规则无效（数字位数须在 1 到 18 之间）。",
-                            fieldName: field.DisplayName);
+                        result.Add(serialErrCode, serialErrMsg!, fieldName: field.DisplayName);
                     }
-                    else if (field.SerialRule.Step.HasValue && field.SerialRule.Step.Value <= 0)
+                    else if (!string.IsNullOrWhiteSpace(field.Id))
                     {
-                        result.Add(
-                            AutoLabelErrorCode.TemplateCorrupted,
-                            $"流水号字段「{field.DisplayName}」步长必须为大于 0 的整数。",
-                            fieldName: field.DisplayName);
-                    }
-                    else
-                    {
-                        var maxVal = BatchDataExpander.ComputeMaxSerialValue(field.SerialRule.DigitLength);
-                        if (field.SerialRule.InitialStart < 0 || field.SerialRule.InitialStart > maxVal)
+                        if (serialRuleByFieldId.TryGetValue(field.Id, out var existingRule))
                         {
-                            result.Add(
-                                AutoLabelErrorCode.SerialLimitExceeded,
-                                $"流水号字段「{field.DisplayName}」初始起始号超出 {field.SerialRule.DigitLength} 位数字范围（0 ~ {maxVal}）。",
-                                fieldName: field.DisplayName);
+                            if (!existingRule.RulesEqual(field.SerialRule))
+                            {
+                                result.Add(
+                                    AutoLabelErrorCode.TemplateCorrupted,
+                                    $"流水号字段「{field.DisplayName}」存在重复定义且序列化规则不一致。",
+                                    fieldName: field.DisplayName);
+                            }
+                        }
+                        else
+                        {
+                            serialRuleByFieldId[field.Id] = field.SerialRule!;
                         }
                     }
 
@@ -457,6 +454,80 @@ namespace AutoLabel.Core.Validation
                     AutoLabelErrorCode.TemplateCorrupted,
                     $"条码元素「{barcode.Id}」的可读性偏移值无效。",
                     elementId: barcode.Id);
+            }
+
+            // T2.8-P2 validation (ADR-0004)
+            if (!Enum.IsDefined(typeof(ShapeDashStyle), barcode.BorderDashStyle))
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"条码元素「{barcode.Id}」的边框线型枚举值无效。",
+                    elementId: barcode.Id);
+            }
+
+            if (!Enum.IsDefined(typeof(BarcodePrintMethod), barcode.PrintMethod))
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"条码元素「{barcode.Id}」的热敏打印方式枚举值无效。",
+                    elementId: barcode.Id);
+            }
+
+            if (barcode.BarWidthReductionDots < 0)
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"条码元素「{barcode.Id}」的条宽削减（BWR）点数不能为负数。",
+                    elementId: barcode.Id);
+            }
+            else if (barcode.BarWidthReductionDots > 0 && BarcodeElement.Is2DSymbology(barcode.Symbology))
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"二维条码元素「{barcode.Id}」（{barcode.Symbology}）不支持条宽削减（BWR），点数必须为 0。",
+                    elementId: barcode.Id);
+            }
+
+            if (!IsFinite(barcode.BorderWidthMm) || barcode.BorderWidthMm < 0)
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"条码元素「{barcode.Id}」的边框线宽必须为不小于 0 的有限数值。",
+                    elementId: barcode.Id);
+            }
+            else if (barcode.BorderEnabled && barcode.BorderWidthMm <= 0)
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"条码元素「{barcode.Id}」启用边框时，边框线宽必须大于 0。",
+                    elementId: barcode.Id);
+            }
+
+            if (!IsFinite(barcode.BorderPaddingMm) || barcode.BorderPaddingMm < 0)
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"条码元素「{barcode.Id}」的边框内边距必须为不小于 0 的有限数值。",
+                    elementId: barcode.Id);
+            }
+
+            if (!IsFinite(barcode.BorderCornerRadiusMm) || barcode.BorderCornerRadiusMm < 0)
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"条码元素「{barcode.Id}」的边框圆角半径必须为不小于 0 的有限数值。",
+                    elementId: barcode.Id);
+            }
+            else if (barcode.BorderCornerRadiusMm > 0)
+            {
+                var shortSide = Math.Min(barcode.WidthMm, barcode.HeightMm);
+                if (!IsFinitePositive(shortSide) || barcode.BorderCornerRadiusMm > (shortSide / 2.0) + 1e-9)
+                {
+                    result.Add(
+                        AutoLabelErrorCode.TemplateCorrupted,
+                        $"条码元素「{barcode.Id}」的边框圆角半径不能超过外框短边的一半。",
+                        elementId: barcode.Id);
+                }
             }
         }
 

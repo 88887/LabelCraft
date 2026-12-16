@@ -45,7 +45,8 @@ namespace AutoLabel.Desktop.Services
             string? serialStartText,
             string? serialCountText,
             string? copiesPerSerialText,
-            IClock clock)
+            IClock clock,
+            IReadOnlyDictionary<string, string>? additionalSerialStartTexts = null)
         {
             if (template?.Page == null || template.Page.Columns <= 1)
             {
@@ -78,7 +79,9 @@ namespace AutoLabel.Desktop.Services
                 serialCountText,
                 copiesPerSerialText,
                 safeState,
-                true);
+                true,
+                clock.Now,
+                additionalSerialStartTexts);
 
             if (!validated.IsValid || validated.Plan == null)
             {
@@ -109,17 +112,40 @@ namespace AutoLabel.Desktop.Services
                 foreach (var sf in template.Fields.Where(f => f != null && f.SourceType == FieldSourceType.SerialNumber && f.SerialRule != null))
                 {
                     var rule = sf.SerialRule!;
-                    if (rule.DigitLength <= 0 || rule.DigitLength > 18 || (rule.Step.HasValue && rule.Step.Value <= 0))
+                    if (!BatchDataExpander.ValidateSerialRule(rule, sf.DisplayName, out _, out _))
                     {
                         return InvalidBatch(columns, displayedCols, hasOmittedCols);
                     }
 
-                    var startNum = ResolveStartNumber(plan, sf, safeState, clock.Now);
-                    var maxVal = BatchDataExpander.ComputeMaxSerialValue(rule.DigitLength);
+                    var (startNum, initialCopiesUsed) = ResolveStartState(plan, sf, safeState, clock.Now);
+                    var maxVal = BatchDataExpander.ComputeMaxSerialValue(rule.DigitLength, rule.EffectiveRadix);
                     var stepSize = rule.EffectiveStep;
-                    if (startNum < 0 || startNum > maxVal || (plan.SerialCount - 1L) > (maxVal - startNum) / stepSize)
+                    if (startNum < 0 || startNum > maxVal)
                     {
                         return InvalidBatch(columns, displayedCols, hasOmittedCols, $"多列落位示意（{columns} 列 · 流水号超出位数上限，打印将被阻止）");
+                    }
+
+                    if (!rule.ResetAt.HasValue)
+                    {
+                        var effectiveM = BatchDataExpander.GetEffectiveCopiesPerNumber(rule, plan.CopiesPerSerial);
+                        var remainingOnFirst = effectiveM - initialCopiesUsed;
+                        long advances = totalLabels <= remainingOnFirst
+                            ? 0
+                            : 1 + ((totalLabels - remainingOnFirst - 1) / effectiveM);
+                        if (rule.Direction == SerialDirection.Ascending)
+                        {
+                            if (advances > (maxVal - startNum) / stepSize)
+                            {
+                                return InvalidBatch(columns, displayedCols, hasOmittedCols, $"多列落位示意（{columns} 列 · 流水号超出位数上限，打印将被阻止）");
+                            }
+                        }
+                        else
+                        {
+                            if (advances > startNum / stepSize)
+                            {
+                                return InvalidBatch(columns, displayedCols, hasOmittedCols, $"多列落位示意（{columns} 列 · 流水号递减低于 0，打印将被阻止）");
+                            }
+                        }
                     }
                 }
             }
@@ -248,21 +274,21 @@ namespace AutoLabel.Desktop.Services
             return new MultiColumnRowPreview(rowNumber, list);
         }
 
-        private static long ResolveStartNumber(PrintExecutionPlan plan, TemplateField serialField, TemplateRuntimeState state, DateTime localNow)
+        private static (long StartNumber, int InitialCopiesUsed) ResolveStartState(
+            PrintExecutionPlan plan,
+            TemplateField serialField,
+            TemplateRuntimeState state,
+            DateTime localNow)
         {
             if (plan.ManualSerialStarts != null && plan.ManualSerialStarts.TryGetValue(serialField.Id, out var manualStart))
             {
-                return manualStart;
+                return (manualStart, 0);
             }
 
             var rule = serialField.SerialRule!;
-            if (state.SerialProgressMap.TryGetValue(serialField.Id, out var progress) &&
-                !BatchDataExpander.ShouldResetSerial(rule, progress, localNow))
-            {
-                return progress.LastUsedNumber + rule.EffectiveStep;
-            }
-
-            return rule.InitialStart;
+            state.SerialProgressMap.TryGetValue(serialField.Id, out var progress);
+            var defaultState = BatchDataExpander.ResolveDefaultSerialStart(rule, progress, localNow, plan.CopiesPerSerial);
+            return (defaultState.StartNumber, defaultState.InitialCopiesUsed);
         }
 
         private static string FormatBoundedLabelText(
@@ -275,9 +301,42 @@ namespace AutoLabel.Desktop.Services
             if (plan.Mode == PrintMode.SerialIncrement && primarySerialField?.SerialRule != null)
             {
                 var rule = primarySerialField.SerialRule;
-                var startNum = ResolveStartNumber(plan, primarySerialField, state, localNow);
-                var stepOffset = sequenceIndex / Math.Max(1, plan.CopiesPerSerial);
-                var num = startNum + (stepOffset * rule.EffectiveStep);
+                var (startNum, initialCopiesUsed) = ResolveStartState(plan, primarySerialField, state, localNow);
+                var effectiveM = BatchDataExpander.GetEffectiveCopiesPerNumber(rule, plan.CopiesPerSerial);
+                var effectivePos = sequenceIndex + initialCopiesUsed;
+                var stepOffset = effectivePos / effectiveM;
+                long num;
+                if (rule.ResetAt.HasValue)
+                {
+                    var resetAt = rule.ResetAt.Value;
+                    var step = rule.EffectiveStep;
+                    var firstCycleSteps = rule.Direction == SerialDirection.Descending
+                        ? ((startNum - resetAt) / step) + 1
+                        : ((resetAt - startNum) / step) + 1;
+                    var fullCycleSteps = rule.Direction == SerialDirection.Descending
+                        ? ((rule.InitialStart - resetAt) / step) + 1
+                        : ((resetAt - rule.InitialStart) / step) + 1;
+                    if (stepOffset < firstCycleSteps)
+                    {
+                        num = rule.Direction == SerialDirection.Descending
+                            ? startNum - (stepOffset * step)
+                            : startNum + (stepOffset * step);
+                    }
+                    else
+                    {
+                        var cycleOffset = (stepOffset - firstCycleSteps) % Math.Max(1, fullCycleSteps);
+                        num = rule.Direction == SerialDirection.Descending
+                            ? rule.InitialStart - (cycleOffset * step)
+                            : rule.InitialStart + (cycleOffset * step);
+                    }
+                }
+                else
+                {
+                    num = rule.Direction == SerialDirection.Descending
+                        ? startNum - (stepOffset * rule.EffectiveStep)
+                        : startNum + (stepOffset * rule.EffectiveStep);
+                }
+
                 return BatchDataExpander.FormatSerial(rule, num);
             }
 

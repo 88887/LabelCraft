@@ -6,11 +6,12 @@
 
 | 需求编号 | 需求摘要 | 关联页面 | 关联任务 | 对应测试案例 | 建表时验证状态 |
 | --- | --- | --- | --- | --- | --- |
-| **REQ-AI-01** | 设计模式助手三栏与日常只读 | UI-02, UI-10 | T2.10 | TC-AI-01 | 未执行 |
-| **REQ-AI-02** | 候选校验、人工应用、撤销与修正 | UI-02, UI-10 | T2.10 | TC-AI-02, TC-AI-03 | 未执行 |
-| **REQ-AI-03** | 图片与文件输入 | UI-10 | T2.10 | TC-AI-04, TC-AI-05 | 未执行 |
-| **REQ-AI-04** | BarTender 本地解析及 AI 精修 | UI-10 | T2.10 | TC-AI-06 | 未执行 |
-| **REQ-AI-05** | 连接、配置、密钥与兼容 | UI-10 | T2.10 | TC-AI-07, TC-AI-08 | 未执行 |
+| **REQ-BRAND-01** | 智能标签应用图标 | UI-01、UI-02 及共用窗口 | T2.10 | `TC-BRAND-01`、`TC-BRAND-02`、`TC-BRAND-03` | 资源通过，Win11 100% 已查，Win10 与其他缩放待验证 |
+| **REQ-AI-01** | 设计模式助手三栏与日常只读 | UI-02, UI-10 | T2.12 | TC-AI-01 | 未执行 |
+| **REQ-AI-02** | 候选校验、人工应用、撤销与修正 | UI-02, UI-10 | T2.12 | TC-AI-02, TC-AI-03 | 未执行 |
+| **REQ-AI-03** | 图片与文件输入 | UI-10 | T2.12 | TC-AI-04, TC-AI-05 | 未执行 |
+| **REQ-AI-04** | BarTender 本地解析及 AI 精修 | UI-10 | T2.12 | TC-AI-06 | 未执行 |
+| **REQ-AI-05** | 连接、配置、密钥与兼容 | UI-10 | T2.12 | TC-AI-07, TC-AI-08 | 未执行 |
 | **REQ-SCOPE-01** | Windows 10/11 桌面与 C# SDK、分阶段替代 | 全部 | T1.1, T3.4, T4.3 | `TC-SDK-12`, `TC-HW-05`；Windows 10/11 环境回归待补 | 未执行，覆盖不完整 |
 | **REQ-SCOPE-02** | 首期范围与排除项 | 全部 | T1.1, T4.3 | 文档范围审查；无对应独立功能案例 | 未执行 |
 | **REQ-SCOPE-03** | DOC/PDF 自动生成不纳入首期 | — | — | 文档范围审查；无首期实现案例 | 未执行 |
@@ -306,15 +307,67 @@ TC-BC-09～TC-BC-12 均反查 REQ-DES-02；TC-BC-11/12 同时覆盖 REQ-VAL-02�
 | --- | --- | --- | --- |
 | TC-UI-01b | REQ-AUTH-01、REQ-AUTH-02 | T2.1-RC3 / UI-01、UI-02 | 部分通过（标题格式、无旧版本入口、静态品牌图标与无关于弹窗类型已通过自动化断言；相邻状态栏/MCP 入口交互与视觉排版待 Win10/11 实窗及独立整体测试） |
 
-## T2.10 AI 助手案例反向追溯（待执行）
+## T2.7-P2 双向追溯与反向索引（开发前，未执行）
+
+| 需求 | 任务 / 页面 | 案例（同时为反向映射） |
+| --- | --- | --- |
+| REQ-DES-06、REQ-DES-09、REQ-VAL-02 | T2.7-P2-a / UI-08 | TC-DS-17、TC-DS-19 |
+| REQ-DES-08、REQ-VAL-02 | T2.7-P2-a / UI-08 | TC-DS-18、TC-DS-19、TC-DS-20、TC-DS-21 |
+| REQ-DES-05、REQ-DES-06、REQ-DES-08、REQ-VAL-02 | T2.7-P2-b / UI-08 | TC-DS-22、TC-DS-23 |
+| REQ-DES-05、REQ-FILE-04、REQ-PRT-02、REQ-PRT-04、REQ-PRT-05、REQ-SDK-03 | T2.7-P2-b / UI-01、UI-05 | TC-DS-24 |
+| REQ-FILE-01、REQ-FILE-04、REQ-DES-05 | T2.7-P2-c / — | TC-DS-25 |
+| REQ-SDK-01、REQ-SDK-03、REQ-DES-08、REQ-VAL-02 | T2.7-P2-c / — | TC-DS-26 |
+
+每个案例反查上表所在行全部需求；回归范围见 [任务计划](../governance/task-plan.md#t2-7-p2)。历史结果不代表新案例已通过。
+
+| 案例 | 需求 |
+| --- | --- |
+| TC-DS-17 | REQ-DES-06、REQ-DES-09、REQ-VAL-02 |
+| TC-DS-18 | REQ-DES-08、REQ-VAL-02 |
+| TC-DS-19 | REQ-DES-08、REQ-DES-09、REQ-VAL-02 |
+| TC-DS-20 | REQ-DES-08、REQ-VAL-02 |
+| TC-DS-21 | REQ-DES-08、REQ-VAL-02 |
+| TC-DS-22 | REQ-DES-05、REQ-DES-06、REQ-DES-08、REQ-VAL-02 |
+| TC-DS-23 | REQ-DES-05、REQ-DES-06、REQ-DES-08、REQ-VAL-02 |
+| TC-DS-24 | REQ-DES-05、REQ-FILE-04、REQ-PRT-02、REQ-PRT-04、REQ-PRT-05、REQ-SDK-03 |
+| TC-DS-25 | REQ-FILE-01、REQ-FILE-04、REQ-DES-05 |
+| TC-DS-26 | REQ-SDK-01、REQ-SDK-03、REQ-DES-08、REQ-VAL-02 |
+
+## T2.8-P2 双向追溯（开发前，未执行）
+
+| 案例 | 需求 | 任务 / 页面 |
+| --- | --- | --- |
+| TC-BC-13 | REQ-DES-04 | T2.8-P2-a/c / UI-08 |
+| TC-BC-14 | REQ-DES-04、REQ-VAL-02 | T2.8-P2-a/c / UI-08 |
+| TC-BC-15 | REQ-DES-02、REQ-ACC-01 | T2.8-P2-a/c / UI-08 |
+| TC-BC-16 | REQ-DES-02、REQ-VAL-02、REQ-VAL-03 | T2.8-P2-a/c / UI-08 |
+| TC-BC-17 | REQ-DES-02、REQ-VAL-02、REQ-VAL-03 | T2.8-P2-a/c / UI-08 |
+| TC-BC-18 | REQ-DES-02、REQ-DES-04、REQ-ACC-01 | T2.8-P2-b/c / UI-08 |
+| TC-BC-19 | REQ-DES-02、REQ-DES-04、REQ-VAL-02 | T2.8-P2-a/c / UI-08 |
+| TC-BC-20 | REQ-DES-02、REQ-DES-04、REQ-ACC-01、REQ-SDK-01 | T2.8-P2-b/c / UI-08 |
+
+上表每个需求可正向追至对应案例，案例可反查同一行所有需求；执行与回归范围见 [任务计划](../governance/task-plan.md#t2-8-p2)。
+
+## T2.11 双向追溯（开发前，未执行）
+
+| 需求 | 任务 / 页面 | 案例 |
+| --- | --- | --- |
+| REQ-AUTH-01、REQ-AUTH-02 | T2.11-b/c/d / UI-01、UI-02 | TC-UI-23、TC-UI-24、TC-UI-25、TC-UI-26、TC-UI-27、TC-UI-28 |
+| REQ-FILE-03 | T2.11-c/d / UI-01、UI-02 | TC-UI-24、TC-UI-25 |
+| REQ-DES-01 | T2.11-c/d / UI-01、UI-02 | TC-UI-25 |
+| REQ-DES-03、REQ-DES-04 | T2.11-c/d / UI-02 | TC-UI-23、TC-UI-25、TC-UI-26 |
+| REQ-MCP-05 | T2.11-b/c/d / UI-01、UI-02 | TC-UI-23、TC-UI-26、TC-UI-28 |
+
+每个案例反查其所在行的全部需求；任务、验证和回归见 [计划](../governance/task-plan.md#t2-11)。历史标题格式在 TC-UI-01b 中已注明由 TC-UI-23 替代，其余断言保留。
+## T2.12 AI 助手案例反向追溯（待执行）
 
 | 案例 | 需求 | 任务 / 页面 | 状态 |
 | --- | --- | --- | --- |
-| TC-AI-01 | REQ-AI-01 | T2.10-c / UI-01、UI-02、UI-10 | 未执行 |
-| TC-AI-02 | REQ-AI-02 | T2.10-c / UI-02、UI-10 | 未执行 |
-| TC-AI-03 | REQ-AI-02 | T2.10-c / UI-10 | 未执行 |
-| TC-AI-04 | REQ-AI-03 | T2.10-d / UI-10 | 未执行 |
-| TC-AI-05 | REQ-AI-03 | T2.10-d / UI-10 | 未执行 |
-| TC-AI-06 | REQ-AI-04 | T2.10-e / UI-10 | 未执行 |
-| TC-AI-07 | REQ-AI-05 | T2.10-b / UI-10 | 未执行 |
-| TC-AI-08 | REQ-AI-05 | T2.10-a、T2.10-e / — | 未执行 |
+| TC-AI-01 | REQ-AI-01 | T2.12-c / UI-01、UI-02、UI-10 | 未执行 |
+| TC-AI-02 | REQ-AI-02 | T2.12-c / UI-02、UI-10 | 未执行 |
+| TC-AI-03 | REQ-AI-02 | T2.12-c / UI-10 | 未执行 |
+| TC-AI-04 | REQ-AI-03 | T2.12-d / UI-10 | 未执行 |
+| TC-AI-05 | REQ-AI-03 | T2.12-d / UI-10 | 未执行 |
+| TC-AI-06 | REQ-AI-04 | T2.12-e / UI-10 | 未执行 |
+| TC-AI-07 | REQ-AI-05 | T2.12-b / UI-10 | 未执行 |
+| TC-AI-08 | REQ-AI-05 | T2.12-a、T2.12-e / — | 未执行 |

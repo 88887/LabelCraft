@@ -18,15 +18,18 @@ namespace AutoLabel.Core.Models
         /// <summary>Schema version required by T2.9 shape library extension (ADR-0005).</summary>
         public const int ShapeSchemaVersion = 4;
 
+        /// <summary>Schema version required by T2.7-P2 data source transforms and serialization (ADR-0003).</summary>
+        public const int DataSourceP2SchemaVersion = 5;
+
         /// <summary>Highest schema version this software can read; higher versions fail-closed.</summary>
-        public const int MaxSupportedSchemaVersion = ShapeSchemaVersion;
+        public const int MaxSupportedSchemaVersion = DataSourceP2SchemaVersion;
 
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
         public Guid TemplateId { get; set; } = Guid.NewGuid();
         public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
         public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
 
-        /// <summary>On-demand version bump (ADR-0003 / ADR-0005): v4 for extended shapes, v3 for RC3/T2.8 features, v2 for v2 features, v1 otherwise.</summary>
+        /// <summary>On-demand version bump (ADR-0003 / ADR-0005): v5 for T2.7-P2 features, v4 for extended shapes, v3 for RC3/T2.8 features, v2 for v2 features, v1 otherwise.</summary>
         public static int ComputeRequiredSchemaVersion(LabelTemplate? template)
         {
             if (template == null) return CurrentSchemaVersion;
@@ -36,9 +39,16 @@ namespace AutoLabel.Core.Models
             {
                 foreach (var field in template.Fields)
                 {
-                    if (field?.SerialRule != null && field.SerialRule.UsesRc3Features)
+                    if (field?.SerialRule != null)
                     {
-                        requiredVersion = Math.Max(requiredVersion, Rc3SchemaVersion);
+                        if (field.SerialRule.UsesP2Features)
+                        {
+                            return DataSourceP2SchemaVersion;
+                        }
+                        if (field.SerialRule.UsesRc3Features)
+                        {
+                            requiredVersion = Math.Max(requiredVersion, Rc3SchemaVersion);
+                        }
                     }
                 }
             }
@@ -49,12 +59,19 @@ namespace AutoLabel.Core.Models
                 {
                     if (element is RectElement rect && rect.UsesExtendedShapeFeatures)
                     {
-                        return ShapeSchemaVersion;
+                        requiredVersion = Math.Max(requiredVersion, ShapeSchemaVersion);
                     }
 
-                    if (element is BarcodeElement bc && bc.UsesBtBarcodeFeatures)
+                    if (element is BarcodeElement bc)
                     {
-                        requiredVersion = Math.Max(requiredVersion, Rc3SchemaVersion);
+                        if (bc.UsesBarcodeP2Features)
+                        {
+                            return DataSourceP2SchemaVersion;
+                        }
+                        if (bc.UsesBtBarcodeFeatures)
+                        {
+                            requiredVersion = Math.Max(requiredVersion, Rc3SchemaVersion);
+                        }
                     }
 
                     var segments = element switch
@@ -67,6 +84,10 @@ namespace AutoLabel.Core.Models
                     foreach (var seg in segments)
                     {
                         if (seg == null) continue;
+                        if (seg.UsesP2Features)
+                        {
+                            return DataSourceP2SchemaVersion;
+                        }
                         if (seg.UsesRc3Features)
                         {
                             requiredVersion = Math.Max(requiredVersion, Rc3SchemaVersion);
@@ -149,6 +170,12 @@ namespace AutoLabel.Core.Models
         Monthly = 2
     }
 
+    public enum SerialDirection
+    {
+        Ascending = 0,
+        Descending = 1
+    }
+
     public sealed class SerialRule
     {
         public string Prefix { get; set; } = string.Empty;
@@ -168,8 +195,30 @@ namespace AutoLabel.Core.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public SerialResetPolicy ResetPolicy { get; set; } = SerialResetPolicy.None;
 
+        /// <summary>T2.7-P2: serial progression direction (Ascending default / Descending).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public SerialDirection Direction { get; set; } = SerialDirection.Ascending;
+
+        /// <summary>T2.7-P2: output radix (null/10 default, 36 = 0-9A-Z, 34 = 0-9A-Z excluding I and O).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? Radix { get; set; }
+
+        /// <summary>T2.7-P2: optional target value at which serial resets to InitialStart after completing copies.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public long? ResetAt { get; set; }
+
+        /// <summary>T2.7-P2 (Scheme 2): optional copies per serial number (null or 1 inherits batch CopiesPerSerial; M > 1 overrides).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? CopiesPerNumber { get; set; }
+
         [JsonIgnore]
         public int EffectiveStep => Step ?? 1;
+
+        [JsonIgnore]
+        public int EffectiveRadix => Radix ?? 10;
+
+        [JsonIgnore]
+        public int EffectiveCopiesPerNumber => CopiesPerNumber ?? 1;
 
         [JsonIgnore]
         public bool PreserveCharacterLength
@@ -183,6 +232,44 @@ namespace AutoLabel.Core.Models
             (Step.HasValue && Step.Value != 1) ||
             DisableZeroPadding ||
             ResetPolicy != SerialResetPolicy.None;
+
+        [JsonIgnore]
+        public bool UsesP2Features =>
+            Direction != SerialDirection.Ascending ||
+            (Radix.HasValue && Radix.Value != 10) ||
+            ResetAt.HasValue ||
+            (CopiesPerNumber.HasValue && CopiesPerNumber.Value != 1);
+
+        public SerialRule Clone() => new SerialRule
+        {
+            Prefix = Prefix,
+            Suffix = Suffix,
+            DigitLength = DigitLength,
+            InitialStart = InitialStart,
+            Step = Step,
+            DisableZeroPadding = DisableZeroPadding,
+            ResetPolicy = ResetPolicy,
+            Direction = Direction,
+            Radix = Radix,
+            ResetAt = ResetAt,
+            CopiesPerNumber = CopiesPerNumber
+        };
+
+        public bool RulesEqual(SerialRule? other)
+        {
+            if (other == null) return false;
+            return string.Equals(Prefix ?? string.Empty, other.Prefix ?? string.Empty, StringComparison.Ordinal) &&
+                   string.Equals(Suffix ?? string.Empty, other.Suffix ?? string.Empty, StringComparison.Ordinal) &&
+                   DigitLength == other.DigitLength &&
+                   InitialStart == other.InitialStart &&
+                   EffectiveStep == other.EffectiveStep &&
+                   DisableZeroPadding == other.DisableZeroPadding &&
+                   ResetPolicy == other.ResetPolicy &&
+                   Direction == other.Direction &&
+                   EffectiveRadix == other.EffectiveRadix &&
+                   ResetAt == other.ResetAt &&
+                   EffectiveCopiesPerNumber == other.EffectiveCopiesPerNumber;
+        }
     }
 
     public sealed class TemplateRuntimeState
@@ -202,5 +289,37 @@ namespace AutoLabel.Core.Models
         /// <summary>RC3: local calendar date (yyyy-MM-dd) when LastUsedNumber was persisted, used for Daily/Monthly reset.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? LastUsedDateLocal { get; set; }
+
+        /// <summary>T2.7-P2: copies already consumed for LastUsedNumber (null means legacy/completed, resume at next number).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? CopiesUsed { get; set; }
+
+        /// <summary>T2.7-P2: rule snapshots to detect P2 configuration changes without silent reset.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SerialDirection? RuleDirectionSnapshot { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? RuleRadixSnapshot { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public long? RuleResetAtSnapshot { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? RuleCopiesPerNumberSnapshot { get; set; }
+
+        public SerialProgress Clone() => new SerialProgress
+        {
+            LastUsedNumber = LastUsedNumber,
+            RulePrefixSnapshot = RulePrefixSnapshot ?? string.Empty,
+            RuleSuffixSnapshot = RuleSuffixSnapshot ?? string.Empty,
+            RuleDigitLengthSnapshot = RuleDigitLengthSnapshot,
+            RequiresManualConfirmation = RequiresManualConfirmation,
+            LastUsedDateLocal = LastUsedDateLocal,
+            CopiesUsed = CopiesUsed,
+            RuleDirectionSnapshot = RuleDirectionSnapshot,
+            RuleRadixSnapshot = RuleRadixSnapshot,
+            RuleResetAtSnapshot = RuleResetAtSnapshot,
+            RuleCopiesPerNumberSnapshot = RuleCopiesPerNumberSnapshot
+        };
     }
 }

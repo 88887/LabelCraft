@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128" width="128" height="128">
+  <title>AutoLabel</title>
+  <defs>
+    <linearGradient id="blue" x1="0.18" y1="0.9" x2="0.91" y2="0">
+      <stop stop-color="#073BBA"/>
+      <stop offset=".46" stop-color="#0066CC"/>
+      <stop offset="1" stop-color="#00D8DE"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="0" y1="1" x2=".8" y2="0">
+      <stop stop-color="#4BEAFF"/>
+      <stop offset="1" stop-color="#FCFFFF"/>
+    </linearGradient>
+    <path id="tag" d="M8 56Q8 49 14 43L46 11Q52 5 60 5H102Q120 5 120 23V65Q120 73 114 79L82 111Q76 117 69 117H26Q8 117 8 99Z"/>
+  </defs>
+  <use xlink:href="#tag" y="5" fill="#062F99"/>
+  <use xlink:href="#tag" fill="url(#blue)"/>
+  <path fill="#fff" opacity=".26" d="M8 56Q8 49 14 43L46 11Q52 5 60 5H102Q120 5 120 23Q118 8 102 8H60Q53 8 48 13L16 45Q10 51 8 56Z"/>
+  <path fill="#fff" d="M96 13C98 25 100 27 112 30C100 33 98 35 96 47C93 35 91 33 79 30C91 27 93 25 96 13Z"/>
+  <path fill="url(#fold)" d="M49 45L62 39L88 96H76Q71 96 69 91L55 58Z"/>
+  <path fill="#fff" d="M20 96L46 40C50 31 61 31 65 40L70 51Q59 47 55 58L40 91Q38 96 33 96Z"/>
+  <path fill="#fff" d="M41 85L46 74H86L80 81Q77 85 71 85Z"/>
+</svg>

@@ -14,14 +14,117 @@ namespace AutoLabel.Printing.Backends
     /// </summary>
     public sealed class ZplCommandGenerator : IPrinterCommandGenerator
     {
-        private readonly IBatchDataExpander _expander;
+        private static readonly BarcodeElement DefaultBarcode = new BarcodeElement();
 
-        public ZplCommandGenerator(IBatchDataExpander? expander = null)
+        private readonly IBatchDataExpander _expander;
+        private readonly SkiaLabelRenderer _renderer;
+
+        public ZplCommandGenerator(IBatchDataExpander? expander = null, SkiaLabelRenderer? renderer = null)
         {
             _expander = expander ?? new BatchDataExpander();
+            _renderer = renderer ?? new SkiaLabelRenderer(_expander);
         }
 
         public string Language => "ZPL";
+
+        /// <summary>
+        /// Evaluates whether a barcode element requesting <see cref="BarcodePrintMethod.Native"/>
+        /// can be accurately expressed with native ZPL commands without dropping any configured feature (ADR-0004).
+        /// </summary>
+        public static bool CanUseNativeBarcodeCommand(BarcodeElement bcEl, out string? fallbackReason)
+        {
+            if (bcEl == null) throw new ArgumentNullException(nameof(bcEl));
+
+            if (bcEl.InvertColors)
+            {
+                fallbackReason = "ZPL 原生反白（^FR）难以保证完整保护区与边框隔离顺序，已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
+            if (bcEl.BarWidthReductionDots > 0)
+            {
+                fallbackReason = "ZPL 原生条码指令不支持按点条宽削减（BWR），已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
+            if (bcEl.BorderEnabled)
+            {
+                fallbackReason = "ZPL 原生条码指令不支持条码边框/内边距/线型，已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
+            if (bcEl.ShowHumanReadableText && bcEl.Segments != null)
+            {
+                for (var i = 0; i < bcEl.Segments.Count; i++)
+                {
+                    if (bcEl.Segments[i] != null && !bcEl.Segments[i].HriVisible)
+                    {
+                        fallbackReason = "ZPL 原生条码指令不支持按子字符串隐藏 HRI，已自动整对象回退 1bpp 光栅（^GFA）。";
+                        return false;
+                    }
+                }
+            }
+
+            if (bcEl.Symbology != BarcodeSymbology.Code128 &&
+                bcEl.Symbology != BarcodeSymbology.QrCode &&
+                bcEl.Symbology != BarcodeSymbology.DataMatrix &&
+                bcEl.Symbology != BarcodeSymbology.Pdf417)
+            {
+                fallbackReason = $"ZPL 原生通道暂不对 {bcEl.Symbology} 提供完整原生指令等效映射，已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
+            if (bcEl.Symbology == BarcodeSymbology.Code128 && bcEl.Code128CodeSet != Code128CodeSetMode.Auto)
+            {
+                fallbackReason = "ZPL 原生通道不支持强制 Code 128 代码集，已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
+            if (bcEl.Symbology == BarcodeSymbology.QrCode &&
+                (bcEl.QrVersion.HasValue || bcEl.QrMaskPattern.HasValue || bcEl.QrStartMode != QrStartMode.Auto || bcEl.TextEncoding != BarcodeTextEncoding.Utf8))
+            {
+                fallbackReason = "ZPL 原生 QR 指令不支持固定版本/掩码/开始模式或非 UTF-8 编码，已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
+            if (bcEl.Symbology == BarcodeSymbology.DataMatrix &&
+                (bcEl.DataMatrixShape != DataMatrixShapeMode.AutoSquare || bcEl.DataMatrixPrefix != DataMatrixPrefixMode.None || bcEl.TextEncoding != BarcodeTextEncoding.Utf8))
+            {
+                fallbackReason = "ZPL 原生 Data Matrix 指令不支持自定义形状/前缀或非 UTF-8 编码，已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
+            if (bcEl.Symbology == BarcodeSymbology.Pdf417 && bcEl.TextEncoding != BarcodeTextEncoding.Utf8)
+            {
+                fallbackReason = "ZPL 原生 PDF417 指令不支持非 UTF-8 字符编码，已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
+            if (bcEl.ShowHumanReadableText)
+            {
+                var hasCustomHriFontFamily = !string.IsNullOrWhiteSpace(bcEl.HriFontFamily) &&
+                                             !string.Equals(bcEl.HriFontFamily.Trim(), DefaultBarcode.HriFontFamily, StringComparison.OrdinalIgnoreCase);
+                var hasCustomHriFontSize = Math.Abs(bcEl.HriFontSizePt - DefaultBarcode.HriFontSizePt) > 1e-9;
+
+                if (hasCustomHriFontFamily ||
+                    hasCustomHriFontSize ||
+                    bcEl.HriAlignment != BarcodeHriAlignment.Center ||
+                    Math.Abs(bcEl.HriOffsetXMm) > 1e-9 ||
+                    Math.Abs(bcEl.HriOffsetYMm) > 1e-9 ||
+                    bcEl.HriIsBold ||
+                    bcEl.HriIsItalic ||
+                    bcEl.HriHideCheckDigit ||
+                    bcEl.HriShowStartStop ||
+                    bcEl.HriGs1Parentheses)
+                {
+                    fallbackReason = "ZPL 原生条码指令不支持自定义 HRI 字体/字号/对齐/偏移/样式或特殊格式化，已自动整对象回退 1bpp 光栅（^GFA）。";
+                    return false;
+                }
+            }
+
+            fallbackReason = null;
+            return true;
+        }
 
         public byte[] GenerateJob(PrintJobContext job, PrinterCapability capability)
         {
@@ -64,41 +167,7 @@ namespace AutoLabel.Printing.Backends
                         }
                         else if (el is BarcodeElement bcEl)
                         {
-                            var data = _expander.ResolveElementContent(job.Template, bcEl, slot);
-                            var hri = bcEl.ShowHumanReadableText ? "Y" : "N";
-                            var hriAbove = bcEl.HriPosition == HriPosition.Top ? "Y" : "N";
-                            var is2D = BarcodeElement.Is2DSymbology(bcEl.Symbology);
-                            var moduleDots = bcEl.XDimensionMm.HasValue && bcEl.XDimensionMm.Value > 0
-                                ? Math.Max(1, SkiaLabelRenderer.MmToDots(bcEl.XDimensionMm.Value, dpi))
-                                : (is2D ? 4 : 2);
-
-                            if (bcEl.Symbology == BarcodeSymbology.DataMatrix || bcEl.Symbology == BarcodeSymbology.Gs1DataMatrix)
-                            {
-                                sb.AppendLine($"^FO{x},{y}^BX{rot},{moduleDots},200^FD{EscapeZpl(data)}^FS");
-                            }
-                            else if (bcEl.Symbology == BarcodeSymbology.QrCode)
-                            {
-                                var mag = Math.Max(1, Math.Min(10, moduleDots));
-                                var ec = MapQrErrorCorrectionZpl(bcEl.QrErrorCorrection);
-                                sb.AppendLine($"^FO{x},{y}^BQ{rot},2,{mag}^FD{ec}A,{EscapeZpl(data)}^FS");
-                            }
-                            else if (bcEl.Symbology == BarcodeSymbology.Pdf417)
-                            {
-                                var rowH = Math.Max(1, moduleDots * Math.Max(1, Math.Min(10, bcEl.Pdf417RowHeightMultiplier)));
-                                var ec = bcEl.Pdf417ErrorCorrectionLevel ?? 2;
-                                var cols = bcEl.Pdf417Columns ?? 0;
-                                var rows = bcEl.Pdf417Rows ?? 0;
-                                var trunc = bcEl.Pdf417Compact ? "Y" : "N";
-                                sb.AppendLine($"^FO{x},{y}^BY{moduleDots}^B7{rot},{rowH},{ec},{cols},{rows},{trunc}^FD{EscapeZpl(data)}^FS");
-                            }
-                            else
-                            {
-                                var barH = Math.Max(1, SkiaLabelRenderer.MmToDots(BarcodeLayoutCalculator.GetLocalBarHeightMm(bcEl), dpi));
-                                var ratio = bcEl.WideToNarrowRatio.HasValue
-                                    ? bcEl.WideToNarrowRatio.Value.ToString("0.#", CultureInfo.InvariantCulture)
-                                    : "2.5";
-                                sb.AppendLine($"^FO{x},{y}^BY{moduleDots},{ratio},{barH}^BC{rot},{barH},{hri},{hriAbove},N^FD{EscapeZpl(data)}^FS");
-                            }
+                            AppendBarcodeZpl(sb, job.Template, bcEl, slot, x, y, rot, dpi);
                         }
                         else if (el is RectElement rectEl)
                         {
@@ -119,6 +188,68 @@ namespace AutoLabel.Printing.Backends
             }
 
             return Encoding.UTF8.GetBytes(sb.ToString());
+        }
+
+        private void AppendBarcodeZpl(
+            StringBuilder sb,
+            LabelTemplate template,
+            BarcodeElement bcEl,
+            ExpandedLabelData slot,
+            int x,
+            int y,
+            string rot,
+            int dpi)
+        {
+            var useRasterFallback = bcEl.PrintMethod != BarcodePrintMethod.Native ||
+                                    !CanUseNativeBarcodeCommand(bcEl, out _);
+
+            if (useRasterFallback)
+            {
+                using (var bmp = _renderer.RenderBarcodeElement1bpp(template, bcEl, slot, dpi, out var dx, out var dy))
+                {
+                    var fx = Math.Max(0, x + dx);
+                    var fy = Math.Max(0, y + dy);
+                    var gfa = EncodeBitmapToZplGfa(bmp);
+                    sb.AppendLine($"^FO{fx},{fy}{gfa}^FS");
+                }
+                return;
+            }
+
+            var data = _expander.ResolveElementContent(template, bcEl, slot);
+            var hri = bcEl.ShowHumanReadableText ? "Y" : "N";
+            var hriAbove = bcEl.HriPosition == HriPosition.Top ? "Y" : "N";
+            var is2D = BarcodeElement.Is2DSymbology(bcEl.Symbology);
+            var moduleDots = bcEl.XDimensionMm.HasValue && bcEl.XDimensionMm.Value > 0
+                ? Math.Max(1, SkiaLabelRenderer.MmToDots(bcEl.XDimensionMm.Value, dpi))
+                : (is2D ? 4 : 2);
+
+            if (bcEl.Symbology == BarcodeSymbology.DataMatrix || bcEl.Symbology == BarcodeSymbology.Gs1DataMatrix)
+            {
+                sb.AppendLine($"^FO{x},{y}^BX{rot},{moduleDots},200^FD{EscapeZpl(data)}^FS");
+            }
+            else if (bcEl.Symbology == BarcodeSymbology.QrCode)
+            {
+                var mag = Math.Max(1, Math.Min(10, moduleDots));
+                var ec = MapQrErrorCorrectionZpl(bcEl.QrErrorCorrection);
+                sb.AppendLine($"^FO{x},{y}^BQ{rot},2,{mag}^FD{ec}A,{EscapeZpl(data)}^FS");
+            }
+            else if (bcEl.Symbology == BarcodeSymbology.Pdf417)
+            {
+                var rowH = Math.Max(1, moduleDots * Math.Max(1, Math.Min(10, bcEl.Pdf417RowHeightMultiplier)));
+                var ec = bcEl.Pdf417ErrorCorrectionLevel ?? 2;
+                var cols = bcEl.Pdf417Columns ?? 0;
+                var rows = bcEl.Pdf417Rows ?? 0;
+                var trunc = bcEl.Pdf417Compact ? "Y" : "N";
+                sb.AppendLine($"^FO{x},{y}^BY{moduleDots}^B7{rot},{rowH},{ec},{cols},{rows},{trunc}^FD{EscapeZpl(data)}^FS");
+            }
+            else
+            {
+                var barH = Math.Max(1, SkiaLabelRenderer.MmToDots(BarcodeLayoutCalculator.GetLocalBarHeightMm(bcEl), dpi));
+                var ratio = bcEl.WideToNarrowRatio.HasValue
+                    ? bcEl.WideToNarrowRatio.Value.ToString("0.#", CultureInfo.InvariantCulture)
+                    : "2.5";
+                sb.AppendLine($"^FO{x},{y}^BY{moduleDots},{ratio},{barH}^BC{rot},{barH},{hri},{hriAbove},N^FD{EscapeZpl(data)}^FS");
+            }
         }
 
         private static string MapQrErrorCorrectionZpl(QrErrorCorrectionLevel level)

@@ -65,3 +65,15 @@
 1. **Schema v3 按需升版与 fail-closed**：`TemplateManifest.Rc3SchemaVersion = 3`、`MaxSupportedSchemaVersion = 3`。无 RC3 特性时严格写 `1` 或 `2`；启用 RC3 特性（`Date`/`Time`、`SuppressLeadingZero`/`NegativeFormat`、偏移/抑制/Trim/丢弃/字符数补齐/仅首次替换、`SerialRule.Step` 非空且 ≠1/`DisableZeroPadding`/`ResetPolicy != None`）时按需写 `3`（旧 v2 阅读器 fail-closed）；`v4+` 与损坏文件拒绝加载。`SerialRule.Step` 采用 `int?`（`WhenWritingNull`），默认步长 1 不落盘以保护既有 v1/v2 设计态指纹；显式 `Step <= 0` fail-closed 报 `TemplateCorrupted`。
 2. **三阶段执行顺序与旧模板兼容**：`来源（含旧 Transform.DefaultValue 兜底）→ 数据类型（日期/时间支持系统时钟或 InvariantCulture 常用格式解析、本地/UTC 时区与格式化前偏移；数字支持前导零/负数括号）→ 字符筛选（兼容旧 DataType.CharacterFilter）→ 搜索替换（支持仅首次）→ 大小写 → 截短（Trim/丢弃/保留）→ 字符数与左右补齐 → 前后缀（空值抑制前后缀）→ 单遍相邻抑制`。
 3. **旧字段约束与非法组合拦截**：共享变量既有的字段级 `FixedLength` 保持前置校验生效，属性窗「转换 → 字符数」不静默覆盖或回填 `FixedLength`（避免静默升版 v3 或破坏共享约束）；禁止将 `Date`/`Time`（`SystemClock`）配置在变量、引用对象或已启用序列化的子字符串上（界面禁用且保存/打印校验一致拦截）；`SerialProgress.LastUsedDateLocal` 在打印落盘与设计器覆盖保存/另存为时完整保留，队列失败不回退。真实旧版 v2 样本缺失仍保留为未验证。
+
+## T2.7-P2 兼容与存储设计（2026-12-16，待实现）
+
+本节覆盖与前述 RC3 及形状 v4 设计冲突的目标规则，不改变历史证据。新模型属性为开发前设计，JSON 使用现有 camelCase，缺省值省略、克隆和保存保留配置。
+
+1. **版本**：`TemplateManifest.MaxSupportedSchemaVersion = 5`；仅启用任一 P2 特性时 manifest 和 template 均按需写 v5，否则沿用现行 v1–v4 判定；v5 阅读器拒绝 v6+、损坏或不一致文件，不覆盖源文件。旧阅读器对 v5 fail-closed；回退前保留备份，不得用旧版保存丢弃 P2 配置。历史 v4/v5+ 禁止说明仅代表当时阅读器能力。
+2. **模型**：在 `SegmentDataType` 增加可空 `CharacterTemplate`（模板字符串）、`CustomCharacterSet`（允许字符集合）、`InputMask`（掩码字符串）；掩码定义 `9` 为 ASCII 数字、`A` 为 ASCII 字母、`X` 为自定义字符集，反斜杠转义字面量，其他字符为字面量，按 Unicode 字符逐位完整匹配；字符模板使用同一语法，二者同时配置视为非法；空字符集或悬空转义非法。缺省不影响既有数据类型和筛选。
+3. `SegmentTransform` 增加可空 `ConditionalSuppression`（`Operator` 为 Equal/NotEqual/Contains/StartsWith/EndsWith/Regex，`Operand` 字符串，序数、区分大小写比较，匹配即抑制本项）、`DateTimeOffsetFieldId`（引用字段 ID，与固定 `DateTimeOffsetAmount` 互斥）、`PositionEdits`（有序列表，每项 `Kind` Insert/Delete、`Index`、`Text` 或 `Length`）。位置以零起始 UTF-16 索引计，插入允许末尾，删除范围必须完全落在字符串内；禁止拆分代理项。`SearchReplaceRule` 新增 `IsRegex`（默认 false），沿用 `Find`、`Replace`、`FirstOnly`。正则使用 .NET 语法和显式有限超时；静态构造失败或运行超时分别以稳定 `TemplateCorrupted`、`DataTypeMismatch` 拦截，不暴露内部异常。
+4. `SerialRule` 增加 `Direction`（Ascending 默认 / Descending）、`Radix`（10 默认 / 36 / 34）、可空 `ResetAt`（long，到达值）、`CopiesPerNumber`（可空正整数，null 或 1 继承批次）。其为字段规则：同一字段各子字符串配置必须一致，否则校验拒绝；不同字段各自独立。`SerialProgress` 增加可空 `CopiesUsed`（当前 `LastUsedNumber` 已使用张数）及规则快照以识别配置变化；旧进度缺省视为该号已完成，接续下一号。计数与数值一起在命名 Mutex 内重读、验证、原子落盘，重开与跨进程不得重复消费；配置变更先按既有进度规则要求人工确认，不静默重置。
+5. **序号计算**：按非负 long 数值存储，进制仅决定输出字符，按位数及 long 范围校验溢出；步长仍为正，方向决定加减。到达指定值时该值照常输出满有效份数，下一号回到 `InitialStart`；不可达、方向不符、越界或步长跨过指定值拒绝。按天/月重置在批次开始按原规则计算，指定值重置在生成序列时生效；人工立即重置需保存规则与进度的一致状态。
+6. **多字段与张数**：流水模式总张数沿用 `SerialCount × CopiesPerSerial`（批次参数），按逻辑张索引顺序生成；每字段有效份数为其 M>1 时 M，否则批次份数。每字段按已使用计数独立推进，故不同字段可在不同张变化；末批不足 M 的剩余计数持久化并在下一批继续。同字段多个引用输出同值。多列按逻辑张顺序从左至右填充，不因列数重算序号；固定内容模式不推进。逐号预览基于状态副本计算同序列但不写盘、不入队；SDK 固定流水号由调用方传值且不消耗或写回任何进度。验证、展开成功且所有字段进度原子写入后才提交队列；提交失败不回退。
+7. **执行顺序**：来源及旧默认值 → 日期/时间解析和固定或变量偏移 → 数据类型与字符模板/掩码校验 → 字符筛选 → 有序字面/正则替换 → 指定位置插入删除 → 大小写 → 截短 → 字符数与补齐 → 前后缀 → 条件抑制 → 既有单遍相邻抑制。变量偏移读取同张字段原值，引用无效、非整数、溢出或依赖循环时打印与 SDK fail-closed；严格模式不输出部分结果。设计预览可展示定位错误但不得将其视作有效打印结果。

@@ -156,6 +156,7 @@ namespace AutoLabel.Rendering.Barcodes
             }
 
             ComputeTotalModuleUnits(element, encoded, out var coreUnitsX, out var totalUnitsX, out var totalUnitsY);
+            var borderExtraMm = GetBorderTotalInsetMm(element) * 2.0;
 
             double effectiveX;
             double naturalW;
@@ -164,19 +165,29 @@ namespace AutoLabel.Rendering.Barcodes
             if (element.XDimensionMm.HasValue && element.XDimensionMm.Value > 0)
             {
                 effectiveX = element.XDimensionMm.Value;
-                naturalW = RoundMm(totalUnitsX * effectiveX);
-                naturalH = encoded.Is2D
-                    ? RoundMm(totalUnitsY * effectiveX)
-                    : RoundMm(Math.Max(1.0, GetLocalBarHeightMm(element)));
+                naturalW = RoundMm((totalUnitsX * effectiveX) + borderExtraMm);
+                if (encoded.Is2D)
+                {
+                    var hriExtraMm = (element.BorderEnabled && element.ShowHumanReadableText)
+                        ? ((element.HriFontSizePt / 72.0 * 25.4 * 1.4) + 1.0)
+                        : 0.0;
+                    naturalH = RoundMm((totalUnitsY * effectiveX) + borderExtraMm + hriExtraMm);
+                }
+                else
+                {
+                    naturalH = RoundMm(Math.Max(1.0, GetLocalBarHeightMm(element)));
+                }
             }
             else
             {
                 var isRotated90 = IsRotated90(element.Rotation);
                 var boxW = Math.Max(1.0, isRotated90 ? element.HeightMm : element.WidthMm);
                 var boxH = Math.Max(1.0, isRotated90 ? element.WidthMm : element.HeightMm);
+                var innerW = Math.Max(1.0, boxW - borderExtraMm);
+                var innerH = Math.Max(1.0, boxH - borderExtraMm);
                 effectiveX = encoded.Is2D
-                    ? Math.Min(boxW / totalUnitsX, boxH / totalUnitsY)
-                    : boxW / totalUnitsX;
+                    ? Math.Min(innerW / totalUnitsX, innerH / totalUnitsY)
+                    : innerW / totalUnitsX;
                 naturalW = RoundMm(boxW);
                 naturalH = RoundMm(boxH);
             }
@@ -202,6 +213,22 @@ namespace AutoLabel.Rendering.Barcodes
             };
         }
 
+        public static double GetBorderTotalInsetMm(BarcodeElement element)
+        {
+            if (element == null || !element.BorderEnabled)
+            {
+                return 0.0;
+            }
+
+            var stroke = element.BorderWidthMm > 0 && !double.IsNaN(element.BorderWidthMm) && !double.IsInfinity(element.BorderWidthMm)
+                ? element.BorderWidthMm
+                : 0.0;
+            var padding = element.BorderPaddingMm > 0 && !double.IsNaN(element.BorderPaddingMm) && !double.IsInfinity(element.BorderPaddingMm)
+                ? element.BorderPaddingMm
+                : 0.0;
+            return stroke + padding;
+        }
+
         public static double BackCalculateXDimensionFromBox(
             BarcodeElement element,
             string? data,
@@ -212,22 +239,25 @@ namespace AutoLabel.Rendering.Barcodes
         {
             if (element == null) throw new ArgumentNullException(nameof(element));
             var metrics = CalculateLayout(element, data, 203, encoder);
+            var borderExtraMm = GetBorderTotalInsetMm(element) * 2.0;
+            var innerW = Math.Max(0.5, targetWidthMm - borderExtraMm);
+            var innerH = Math.Max(0.5, targetHeightMm - borderExtraMm);
 
             double rawX;
             if (BarcodeElement.Is2DSymbology(element.Symbology))
             {
                 if (useHeightAxis)
                 {
-                    rawX = targetHeightMm / Math.Max(1.0, metrics.TotalUnitsY);
+                    rawX = innerH / Math.Max(1.0, metrics.TotalUnitsY);
                 }
                 else
                 {
-                    rawX = targetWidthMm / Math.Max(1.0, metrics.TotalUnitsX);
+                    rawX = innerW / Math.Max(1.0, metrics.TotalUnitsX);
                 }
             }
             else
             {
-                rawX = targetWidthMm / Math.Max(1.0, metrics.TotalUnitsX);
+                rawX = innerW / Math.Max(1.0, metrics.TotalUnitsX);
             }
 
             if (double.IsNaN(rawX) || double.IsInfinity(rawX))

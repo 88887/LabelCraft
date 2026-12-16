@@ -205,15 +205,7 @@ namespace AutoLabel.Core.Editing
             {
                 if (serialFieldIds.Contains(kv.Key) && kv.Value != null)
                 {
-                    merged.SerialProgressMap[kv.Key] = new SerialProgress
-                    {
-                        LastUsedNumber = kv.Value.LastUsedNumber,
-                        RulePrefixSnapshot = kv.Value.RulePrefixSnapshot ?? string.Empty,
-                        RuleSuffixSnapshot = kv.Value.RuleSuffixSnapshot ?? string.Empty,
-                        RuleDigitLengthSnapshot = kv.Value.RuleDigitLengthSnapshot,
-                        RequiresManualConfirmation = kv.Value.RequiresManualConfirmation,
-                        LastUsedDateLocal = kv.Value.LastUsedDateLocal
-                    };
+                    merged.SerialProgressMap[kv.Key] = kv.Value.Clone();
                 }
             }
 

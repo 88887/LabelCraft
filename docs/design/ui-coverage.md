@@ -11,8 +11,8 @@
 
 | 页面编号 | 页面名称 | Stitch 标识 | 本地高清原图 | 覆盖需求 | 关联任务 |
 | --- | --- | --- | --- | --- | --- |
-| **UI-01** | 日常打印模式 | `screens/4fb3a4f0af5b4cea9c28e9443f206f19`（`files/19b267925efb4f24975c9950182249f1`；初稿 `screens/29cde38bee8b495cba4c1533d8567b92`） | [UI-01-daily-print.png](ui/UI-01-daily-print.png) | `REQ-AUTH-02`, `REQ-PRT-01`~`04` | T2.1, T2.2, T2.1-RC2, T2.1-RC3 |
-| **UI-02** | 模板设计器主界面（默认启动，含形状分类下拉） | `screens/bdcdc989619346ecb087bac72b4653cd`（`files/8bb501923df94cde9c796e00567dae3a`；前序 `screens/60ae3acca3754104acb02e99357fd2c7`、`screens/021a8ee552be464ba1386a5962243be9`、初稿 `screens/1705da7d769b444f9f9ef96371304c41`） | [UI-02-designer.png](ui/UI-02-designer.png) | `REQ-AUTH-01`, `REQ-AUTH-02`, `REQ-DES-02`~`04`, `REQ-DES-10` | T2.1-RC2, T2.1-RC3, T2.4, T2.4-RC6, T2.4-RC7, T2.4-RC8, T2.7-RC1, T2.7-RC4, T2.8, T2.9 |
+| **UI-01** | 日常打印模式 | `screens/8c9b0e061d404202a67439f85cd430dc`（`files/cfb22b8b14de459a8980ee9b39953bbc`；前序 `screens/4fb3a4f0af5b4cea9c28e9443f206f19`；初稿 `screens/29cde38bee8b495cba4c1533d8567b92`） | [UI-01-daily-print.png](ui/UI-01-daily-print.png) | `REQ-AUTH-02`, `REQ-PRT-01`~`04` | T2.1, T2.2, T2.1-RC2, T2.1-RC3, T2.11 |
+| **UI-02** | 模板设计器主界面（默认启动，含形状分类下拉） | `screens/f16d94ca17d04f7f825bd76a94f0f52b`（`files/e5caf69383b9450a9cbd5b8719072064`；前序 `screens/bdcdc989619346ecb087bac72b4653cd`；前序 `screens/60ae3acca3754104acb02e99357fd2c7`、`screens/021a8ee552be464ba1386a5962243be9`、初稿 `screens/1705da7d769b444f9f9ef96371304c41`） | [UI-02-designer.png](ui/UI-02-designer.png) | `REQ-AUTH-01`, `REQ-AUTH-02`, `REQ-DES-02`~`04`, `REQ-DES-10` | T2.1-RC2, T2.1-RC3, T2.4, T2.4-RC6, T2.4-RC7, T2.4-RC8, T2.7-RC1, T2.7-RC4, T2.8, T2.9, T2.11 |
 | **UI-03** | 页面设置与打印偏移校准 | `files/05a31281145042da94175e251f6d6b68` | [UI-03-page-setup.png](ui/UI-03-page-setup.png) | `REQ-DES-01`, `REQ-VAL-01` | T2.5 |
 | **UI-04** | 数据源与流水号规则管理（原字段管理） | `files/7bd792c1f7f048068e4e83d48057ae06`（变更待补） | [UI-04-field-rules.png](ui/UI-04-field-rules.png) | `REQ-DES-04`, `REQ-DES-05` | T2.6, T2.7-RC1, T2.7-RC4 |
 | **UI-05** | 独立逐号打印预览窗口 | `files/307b2e51821b45c9873c5e6529b353e4` | [UI-05-serial-preview.png](ui/UI-05-serial-preview.png) | `REQ-PRT-05` | T2.3 |
@@ -20,7 +20,7 @@
 | **UI-07** | BarTender 存量模板迁移向导 | `files/afb37da338df4327a2cb177d3d3e7ac5` | [UI-07-migration-wizard.png](ui/UI-07-migration-wizard.png) | `REQ-MIG-01` | T4.3 |
 | **UI-08** | 元素属性窗（形状属性页已归档 Stitch 原图；条码/数据源页待补） | `screens/c499a86d8f714523a27a56e0c64bc52f`（`files/7cc9806ff7934bc386a81cb45dd9368c`，覆盖形状属性页；条码与数据源页仍待 Stitch 回补） | [UI-08-shape-properties.png](ui/UI-08-shape-properties.png) | `REQ-DES-02/03/04`, `REQ-DES-06`~`10` | T2.7, T2.7-RC1, T2.7-RC2, T2.7-RC3, T2.7-RC4, T2.8, T2.8-RC1, T2.9 |
 | **UI-09** | MCP 服务状态与设置弹窗（含双模式顶部 MCP 状态徽章） | `screens/d3b9d205505f4e6a801699e6e56c0ca6`（`files/6cd9f23adb414b128ee7e62650a12671`） | [UI-09-mcp-settings.png](ui/UI-09-mcp-settings.png) | `REQ-MCP-05` | T3.7 |
-| **UI-10** | 模板设计器右侧 AI 标签编辑助手面板（含模型配置弹窗） | `screens/6f89cebbb41943b696f54e0a83c450a5`（`files/1c48d8532aad473bb71e0e36fa302f55`） | [UI-10-ai-assistant.png](ui/UI-10-ai-assistant.png) | `REQ-AI-01`~`05` | T2.10 |
+| **UI-10** | 模板设计器右侧 AI 标签编辑助手面板（含模型配置弹窗） | `screens/6f89cebbb41943b696f54e0a83c450a5`（`files/1c48d8532aad473bb71e0e36fa302f55`） | [UI-10-ai-assistant.png](ui/UI-10-ai-assistant.png) | `REQ-AI-01`~`05` | T2.12 |
 
 > **偏离与待补记录（2026-12-12 ~ 2026-12-15）**：以下布局与交互变更均待 Windows 10/11 真实交互桌面实窗核对（其中 `UI-02` 已于 2026-12-15 经 `T2.7-RC4`、`T2.4-RC8`、`T2.9` 持续通过 Stitch 同步最新设计稿，`UI-08` 已于 2026-12-15 `T2.9` 归档形状属性页原图；`UI-04` 近期变更稿与 `UI-08` 条码/数据源页原图仍待 Stitch 回补）：
 > - **UI-02（模板设计器主界面）**：2026-12-15 已在 Stitch 项目 `projects/958565078278369753` 生成并归档同步稿 `screens/021a8ee552be464ba1386a5962243be9`（`files/6e1e05771a7d4d598f984694d8439bd9`），覆盖三层顶部工具栏（主操作栏含「页面与偏移」「数据源管理」及悬停提示「管理共享数据源、日期/时间与流水号规则」「迁移 (.btw)」、元素创建对齐栏、快捷格式栏）、多模板标签页、边缘固定毫米标尺、左侧「数据源」（含「管理...」）与「画布对象树」上下可拖分隔布局及按类型唯一编号对象树（注：Stitch 渲染视口较窄导致顶部个别按钮文字折行，WPF 实现为单行按钮排版，待交互实窗最终核对）。
@@ -70,7 +70,22 @@
 - **双模式顶部状态徽章**：位于主窗体顶部栏右侧模式切换按钮旁，呈现可点击胶囊徽章（运行中绿色圆点 `● MCP 运行中 · 18765`、已关闭灰色圆点 `● MCP 已关闭`、异常警示圆点 `● MCP 异常`），在日常打印模式（`UI-01`）与模板设计模式（`UI-02`）下均常驻可见且可点击打开 `UI-09`（不改变 `UI-01`/`UI-02` 既有工具栏布局与日常打印只读防误触边界）。
 - **`UI-09` MCP 服务设置模态弹窗**：采用三卡片结构——①「服务状态与开关」（状态胶囊、「启用 MCP 服务」开关、「打开软件时自动启动 MCP 服务」勾选项及「仅本机 127.0.0.1 回环监听，退出软件自动停止」提示）；②「工作区与端口配置」（「允许读写目录（白名单）」输入框与「浏览...」按钮、「本机端口」输入框默认 `18765` 及重启生效说明）；③「客户端快速接入」（Streamable HTTP 地址 `http://127.0.0.1:<port>/mcp` 与 `AutoLabel.Mcp.exe` stdio JSON 配置只读框及「复制」按钮），底部含「关闭」与「保存并应用」按钮。WPF 落地后的真实交互与高 DPI 显示待 Windows 10/11 交互实窗核验；`UI-04` 近期变更稿与 `UI-08` 条码/数据源页既有 Stitch 缺口保持不变。
 
-### T2.10 模板设计器右侧 AI 标签编辑助手（UI-10）Stitch 同步说明（2026-12-16）
+### T2.7-P2 数据源页授权例外（2026-12-16）
+
+用户明确授权本次 T2.7-P2 跳过 Stitch；关联 UI-08 数据源子字符串属性页，仍须沿用统一设计系统，UI-08 数据源页 Stitch 原图仍缺失，不得声称已完成 Stitch 设计。实窗交互及后续原图回补仍待安排，此例外仅适用于本任务。
+
+### T2.8-P2 UI-08 授权例外（2026-12-16）
+
+用户明确授权本次跳过 Stitch；UI-08 条码页涉及分段 HRI 勾选、反白、点数削减、边框页签及热敏打印方式子弹窗，须沿用统一设计系统并说明驱动与原生通道及回退。条码页 Stitch 原图仍缺失，形状页原图不覆盖该缺口，不得声称已有 Stitch 设计；后续回补原图并在 Windows 10/11 实窗核验。
+
+## T2.10 应用图标（REQ-BRAND-01）
+
+沿用本页 Stitch 项目与设计系统，主蓝 #0066CC 过渡至亮青色，标签轮廓内用白色 A，星芒作强调。UI-01、UI-02 共用主窗口，其他窗口核查继承。16、20 px 单独简化高光与星芒，保留 A 的内孔和轮廓。本项用户授权跳过 Stitch，由 Astra Medium 设计，星芒位于标签穿孔处，[主图](../../src/AutoLabel.Desktop/Assets/Brand/AutoLabel.svg)使用折带形 A，[小图](../../src/AutoLabel.Desktop/Assets/Brand/AutoLabel-small.svg)用于 16/20/24 px。[深浅背景预览](ui/autolabel-icon-preview.png)下排从左到右为 16、20、24、32、48 px，Windows 11 100% 缩放已核对[任务栏](../testing/executions/t2-10-taskbar.png)和两种模式的窗口图标，无新增页面。
+
+### T2.11 融合顶栏（2026-12-16）
+
+UI-01 与 UI-02 的当前本地图已按交接归档为上表 Stitch 原图，统一设计系统不变；原有记录为历史设计，顶栏及纸张规格位置以 T2.11 已确认需求为准。实际 WindowChrome 拖动、按钮命中、最大化边缘、不同 DPI 和窗口宽度需 Windows 10/11 实窗验证；当前设计稿不代表实现或验证完成。UI-04 变更稿及 UI-08 条码/数据源页缺口不受本项影响。
+### T2.12 模板设计器右侧 AI 标签编辑助手（UI-10）Stitch 同步说明（2026-12-16）
 
 2026-12-16 响应 `REQ-AI-01`~`REQ-AI-05` 新增需求（模板设计模式右侧可折叠/可拖宽 AI 标签助手面板、顶部「AI 助手」开关、模型配置弹窗、提示词/参考图/内嵌 Logo/受限样本文件/`.btw` 只读解析+AI精修、变更摘要与校验卡片手动应用及单步撤销），已通过 Stitch 项目 `projects/958565078278369753` 与统一设计系统 `assets/d1383cc39e114a84b304d636321230ab` 生成并归档 `UI-10` 高清设计原图 `screens/6f89cebbb41943b696f54e0a83c450a5`（`files/1c48d8532aad473bb71e0e36fa302f55`，本地归档为 [UI-10-ai-assistant.png](ui/UI-10-ai-assistant.png)）：
 - **三栏协同与折叠边界**：仅在 `UI-02` 模板设计模式开放（`UI-01` 日常打印模式保持只读不显示）；左侧保留 `252px` 数据源与画布对象树，中间保留标尺、标签页与自适应画布，右侧新增默认 `360px`（`280~480px` 竖向 `GridSplitter` 可拖宽、可一键收起）的「AI 标签助手」面板，顶部栏右侧提供「AI 助手」开关按钮。

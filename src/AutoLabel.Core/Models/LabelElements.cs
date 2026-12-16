@@ -105,6 +105,13 @@ namespace AutoLabel.Core.Models
         Right = 2
     }
 
+    /// <summary>T2.8-P2: thermal print method selection (ADR-0004).</summary>
+    public enum BarcodePrintMethod
+    {
+        Raster1Bpp = 0,
+        Native = 1
+    }
+
     public enum SegmentSourceKind
     {
         FixedText = 0,
@@ -191,6 +198,54 @@ namespace AutoLabel.Core.Models
         Right = 2
     }
 
+    public enum ConditionalSuppressionOperator
+    {
+        Equal = 0,
+        NotEqual = 1,
+        Contains = 2,
+        StartsWith = 3,
+        EndsWith = 4,
+        Regex = 5
+    }
+
+    public sealed class ConditionalSuppressionRule
+    {
+        public ConditionalSuppressionOperator Operator { get; set; } = ConditionalSuppressionOperator.Equal;
+        public string Operand { get; set; } = string.Empty;
+
+        public ConditionalSuppressionRule Clone() => new ConditionalSuppressionRule
+        {
+            Operator = Operator,
+            Operand = Operand
+        };
+    }
+
+    public enum PositionEditKind
+    {
+        Insert = 0,
+        Delete = 1
+    }
+
+    public sealed class PositionEditRule
+    {
+        public PositionEditKind Kind { get; set; } = PositionEditKind.Insert;
+        public int Index { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Text { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? Length { get; set; }
+
+        public PositionEditRule Clone() => new PositionEditRule
+        {
+            Kind = Kind,
+            Index = Index,
+            Text = Text,
+            Length = Length
+        };
+    }
+
     public sealed class SearchReplaceRule
     {
         public string Find { get; set; } = string.Empty;
@@ -198,9 +253,12 @@ namespace AutoLabel.Core.Models
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool FirstOnly { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsRegex { get; set; }
     }
 
-    /// <summary>REQ-DES-08: per-substring post-processing (ADR-0003, extended in T2.7-RC3).</summary>
+    /// <summary>REQ-DES-08: per-substring post-processing (ADR-0003, extended in T2.7-RC3 and T2.7-P2).</summary>
     public sealed class SegmentTransform
     {
         /// <summary>Legacy v2 fallback default value (preserved read-only for backward compatibility).</summary>
@@ -253,6 +311,16 @@ namespace AutoLabel.Core.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? PaddingChar { get; set; }
 
+        // T2.7-P2 Transforms (omitted from JSON when null/default so v1-v4 payloads stay unchanged)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ConditionalSuppressionRule? ConditionalSuppression { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DateTimeOffsetFieldId { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<PositionEditRule>? PositionEdits { get; set; }
+
         [JsonIgnore]
         public bool UsesRc3Features =>
             SuppressionMode != SuppressionMode.None ||
@@ -269,6 +337,13 @@ namespace AutoLabel.Core.Models
             (SearchReplace != null && SearchReplace.Any(r => r != null && r.FirstOnly));
 
         [JsonIgnore]
+        public bool UsesP2Features =>
+            ConditionalSuppression != null ||
+            !string.IsNullOrEmpty(DateTimeOffsetFieldId) ||
+            (PositionEdits != null && PositionEdits.Count > 0) ||
+            (SearchReplace != null && SearchReplace.Any(r => r != null && r.IsRegex));
+
+        [JsonIgnore]
         public bool IsEmpty =>
             string.IsNullOrEmpty(DefaultValue) &&
             (SearchReplace == null || SearchReplace.Count == 0) &&
@@ -276,12 +351,13 @@ namespace AutoLabel.Core.Models
             TruncateMode == TruncateMode.None &&
             string.IsNullOrEmpty(Prefix) &&
             string.IsNullOrEmpty(Suffix) &&
-            !UsesRc3Features;
+            !UsesRc3Features &&
+            !UsesP2Features;
 
         public SegmentTransform Clone() => new SegmentTransform
         {
             DefaultValue = DefaultValue,
-            SearchReplace = SearchReplace?.Select(r => new SearchReplaceRule { Find = r.Find, Replace = r.Replace, FirstOnly = r.FirstOnly }).ToList(),
+            SearchReplace = SearchReplace?.Select(r => new SearchReplaceRule { Find = r.Find, Replace = r.Replace, FirstOnly = r.FirstOnly, IsRegex = r.IsRegex }).ToList(),
             CaseMode = CaseMode,
             TruncateMode = TruncateMode,
             TruncateLength = TruncateLength,
@@ -298,11 +374,14 @@ namespace AutoLabel.Core.Models
             MinLength = MinLength,
             MaxLength = MaxLength,
             PaddingDirection = PaddingDirection,
-            PaddingChar = PaddingChar
+            PaddingChar = PaddingChar,
+            ConditionalSuppression = ConditionalSuppression?.Clone(),
+            DateTimeOffsetFieldId = DateTimeOffsetFieldId,
+            PositionEdits = PositionEdits?.Select(p => p.Clone()).ToList()
         };
     }
 
-    /// <summary>REQ-DES-09: per-substring value constraint / formatting (ADR-0003, extended in T2.7-RC3).</summary>
+    /// <summary>REQ-DES-09: per-substring value constraint / formatting (ADR-0003, extended in T2.7-RC3 and T2.7-P2).</summary>
     public sealed class SegmentDataType
     {
         public const int MaxDecimalPlaces = 10;
@@ -330,6 +409,16 @@ namespace AutoLabel.Core.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public DateTimeTimeZoneMode TimeZone { get; set; } = DateTimeTimeZoneMode.Local;
 
+        // T2.7-P2 Character template / Custom character set / Input mask
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CharacterTemplate { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CustomCharacterSet { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? InputMask { get; set; }
+
         [JsonIgnore]
         public bool UsesRc3Features =>
             ValueType == SegmentValueType.Date ||
@@ -341,10 +430,17 @@ namespace AutoLabel.Core.Models
             TimeZone != DateTimeTimeZoneMode.Local;
 
         [JsonIgnore]
+        public bool UsesP2Features =>
+            !string.IsNullOrEmpty(CharacterTemplate) ||
+            CustomCharacterSet != null ||
+            !string.IsNullOrEmpty(InputMask);
+
+        [JsonIgnore]
         public bool IsDefault =>
             ValueType == SegmentValueType.Text &&
             CharacterFilter == SegmentCharacterFilter.All &&
-            !UsesRc3Features;
+            !UsesRc3Features &&
+            !UsesP2Features;
 
         public SegmentDataType Clone() => new SegmentDataType
         {
@@ -356,7 +452,10 @@ namespace AutoLabel.Core.Models
             NegativeFormat = NegativeFormat,
             DateTimeSource = DateTimeSource,
             DateTimeFormat = DateTimeFormat,
-            TimeZone = TimeZone
+            TimeZone = TimeZone,
+            CharacterTemplate = CharacterTemplate,
+            CustomCharacterSet = CustomCharacterSet,
+            InputMask = InputMask
         };
     }
 
@@ -376,23 +475,55 @@ namespace AutoLabel.Core.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public SegmentDataType? DataType { get; set; }
 
+        /// <summary>Optional segment-level serial rule declaration; if specified, must match the referenced SerialNumber field's rule.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SerialRule? SerialRule { get; set; }
+
+        private bool? _hriVisible;
+
+        /// <summary>T2.8-P2: whether this substring is included in barcode HRI display (default true; omitted from JSON when true).</summary>
+        [JsonIgnore]
+        public bool HriVisible
+        {
+            get => _hriVisible ?? true;
+            set => _hriVisible = value ? (bool?)null : false;
+        }
+
+        [JsonPropertyName("hriVisible")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? HriVisibleSerialized
+        {
+            get => _hriVisible;
+            set => _hriVisible = value == true ? (bool?)null : value;
+        }
+
         [JsonIgnore]
         public SegmentSourceKind Kind => IsObjectReference
             ? SegmentSourceKind.ObjectValue
             : (IsFieldReference ? SegmentSourceKind.FieldReference : SegmentSourceKind.FixedText);
 
+        /// <summary>True when this segment uses any schema v5 (T2.7-P2 / T2.8-P2) capability.</summary>
+        [JsonIgnore]
+        public bool UsesP2Features =>
+            !HriVisible ||
+            (Transform != null && Transform.UsesP2Features) ||
+            (DataType != null && DataType.UsesP2Features) ||
+            (SerialRule != null && SerialRule.UsesP2Features);
+
         /// <summary>True when this segment uses any schema v3 (T2.7-RC3) capability.</summary>
         [JsonIgnore]
         public bool UsesRc3Features =>
             (Transform != null && Transform.UsesRc3Features) ||
-            (DataType != null && DataType.UsesRc3Features);
+            (DataType != null && DataType.UsesRc3Features) ||
+            (SerialRule != null && SerialRule.UsesRc3Features);
 
         /// <summary>True when this segment uses any schema v2 capability (ADR-0003).</summary>
         [JsonIgnore]
         public bool UsesExtendedFeatures =>
             IsObjectReference ||
             (Transform != null && !Transform.IsEmpty) ||
-            (DataType != null && !DataType.IsDefault);
+            (DataType != null && !DataType.IsDefault) ||
+            SerialRule != null;
 
         public static DataSegment Fixed(string text) => new DataSegment { IsFieldReference = false, Value = text };
         public static DataSegment Field(string fieldId) => new DataSegment { IsFieldReference = true, Value = fieldId };
@@ -404,7 +535,9 @@ namespace AutoLabel.Core.Models
             IsObjectReference = IsObjectReference,
             Value = Value,
             Transform = Transform?.Clone(),
-            DataType = DataType?.Clone()
+            DataType = DataType?.Clone(),
+            SerialRule = SerialRule?.Clone(),
+            HriVisible = HriVisible
         };
     }
 
@@ -575,6 +708,31 @@ namespace AutoLabel.Core.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool HriGs1Parentheses { get; set; }
 
+        // T2.8-P2 enhancements (ADR-0004; default values omitted from JSON so v1-v4 payloads stay unchanged)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool InvertColors { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public int BarWidthReductionDots { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool BorderEnabled { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double BorderWidthMm { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public ShapeDashStyle BorderDashStyle { get; set; } = ShapeDashStyle.Solid;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double BorderCornerRadiusMm { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double BorderPaddingMm { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public BarcodePrintMethod PrintMethod { get; set; } = BarcodePrintMethod.Raster1Bpp;
+
         public static bool Is2DSymbology(BarcodeSymbology symbology) =>
             symbology == BarcodeSymbology.QrCode ||
             symbology == BarcodeSymbology.DataMatrix ||
@@ -631,6 +789,19 @@ namespace AutoLabel.Core.Models
             HriHideCheckDigit ||
             HriShowStartStop ||
             HriGs1Parentheses;
+
+        /// <summary>True when this barcode uses any T2.8-P2 capability (triggers schema v5 per ADR-0004).</summary>
+        [JsonIgnore]
+        public bool UsesBarcodeP2Features =>
+            InvertColors ||
+            BarWidthReductionDots != 0 ||
+            BorderEnabled ||
+            double.IsNaN(BorderWidthMm) || Math.Abs(BorderWidthMm) > 1e-9 ||
+            BorderDashStyle != ShapeDashStyle.Solid ||
+            double.IsNaN(BorderCornerRadiusMm) || Math.Abs(BorderCornerRadiusMm) > 1e-9 ||
+            double.IsNaN(BorderPaddingMm) || Math.Abs(BorderPaddingMm) > 1e-9 ||
+            PrintMethod != BarcodePrintMethod.Raster1Bpp ||
+            (Segments != null && Segments.Any(s => s != null && !s.HriVisible));
     }
 
     public sealed class ImageElement : LabelElement
