@@ -100,6 +100,12 @@ namespace AutoLabel.Printing.Backends
                 return false;
             }
 
+            if (bcEl.ShowHumanReadableText && BarcodeElement.Is2DSymbology(bcEl.Symbology))
+            {
+                fallbackReason = "ZPL 原生二维条码指令不支持内置人类可读文本（HRI），已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
             if (bcEl.ShowHumanReadableText)
             {
                 var hasCustomHriFontFamily = !string.IsNullOrWhiteSpace(bcEl.HriFontFamily) &&
@@ -184,6 +190,105 @@ namespace AutoLabel.Printing.Backends
                 }
 
                 sb.AppendLine("^PQ1");
+                sb.AppendLine("^XZ");
+            }
+
+            return Encoding.UTF8.GetBytes(sb.ToString());
+        }
+
+        /// <summary>
+        /// Generates a 100% template-faithful ZPL II job using tight-cropped RLE-compressed 1bpp ^GFA graphics
+        /// (preserving Chinese/TrueType fonts, images, shapes, borders, BWR and negative/positive calibration offsets),
+        /// optional hybrid native ZPL barcodes when explicitly requested and supported, and ^PQn run coalescing.
+        /// </summary>
+        public byte[] GenerateFullFidelityJob(PrintJobContext job, int dpi, bool useRleCompression = true)
+        {
+            if (job == null) throw new ArgumentNullException(nameof(job));
+
+            var effectiveDpi = dpi > 0 ? dpi : (job.TargetDpi > 0 ? job.TargetDpi : 203);
+            var runs = PrintRowRunCompressor.Compress(job.Template, _expander, job.Rows);
+            if (runs.Count == 0)
+            {
+                return Array.Empty<byte>();
+            }
+
+            var pw = Math.Max(1, SkiaLabelRenderer.MmToDots(job.Template.Page.TotalRowWidthMm, effectiveDpi));
+            var ll = Math.Max(1, SkiaLabelRenderer.MmToDots(job.Template.Page.LabelHeightMm, effectiveDpi));
+            var offsetX = SkiaLabelRenderer.MmToDots(job.Template.CalibrationOffset.OffsetXMm, effectiveDpi);
+            var offsetY = SkiaLabelRenderer.MmToDots(job.Template.CalibrationOffset.OffsetYMm, effectiveDpi);
+
+            var nativeBarcodes = new System.Collections.Generic.List<BarcodeElement>();
+            var nativeBarcodeSet = new System.Collections.Generic.HashSet<LabelElement>();
+            foreach (var el in job.Template.Elements)
+            {
+                if (el is BarcodeElement bcEl &&
+                    bcEl.PrintMethod == BarcodePrintMethod.Native &&
+                    CanUseNativeBarcodeCommand(bcEl, out _))
+                {
+                    nativeBarcodes.Add(bcEl);
+                    nativeBarcodeSet.Add(bcEl);
+                }
+            }
+
+            var hasRasterElements = nativeBarcodes.Count < job.Template.Elements.Count;
+            var renderOptions = new RenderOptions
+            {
+                Dpi = effectiveDpi,
+                Mode = RenderMode.Print1bpp,
+                ThrowOnMissingFont = false,
+                ThrowOnTextOverflow = false,
+                ThrowOnLowBarcodeClarity = false,
+                ThrowOnBarcodeDataInvalid = false,
+                ElementFilter = nativeBarcodeSet.Count > 0
+                    ? (Func<LabelElement, bool>)(el => !nativeBarcodeSet.Contains(el))
+                    : null
+            };
+
+            var sb = new StringBuilder(runs.Count * 1024);
+            for (var r = 0; r < runs.Count; r++)
+            {
+                var run = runs[r];
+                sb.AppendLine("^XA");
+                sb.AppendLine("^PON");
+                sb.AppendLine("^LH0,0");
+                sb.AppendLine("^LS0");
+                sb.AppendLine($"^PW{pw}");
+                sb.AppendLine($"^LL{ll}");
+
+                if (hasRasterElements)
+                {
+                    using (var rowBitmap = _renderer.RenderRow(job.Template, run.Row, job.Assets, renderOptions))
+                    {
+                        var chunk = ZplGfaRleEncoder.Encode1BppBitmap(rowBitmap, useRleCompression, trimWhiteMargins: true);
+                        if (!chunk.IsEmpty)
+                        {
+                            sb.AppendLine(chunk.BuildFieldCommand(0, 0));
+                        }
+                    }
+                }
+
+                if (nativeBarcodes.Count > 0)
+                {
+                    for (var col = 0; col < run.Row.Slots.Length; col++)
+                    {
+                        var slot = run.Row.Slots[col];
+                        if (slot == null) continue;
+
+                        var colX = SkiaLabelRenderer.MmToDots(col * (job.Template.Page.LabelWidthMm + job.Template.Page.ColumnGapMm), effectiveDpi);
+                        for (var b = 0; b < nativeBarcodes.Count; b++)
+                        {
+                            var bcEl = nativeBarcodes[b];
+                            var x = Math.Max(0, colX + offsetX + SkiaLabelRenderer.MmToDots(bcEl.XMm, effectiveDpi));
+                            var y = Math.Max(0, offsetY + SkiaLabelRenderer.MmToDots(bcEl.YMm, effectiveDpi));
+                            var rot = MapRotation(bcEl.Rotation);
+                            AppendBarcodeZpl(sb, job.Template, bcEl, slot, x, y, rot, effectiveDpi);
+                        }
+                    }
+                }
+
+                sb.AppendLine(run.RepeatCount > 1
+                    ? $"^PQ{run.RepeatCount},0,1,Y"
+                    : "^PQ1");
                 sb.AppendLine("^XZ");
             }
 

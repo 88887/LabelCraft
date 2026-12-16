@@ -109,10 +109,10 @@ namespace AutoLabel.Mcp.Services
             _expander = expander ?? new BatchDataExpander();
             _fontChecker = fontChecker ?? new SkiaFontChecker();
             _renderer = renderer ?? new SkiaLabelRenderer(_expander, new ZXingBarcodeEncoder(), _fontChecker);
-            _printBackend = printBackend ?? new WindowsDriverPrintBackend(_renderer);
+            _logger = logger ?? new FileDiagnosticLogger();
+            _printBackend = printBackend ?? new AutoRoutingPrintBackend(_renderer, _logger, _expander);
             _printerEnumerator = printerEnumerator ?? new WindowsPrinterEnumerator(_printBackend);
             _clock = clock ?? SystemClock.Instance;
-            _logger = logger ?? new FileDiagnosticLogger();
             _barTenderSdkProbe = barTenderSdkProbe ?? LocalBarTender2016SdkProbe.Instance;
             _lockTimeout = lockTimeout ?? TimeSpan.FromSeconds(15);
 

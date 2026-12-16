@@ -13,6 +13,7 @@ namespace AutoLabel.Core.Validation
         public bool IsAvailable { get; set; }
         public int DpiX { get; set; } = 203;
         public int DpiY { get; set; } = 203;
+        public bool IsHardwareDpiMeasured { get; set; }
         public bool PaperSizeAvailable { get; set; }
         public double PaperWidthMm { get; set; }
         public double PaperHeightMm { get; set; }

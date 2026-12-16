@@ -35,6 +35,16 @@ namespace AutoLabel.Core.Editing
             Converters = { new JsonStringEnumConverter() }
         };
 
+        public static readonly JsonSerializerOptions LenientInputJsonOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNameCaseInsensitive = true,
+            AllowTrailingCommas = true,
+            NumberHandling = JsonNumberHandling.AllowReadingFromString,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Skip,
+            Converters = { new JsonStringEnumConverter() }
+        };
+
         public static readonly JsonSerializerOptions InputJsonOptions = new JsonSerializerOptions
         {
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -271,7 +281,7 @@ namespace AutoLabel.Core.Editing
             }
         }
 
-        public static void ApplyPatch(LabelTemplate target, JsonElement patch)
+        public static void ApplyPatch(LabelTemplate target, JsonElement patch, bool allowUnmappedProperties = false)
         {
             if (target == null) throw new ArgumentNullException(nameof(target));
             if (patch.ValueKind != JsonValueKind.Object)
@@ -279,7 +289,12 @@ namespace AutoLabel.Core.Editing
                 throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch 必须为 JSON 对象。");
             }
 
-            ValidateAllowedProperties(patch, PatchAllowedProperties, "patch");
+            if (!allowUnmappedProperties)
+            {
+                ValidateAllowedProperties(patch, PatchAllowedProperties, "patch");
+            }
+
+            var jsonOpts = allowUnmappedProperties ? LenientInputJsonOptions : InputJsonOptions;
             var touched = false;
 
             if (TryGetPropertyCaseInsensitive(patch, "name", out var nameProp))
@@ -336,11 +351,11 @@ namespace AutoLabel.Core.Editing
                 List<TemplateField>? fields;
                 try
                 {
-                    fields = JsonSerializer.Deserialize<List<TemplateField>>(upsertFieldsProp.GetRawText(), InputJsonOptions);
+                    fields = JsonSerializer.Deserialize<List<TemplateField>>(upsertFieldsProp.GetRawText(), jsonOpts);
                 }
-                catch (JsonException)
+                catch (JsonException ex)
                 {
-                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.upsertFields 包含未知属性或非法字段类型。");
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"patch.upsertFields 包含未知属性或非法字段类型（{ex.Path}）。");
                 }
                 if (fields == null)
                 {
@@ -385,11 +400,15 @@ namespace AutoLabel.Core.Editing
                 List<LabelElement>? elements;
                 try
                 {
-                    elements = JsonSerializer.Deserialize<List<LabelElement>>(upsertElProp.GetRawText(), InputJsonOptions);
+                    elements = JsonSerializer.Deserialize<List<LabelElement>>(upsertElProp.GetRawText(), jsonOpts);
                 }
-                catch (JsonException)
+                catch (JsonException ex)
                 {
-                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.upsertElements 包含未知属性或非法字段类型。");
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"patch.upsertElements 包含未知属性或非法字段类型（{ex.Path}）。");
+                }
+                catch (NotSupportedException)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.upsertElements 中的元素缺少有效的 type 类型标识（text/barcode/image/line/rect）。");
                 }
                 if (elements == null || elements.Any(e => e == null))
                 {
@@ -466,7 +485,7 @@ namespace AutoLabel.Core.Editing
                 summary.Items.Add($"新建模板「{after.Name}」（{after.Page.LabelWidthMm:0.##}×{after.Page.LabelHeightMm:0.##} mm）");
                 foreach (var field in after.Fields)
                 {
-                    summary.Items.Add($"新增数据源：{field.DisplayName}（{field.SourceType}）");
+                    summary.Items.Add($"新增数据源：{DescribeField(field)}（{field.SourceType}）");
                 }
                 foreach (var el in after.Elements)
                 {
@@ -497,7 +516,7 @@ namespace AutoLabel.Core.Editing
                 if (!beforeFields.TryGetValue(kv.Key, out var oldField))
                 {
                     summary.AddedFields++;
-                    summary.Items.Add($"新增数据源：{kv.Value.DisplayName}（{kv.Value.SourceType}）");
+                    summary.Items.Add($"新增数据源：{DescribeField(kv.Value)}（{kv.Value.SourceType}）");
                 }
                 else
                 {
@@ -557,6 +576,15 @@ namespace AutoLabel.Core.Editing
             }
 
             return summary;
+        }
+
+        private static string DescribeField(TemplateField field)
+        {
+            if (field == null) return "未命名字段";
+            if (!string.IsNullOrWhiteSpace(field.DisplayName)) return field.DisplayName!.Trim();
+            if (!string.IsNullOrWhiteSpace(field.SdkFieldName)) return field.SdkFieldName!.Trim();
+            if (!string.IsNullOrWhiteSpace(field.Id)) return field.Id!.Trim();
+            return "未命名字段";
         }
 
         private static string DescribeElement(LabelElement el)

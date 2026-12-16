@@ -13,6 +13,9 @@ namespace AutoLabel.Desktop.Views
         private readonly AiAssistantSettings _initialSettings;
         private readonly IAiChatClient _chatClient;
         private readonly ISecretProtector _secretProtector;
+        private string _verifiedFingerprint = string.Empty;
+        private string? _lastProtectedInputRawPassword;
+        private string? _lastProtectedInputCipher;
 
         public AiAssistantSettings? SavedSettings { get; private set; }
 
@@ -30,6 +33,9 @@ namespace AutoLabel.Desktop.Views
             ModelNameBox.Text = _initialSettings.Model;
             TimeoutSecondsBox.Text = _initialSettings.TimeoutSeconds.ToString();
             IncludeCanvasSnapshotCheck.IsChecked = _initialSettings.IncludeCanvasSnapshotDefault;
+            _verifiedFingerprint = _initialSettings.IsConnectionVerified
+                ? _initialSettings.VerifiedConfigFingerprint
+                : string.Empty;
 
             if (!string.IsNullOrWhiteSpace(_initialSettings.ProtectedApiKey))
             {
@@ -70,7 +76,18 @@ namespace AutoLabel.Desktop.Views
             }
             else if (!string.IsNullOrWhiteSpace(ApiKeyPasswordBox.Password))
             {
-                protectedKey = _secretProtector.Protect(ApiKeyPasswordBox.Password);
+                var rawPassword = ApiKeyPasswordBox.Password;
+                if (string.Equals(_lastProtectedInputRawPassword, rawPassword, StringComparison.Ordinal) &&
+                    !string.IsNullOrWhiteSpace(_lastProtectedInputCipher))
+                {
+                    protectedKey = _lastProtectedInputCipher!;
+                }
+                else
+                {
+                    protectedKey = _secretProtector.Protect(rawPassword);
+                    _lastProtectedInputRawPassword = rawPassword;
+                    _lastProtectedInputCipher = protectedKey;
+                }
             }
             else
             {
@@ -85,6 +102,14 @@ namespace AutoLabel.Desktop.Views
                 TimeoutSeconds = timeoutSec,
                 IncludeCanvasSnapshotDefault = IncludeCanvasSnapshotCheck.IsChecked == true
             };
+
+            var fp = settings.ComputeConnectionFingerprint();
+            if (!string.IsNullOrWhiteSpace(_verifiedFingerprint) &&
+                string.Equals(fp, _verifiedFingerprint, StringComparison.OrdinalIgnoreCase))
+            {
+                settings.VerifiedConfigFingerprint = fp;
+            }
+
             return true;
         }
 
@@ -109,7 +134,16 @@ namespace AutoLabel.Desktop.Views
             try
             {
                 var result = await _chatClient.TestConnectionAsync(candidate);
-                ShowFeedback(result.Message, isError: !result.Succeeded);
+                if (result.Succeeded)
+                {
+                    _verifiedFingerprint = candidate.ComputeConnectionFingerprint();
+                    ShowFeedback(result.Message + " 请点击「保存并应用」启用发送。", isError: false);
+                }
+                else
+                {
+                    _verifiedFingerprint = string.Empty;
+                    ShowFeedback(result.Message, isError: true);
+                }
             }
             catch (AutoLabelException ex)
             {

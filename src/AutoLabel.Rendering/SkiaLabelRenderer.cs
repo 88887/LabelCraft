@@ -29,6 +29,7 @@ namespace AutoLabel.Rendering
         public bool ThrowOnBarcodeDataInvalid { get; set; } = true;
         public bool AllowEmptyBarcodePlaceholder { get; set; } = false;
         public Action<AutoLabelErrorCode, string, string?>? OnNonFatalIssue { get; set; }
+        public Func<LabelElement, bool>? ElementFilter { get; set; }
     }
 
     public interface ILabelRenderer
@@ -190,6 +191,11 @@ namespace AutoLabel.Rendering
             var ordered = template.Elements.OrderBy(e => e.ZIndex).ToList();
             foreach (var element in ordered)
             {
+                if (options.ElementFilter != null && !options.ElementFilter(element))
+                {
+                    continue;
+                }
+
                 var x = originOffsetX + MmToDots(element.XMm, options.Dpi);
                 var y = originOffsetY + MmToDots(element.YMm, options.Dpi);
                 var w = Math.Max(1, MmToDots(element.WidthMm, options.Dpi));
@@ -1285,6 +1291,47 @@ namespace AutoLabel.Rendering
 
         public static void BinarizeInPlace(SKBitmap bitmap)
         {
+            if (bitmap == null) throw new ArgumentNullException(nameof(bitmap));
+
+            var width = bitmap.Width;
+            var height = bitmap.Height;
+            if (width <= 0 || height <= 0)
+            {
+                return;
+            }
+
+            if (bitmap.ColorType == SKColorType.Bgra8888)
+            {
+                var basePtr = bitmap.GetPixels();
+                if (basePtr != IntPtr.Zero)
+                {
+                    var rowBytes = bitmap.RowBytes;
+                    var rowBuffer = new byte[rowBytes];
+                    for (var y = 0; y < height; y++)
+                    {
+                        var rowPtr = IntPtr.Add(basePtr, y * rowBytes);
+                        System.Runtime.InteropServices.Marshal.Copy(rowPtr, rowBuffer, 0, rowBytes);
+                        for (var x = 0; x < width; x++)
+                        {
+                            var idx = x << 2;
+                            var b = rowBuffer[idx];
+                            var g = rowBuffer[idx + 1];
+                            var r = rowBuffer[idx + 2];
+                            // Luminance threshold at 128 -> strictly pure black or pure white (1bpp fidelity)
+                            var lum = (r * 299 + g * 587 + b * 114) / 1000;
+                            var v = lum < 128 ? (byte)0 : (byte)255;
+                            rowBuffer[idx] = v;
+                            rowBuffer[idx + 1] = v;
+                            rowBuffer[idx + 2] = v;
+                            rowBuffer[idx + 3] = 255;
+                        }
+                        System.Runtime.InteropServices.Marshal.Copy(rowBuffer, 0, rowPtr, rowBytes);
+                    }
+                    bitmap.NotifyPixelsChanged();
+                    return;
+                }
+            }
+
             var pixels = bitmap.Pixels;
             for (var i = 0; i < pixels.Length; i++)
             {

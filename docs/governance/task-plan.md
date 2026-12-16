@@ -421,3 +421,25 @@ L3。用户选 A 并追加「每个子任务也统计出来」。本次由主线
 | user-manual、deployment-and-migration | 已同步 | 已同步 T2.12 草稿（`user-manual.md` §6、`deployment-and-migration.md` §5），明确标注待实窗/实网验证范围 |
 | sdk-guide | 无影响 | 不改变 SDK 契约；已实测 net472 x64/x86 各 19/19 通过且 SDK 零依赖 `AutoLabel.Ai` |
 | status-now、task-status、changelog | 已同步 | 主线按固定顺序完成串行回写 |
+
+<a id="t4-2"></a>
+### T4.2 驱动对齐、渲染提速与 Zebra ZPL RAW 直发通道（2026-12-16，已实现与 R3 独立复核通过，待实机复验）
+
+> 来源：用户 2026-12-16 反馈 Zebra 300 DPI 实机打印位置偏上 1–2 mm 且速度慢于 BarTender，明确确认按「方案 A（驱动对齐与提速）+ 方案 B（Zebra ZPL RAW 直发通道）」推进；属 L3 复杂任务（零 UI/XAML 变更）。
+> 模型分工与例外：任务拆解与 R1～R3 独立复核原计划由 Codex 6.1 Terra（Medium）执行，因 Terra 明确提示额度不足至 20:17，按 [AGENTS.md](../../AGENTS.md#model-roles) 既定规则自动降级由 **Gemini 4 Carbon（Medium）** 替代完成；开发实现由 **Gemini 4 Neon（Medium）** 完成。
+
+| 子项 | 阶段与依赖 | 范围及验收 | 案例与回归 |
+| --- | --- | --- | --- |
+| T4.2-a | M4 / 方案 A；T1.5、T1.8 | GDI `GetDeviceCaps` 真实硬件 DPI 读取与 `IsHardwareDpiMeasured` 标记；下发模板 `PaperSize`/零边距、`HardMargin`/`PHYSICALOFFSET` 负向像素补偿、显式 1:1 像素矩形绘制、渲染期取消 `AbortDoc`；预校验内容签名去重、连续相同排合并（`Copies`/位图复用）、`BinarizeInPlace` 与 `ToGdiBitmap` 零 LOH 单行拷贝 | TC-HW-04b、TC-HW-04d；回归 Rendering、Core、Desktop、SDK `net472` x86/x64 |
+| T4.2-b | M4 / 方案 B；T4.2-a | `IRawPrinterTransport` / `WinspoolRawPrinterTransport`（`net472` x86/x64 兼容）、`ZplGfaRleEncoder` 紧致裁边 + ZPL II Type-A ASCII RLE 压缩 `^GFA`、`ZplCommandGenerator.GenerateFullFidelityJob`（`^PON`/`^LH0,0`/`^LS0`/`^PW`/`^LL`/`^PQn` + 显式 `Native` 条码对象引用过滤）、`ZebraZplPrintBackend` 与 `AutoRoutingPrintBackend` 自动识别/零写入安全回退/中途失败 `AbortPrinter` 防重打、Pipeline/Desktop/MCP 默认接线 | TC-HW-04a、TC-HW-04c；回归 `TC-SHP-07`、`TC-BC-20`、MCP 全量 |
+| T4.2-c | M4 / 验收与文档；T4.2-a/b | 补齐 `TC-HW-04a`～`04e` 自动化单测与 `net472` x86/x64 实测；归档执行记录与文档同步；Zebra 300 DPI 实机尺测对齐与高速连打标定待实机复验 | TC-HW-04、TC-HW-04a～04e；`scripts/check-docs.ps1` |
+| T4.2-d | M4 / TSPL2 与设备档案；T4.2-a/b | 新增 `TsplCommandGenerator`（`0=黑/1=白` 极性、非 8 倍宽填白 `1`、ASCII 头 + 原始二进制 `BITMAP`、`SIZE`/`GAP`/`DIRECTION 1,0`/`REFERENCE 0,0`/`CLS`/`PRINT n,1`）与 `TsplPrintBackend`；`LocalAppConfig.PrinterProfiles` 支持按打印机配置通道覆盖、DPI 覆盖、机台独立偏移（不污染原模板与 `.albl`）与 TSPL 间隙覆盖；`AutoRoutingPrintBackend` 三通道自动路由（含 `StartPage` 0 字节回退、`WritePrinter` 禁止回退及虚拟端口安全排除） | TC-HW-04f～04h；回归 `Core.Tests`、`Rendering.Tests`、`Mcp.Tests`、SDK `net472` x86/x64；TSC 实机待验 |
+
+#### T4.2 文档同步评估矩阵
+
+| 项目 | 状态 | 范围、理由或恢复条件 |
+| --- | --- | --- |
+| AGENTS.md / workflow、reference、CONTEXT、ui-coverage / Stitch | 无影响 | 零 UI/XAML 变更，不涉及协作制度、术语或原始参考资料 |
+| PRD、architecture、ADR、sdk-guide、user-manual、deployment-and-migration | 无影响（实机验证后按需补部署说明） | 未增改业务需求与公开 SDK/UI 契约；不触碰工作区中 T2.12 既有的 `user-manual.md` 未提交改动 |
+| task-plan、test-cases、traceability、executions | 已同步 | 已登记 `T4.2-a/b/c`、`TC-HW-04a`～`04e`、双向追溯与 [exec-2026-12-16-t4-2.md](../testing/executions/exec-2026-12-16-t4-2.md) |
+| status-now、task-status、changelog | 已同步 | 主线按固定顺序完成串行回写 |

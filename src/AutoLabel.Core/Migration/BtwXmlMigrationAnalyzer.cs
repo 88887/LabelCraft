@@ -19,11 +19,18 @@ namespace AutoLabel.Core.Migration
     {
         public string SourceFileName { get; set; } = string.Empty;
         public bool DimensionsExtracted { get; set; }
+        public bool LayoutExtracted { get; set; }
         public LoadedTemplate DraftTemplate { get; set; } = new LoadedTemplate();
         public List<string> ExtractedNamedDataSources { get; } = new List<string>();
         public List<MigrationRiskItem> Risks { get; } = new List<MigrationRiskItem>();
         public int TextObjectCount { get; set; }
         public int BarcodeObjectCount { get; set; }
+
+        /// <summary>
+        /// Element IDs whose BarTender source was a dynamic Label Object String or VBScript expression,
+        /// eligible for automatic field/object-reference segment reconstruction after all named fields are merged.
+        /// </summary>
+        internal HashSet<string> DynamicSourceElementIds { get; } = new HashSet<string>(StringComparer.Ordinal);
     }
 
     /// <summary>
@@ -37,7 +44,9 @@ namespace AutoLabel.Core.Migration
             string xmlFilePath,
             double labelWidthMm = 80.0,
             double labelHeightMm = 50.0,
-            bool presetDimensionsExtracted = false)
+            bool presetDimensionsExtracted = false,
+            EmfLayoutExtractionResult? emfLayout = null,
+            bool reconstructDynamicBindings = true)
         {
             if (string.IsNullOrWhiteSpace(xmlFilePath) || !File.Exists(xmlFilePath))
             {
@@ -51,7 +60,9 @@ namespace AutoLabel.Core.Migration
                     Path.GetFileName(xmlFilePath),
                     labelWidthMm,
                     labelHeightMm,
-                    presetDimensionsExtracted);
+                    presetDimensionsExtracted,
+                    emfLayout,
+                    reconstructDynamicBindings);
             }
         }
 
@@ -60,7 +71,9 @@ namespace AutoLabel.Core.Migration
             string sourceFileName,
             double defaultWidthMm = 80.0,
             double defaultHeightMm = 50.0,
-            bool presetDimensionsExtracted = false)
+            bool presetDimensionsExtracted = false,
+            EmfLayoutExtractionResult? emfLayout = null,
+            bool reconstructDynamicBindings = true)
         {
             if (xmlStream == null)
             {
@@ -108,26 +121,59 @@ namespace AutoLabel.Core.Migration
             };
 
             var seenNamed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // Surface BTXML response errors (e.g., missing printer/database/prompt failure) so callers never fail silently with a blank template.
+            var responseMessages = doc.Descendants()
+                .Where(e => e.Name.LocalName == "Message")
+                .ToList();
+            foreach (var msgEl in responseMessages)
+            {
+                var severity = msgEl.Attribute("Severity")?.Value ?? string.Empty;
+                var text = msgEl.Elements().FirstOrDefault(e => e.Name.LocalName == "Text")?.Value?.Trim()
+                           ?? msgEl.Value?.Trim()
+                           ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(text) &&
+                    (severity.IndexOf("Error", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     severity.IndexOf("Fail", StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    result.Risks.Add(new MigrationRiskItem
+                    {
+                        ObjectName = safeFileName,
+                        RiskType = "BtxmlError",
+                        Description = $"BTXML 导出返回错误（{severity}）：{text}"
+                    });
+                }
+            }
+
             var objects = doc.Descendants().Where(e => e.Name.LocalName == "Object").ToList();
             double xCursor = 3.0;
             double yCursor = 3.0;
             var maxColWidth = Math.Max(20.0, (labelWidthMm / 2.0) - 4.0);
 
+            var emfItems = emfLayout?.Items ?? new List<EmfLayoutItem>();
+            var emfConsumed = new bool[emfItems.Count];
+            var matchedEmfCount = 0;
+
             foreach (var obj in objects)
             {
                 var objName = obj.Attribute("Name")?.Value ?? "UnnamedObject";
                 var objType = obj.Attribute("Type")?.Value ?? string.Empty;
+                var objDatasourceValue = obj.Attribute("DatasourceValue")?.Value ?? string.Empty;
+                var objHumanReadableValue = obj.Attribute("HumanReadableValue")?.Value ?? string.Empty;
                 var subStrings = obj.Descendants().Where(e => e.Name.LocalName == "SubString").ToList();
 
                 var segments = new List<DataSegment>();
                 var hasVbScript = false;
                 var hasObjectRef = false;
+                var hasNamedSource = false;
+                var combinedValueBuilder = new System.Text.StringBuilder();
 
                 foreach (var ss in subStrings)
                 {
                     var ssType = ss.Attribute("Type")?.Value ?? string.Empty;
                     var ssName = ss.Attribute("Sharename")?.Value ?? ss.Attribute("Name")?.Value;
                     var ssValue = ss.Descendants().FirstOrDefault(e => e.Name.LocalName == "Value")?.Value ?? string.Empty;
+                    combinedValueBuilder.Append(ssValue);
 
                     if (ssType.IndexOf("Visual Basic Script", StringComparison.OrdinalIgnoreCase) >= 0 ||
                         ssType.IndexOf("VBScript", StringComparison.OrdinalIgnoreCase) >= 0)
@@ -142,6 +188,7 @@ namespace AutoLabel.Core.Migration
 
                     if (!string.IsNullOrWhiteSpace(ssName))
                     {
+                        hasNamedSource = true;
                         var fieldId = "f_" + ssName!.ToLowerInvariant();
                         if (seenNamed.Add(ssName!))
                         {
@@ -151,7 +198,8 @@ namespace AutoLabel.Core.Migration
                                 Id = fieldId,
                                 DisplayName = ssName,
                                 SourceType = FieldSourceType.ManualInput,
-                                SdkFieldName = ssName
+                                SdkFieldName = ssName,
+                                DefaultValue = string.IsNullOrEmpty(ssValue) ? null : ssValue
                             });
                         }
                         if (!string.IsNullOrEmpty(ssValue) &&
@@ -166,6 +214,10 @@ namespace AutoLabel.Core.Migration
                         segments.Add(DataSegment.Fixed(ssValue));
                     }
                 }
+
+                var renderedValue = !string.IsNullOrEmpty(objDatasourceValue)
+                    ? objDatasourceValue
+                    : combinedValueBuilder.ToString();
 
                 if (hasVbScript)
                 {
@@ -192,57 +244,519 @@ namespace AutoLabel.Core.Migration
                     result.BarcodeObjectCount++;
                     var subType = obj.Attribute("Subtype")?.Value ?? objName;
                     var symbology = MapSymbology(subType);
-                    var is2D = symbology == BarcodeSymbology.QrCode ||
-                               symbology == BarcodeSymbology.DataMatrix ||
-                               symbology == BarcodeSymbology.Gs1DataMatrix;
-                    var elW = is2D ? Math.Min(16.0, maxColWidth) : Math.Min(36.0, maxColWidth);
-                    var elH = is2D ? 16.0 : 8.0;
+                    var is2D = BarcodeElement.Is2DSymbology(symbology);
 
-                    if (yCursor + elH > labelHeightMm - 2.0 && xCursor < labelWidthMm / 2.0)
+                    if (TryMatchEmfBarcode(
+                        emfItems,
+                        emfConsumed,
+                        is2D,
+                        string.IsNullOrEmpty(objHumanReadableValue) ? renderedValue : objHumanReadableValue,
+                        out var matchedBar,
+                        out var matchedHri))
                     {
-                        xCursor = Math.Round((labelWidthMm / 2.0) + 2.0, 2);
-                        yCursor = 3.0;
+                        matchedEmfCount++;
+                        var xMm = matchedBar.XMm;
+                        var yMm = matchedBar.YMm;
+                        var wMm = Math.Max(2.0, matchedBar.WidthMm);
+                        var hMm = Math.Max(2.0, matchedBar.HeightMm);
+
+                        // Preserve exact left-edge XMm and WidthMm from EMF; for 1D barcodes also transfer
+                        // the exact narrow-bar X-dimension measured from EMF BitBlt bars so SkiaLabelRenderer
+                        // renders identical module width and aligns the left edge pixel-accurately.
+                        double? xDimMm = null;
+                        if (!is2D && matchedBar.MinBarWidthMm.HasValue &&
+                            matchedBar.MinBarWidthMm.Value >= 0.08 &&
+                            matchedBar.MinBarWidthMm.Value <= 2.0)
+                        {
+                            xDimMm = matchedBar.MinBarWidthMm.Value;
+                        }
+
+                        var bc = new BarcodeElement
+                        {
+                            Name = objName,
+                            XMm = xMm,
+                            YMm = yMm,
+                            WidthMm = wMm,
+                            HeightMm = hMm,
+                            Symbology = symbology,
+                            XDimensionMm = xDimMm,
+                            ShowHumanReadableText = matchedHri != null,
+                            Segments = segments
+                        };
+
+                        if (matchedHri != null)
+                        {
+                            bc.HriFontFamily = matchedHri.FontFamily;
+                            bc.HriFontSizePt = matchedHri.FontSizePt;
+                            bc.HriIsBold = matchedHri.IsBold;
+                            bc.HriIsItalic = matchedHri.IsItalic;
+                            bc.HriPosition = matchedHri.YMm < matchedBar.YMm ? HriPosition.Top : HriPosition.Bottom;
+                            var topY = Math.Min(matchedBar.YMm, matchedHri.YMm);
+                            var bottomY = Math.Max(matchedBar.YMm + matchedBar.HeightMm, matchedHri.YMm + matchedHri.HeightMm);
+                            bc.YMm = Math.Round(topY, 2, MidpointRounding.AwayFromZero);
+                            bc.HeightMm = Math.Round(Math.Max(2.0, bottomY - topY), 2, MidpointRounding.AwayFromZero);
+                        }
+
+                        result.DraftTemplate.Template.Elements.Add(bc);
+                        if ((hasObjectRef || hasVbScript) && !hasNamedSource)
+                        {
+                            result.DynamicSourceElementIds.Add(bc.Id);
+                        }
                     }
-
-                    result.DraftTemplate.Template.Elements.Add(new BarcodeElement
+                    else
                     {
-                        XMm = xCursor,
-                        YMm = yCursor,
-                        WidthMm = elW,
-                        HeightMm = elH,
-                        Symbology = symbology,
-                        ShowHumanReadableText = !is2D,
-                        Segments = segments
-                    });
-                    yCursor = Math.Round(yCursor + elH + 2.0, 2);
+                        var elW = is2D ? Math.Min(16.0, maxColWidth) : Math.Min(36.0, maxColWidth);
+                        var elH = is2D ? 16.0 : 8.0;
+
+                        AdvanceFallbackCursorIfNeeded(ref xCursor, ref yCursor, elW, elH, labelWidthMm, labelHeightMm);
+
+                        var fallbackBc = new BarcodeElement
+                        {
+                            Name = objName,
+                            XMm = xCursor,
+                            YMm = yCursor,
+                            WidthMm = elW,
+                            HeightMm = elH,
+                            Symbology = symbology,
+                            ShowHumanReadableText = !is2D,
+                            Segments = segments
+                        };
+                        result.DraftTemplate.Template.Elements.Add(fallbackBc);
+                        if ((hasObjectRef || hasVbScript) && !hasNamedSource)
+                        {
+                            result.DynamicSourceElementIds.Add(fallbackBc.Id);
+                        }
+                        yCursor = Math.Round(yCursor + elH + 2.0, 2);
+                    }
                 }
                 else if (objType.IndexOf("Text", StringComparison.OrdinalIgnoreCase) >= 0)
                 {
-                    result.TextObjectCount++;
-                    var elW = Math.Min(36.0, maxColWidth);
-                    var elH = 4.5;
-
-                    if (yCursor + elH > labelHeightMm - 2.0 && xCursor < labelWidthMm / 2.0)
+                    // Skip invisible/empty VBScript-only placeholder text objects when EMF layout is present
+                    if (emfItems.Count > 0 && string.IsNullOrWhiteSpace(renderedValue) && !hasNamedSource)
                     {
-                        xCursor = Math.Round((labelWidthMm / 2.0) + 2.0, 2);
-                        yCursor = 3.0;
+                        continue;
                     }
 
-                    result.DraftTemplate.Template.Elements.Add(new TextElement
+                    result.TextObjectCount++;
+
+                    if (TryMatchEmfText(emfItems, emfConsumed, renderedValue, out var matchedText))
                     {
-                        XMm = xCursor,
-                        YMm = yCursor,
-                        WidthMm = elW,
-                        HeightMm = elH,
-                        FontFamily = "Arial",
-                        FontSizePt = 8,
-                        Segments = segments
-                    });
-                    yCursor = Math.Round(yCursor + elH + 1.2, 2);
+                        matchedEmfCount++;
+                        var xMm = matchedText.XMm;
+                        var yMm = matchedText.YMm;
+                        var widthPad = matchedText.IsMultiLine ? 1.0 : Math.Max(1.5, matchedText.WidthMm * 0.08);
+                        var wMm = Math.Round(Math.Max(2.0, Math.Min(Math.Max(2.0, labelWidthMm - xMm), matchedText.WidthMm + widthPad)), 2, MidpointRounding.AwayFromZero);
+                        var minFontH = matchedText.FontSizePt * 0.3528 * (matchedText.IsMultiLine ? 1.25 : 1.35);
+                        var hMm = Math.Round(Math.Max(matchedText.HeightMm + 0.5, minFontH), 2, MidpointRounding.AwayFromZero);
+                        if (yMm + hMm > labelHeightMm && labelHeightMm - yMm >= 2.0)
+                        {
+                            hMm = Math.Round(labelHeightMm - yMm, 2, MidpointRounding.AwayFromZero);
+                        }
+
+                        var matchedTe = new TextElement
+                        {
+                            Name = objName,
+                            XMm = xMm,
+                            YMm = yMm,
+                            WidthMm = wMm,
+                            HeightMm = hMm,
+                            FontFamily = matchedText.FontFamily,
+                            FontSizePt = matchedText.FontSizePt,
+                            IsBold = matchedText.IsBold,
+                            IsItalic = matchedText.IsItalic,
+                            Rotation = matchedText.Rotation,
+                            WordWrap = matchedText.IsMultiLine,
+                            Segments = segments
+                        };
+                        result.DraftTemplate.Template.Elements.Add(matchedTe);
+                        if ((hasObjectRef || hasVbScript) && !hasNamedSource)
+                        {
+                            result.DynamicSourceElementIds.Add(matchedTe.Id);
+                        }
+                    }
+                    else
+                    {
+                        var elW = Math.Min(36.0, maxColWidth);
+                        var elH = 4.5;
+
+                        AdvanceFallbackCursorIfNeeded(ref xCursor, ref yCursor, elW, elH, labelWidthMm, labelHeightMm);
+
+                        var fallbackTe = new TextElement
+                        {
+                            Name = objName,
+                            XMm = xCursor,
+                            YMm = yCursor,
+                            WidthMm = elW,
+                            HeightMm = elH,
+                            FontFamily = "Arial",
+                            FontSizePt = 8,
+                            Segments = segments
+                        };
+                        result.DraftTemplate.Template.Elements.Add(fallbackTe);
+                        if ((hasObjectRef || hasVbScript) && !hasNamedSource)
+                        {
+                            result.DynamicSourceElementIds.Add(fallbackTe.Id);
+                        }
+                        yCursor = Math.Round(yCursor + elH + 1.2, 2);
+                    }
                 }
             }
 
+            result.LayoutExtracted = matchedEmfCount > 0;
+            if (reconstructDynamicBindings)
+            {
+                ReconstructDynamicVariableBindings(result);
+            }
             return result;
+        }
+
+        /// <summary>
+        /// Reconstructs FieldReference / ObjectValue segments for elements whose BarTender source was a
+        /// Label Object String or VBScript expression (which BTXML evaluates to a literal string without
+        /// exposing the underlying reference graph). Safe to re-run after SDK named substrings are merged.
+        /// </summary>
+        public static void ReconstructDynamicVariableBindings(BtwMigrationDraftResult result)
+        {
+            if (result == null || result.DynamicSourceElementIds.Count == 0)
+            {
+                return;
+            }
+
+            var template = result.DraftTemplate.Template;
+            var lastValues = result.DraftTemplate.RuntimeState.LastManualValues;
+
+            // Build candidate tokens sorted longest-first to avoid partial/short false matches
+            var candidates = new List<(string Sample, DataSegment Segment, string? SourceElementId)>();
+
+            // 1. Named data source fields (minimum length 3 to avoid matching single digits like "1" inside unrelated strings)
+            foreach (var field in template.Fields)
+            {
+                if (field == null || string.IsNullOrWhiteSpace(field.Id)) continue;
+                var val = !string.IsNullOrEmpty(field.DefaultValue)
+                    ? field.DefaultValue!
+                    : (lastValues.TryGetValue(field.Id, out var lv) ? lv : string.Empty);
+                if (!string.IsNullOrEmpty(val) && val.Length >= 3)
+                {
+                    candidates.Add((val, DataSegment.Field(field.Id), null));
+                }
+            }
+
+            // 2. Non-field text elements (e.g. VBScript-derived PN display text) for ObjectValue references (min length 4)
+            foreach (var el in template.Elements)
+            {
+                if (el is TextElement te && te.Segments.Count == 1 && !te.Segments[0].IsFieldReference && !te.Segments[0].IsObjectReference)
+                {
+                    var val = te.Segments[0].Value;
+                    if (!string.IsNullOrEmpty(val) && val.Length >= 4 &&
+                        !val.EndsWith(":", StringComparison.Ordinal) &&
+                        !candidates.Any(c => string.Equals(c.Sample, val, StringComparison.Ordinal)))
+                    {
+                        candidates.Add((val, DataSegment.ObjectRef(te.Id), te.Id));
+                    }
+                }
+            }
+
+            if (candidates.Count == 0)
+            {
+                return;
+            }
+
+            candidates.Sort((a, b) => b.Sample.Length.CompareTo(a.Sample.Length));
+
+            foreach (var el in template.Elements)
+            {
+                if (!result.DynamicSourceElementIds.Contains(el.Id))
+                {
+                    continue;
+                }
+
+                List<DataSegment>? segs = el switch
+                {
+                    TextElement te => te.Segments,
+                    BarcodeElement be => be.Segments,
+                    _ => null
+                };
+                if (segs == null || segs.Count != 1 || segs[0].IsFieldReference || segs[0].IsObjectReference)
+                {
+                    continue;
+                }
+
+                var raw = segs[0].Value;
+                if (string.IsNullOrEmpty(raw))
+                {
+                    continue;
+                }
+
+                var rebuilt = SplitByCandidates(raw, el.Id, candidates);
+                if (rebuilt != null && rebuilt.Any(s => s.IsFieldReference || s.IsObjectReference))
+                {
+                    segs.Clear();
+                    segs.AddRange(rebuilt);
+                }
+            }
+        }
+
+        private static List<DataSegment>? SplitByCandidates(
+            string raw,
+            string selfElementId,
+            List<(string Sample, DataSegment Segment, string? SourceElementId)> candidates)
+        {
+            var matches = new List<(int Start, int Length, DataSegment Segment)>();
+            var occupied = new bool[raw.Length];
+
+            foreach (var cand in candidates)
+            {
+                if (cand.SourceElementId != null && string.Equals(cand.SourceElementId, selfElementId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                int searchFrom = 0;
+                while (searchFrom < raw.Length)
+                {
+                    int idx = raw.IndexOf(cand.Sample, searchFrom, StringComparison.Ordinal);
+                    if (idx < 0) break;
+
+                    bool overlaps = false;
+                    for (int k = idx; k < idx + cand.Sample.Length; k++)
+                    {
+                        if (occupied[k]) { overlaps = true; break; }
+                    }
+
+                    if (!overlaps)
+                    {
+                        for (int k = idx; k < idx + cand.Sample.Length; k++) occupied[k] = true;
+                        matches.Add((idx, cand.Sample.Length, cand.Segment.Clone()));
+                    }
+
+                    searchFrom = idx + cand.Sample.Length;
+                }
+            }
+
+            if (matches.Count == 0)
+            {
+                return null;
+            }
+
+            matches.Sort((a, b) => a.Start.CompareTo(b.Start));
+            var rebuilt = new List<DataSegment>();
+            int cursor = 0;
+            foreach (var m in matches)
+            {
+                if (m.Start > cursor)
+                {
+                    rebuilt.Add(DataSegment.Fixed(raw.Substring(cursor, m.Start - cursor)));
+                }
+                rebuilt.Add(m.Segment);
+                cursor = m.Start + m.Length;
+            }
+
+            if (cursor < raw.Length)
+            {
+                rebuilt.Add(DataSegment.Fixed(raw.Substring(cursor)));
+            }
+
+            return rebuilt;
+        }
+
+        private static void AdvanceFallbackCursorIfNeeded(
+            ref double xCursor,
+            ref double yCursor,
+            double elW,
+            double elH,
+            double labelWidthMm,
+            double labelHeightMm)
+        {
+            if (yCursor + elH > labelHeightMm - 2.0)
+            {
+                var nextX = Math.Round(xCursor + elW + 2.0, 2);
+                if (nextX + Math.Min(elW, 12.0) <= labelWidthMm - 1.0)
+                {
+                    xCursor = nextX;
+                    yCursor = 3.0;
+                }
+                else
+                {
+                    yCursor = Math.Round(Math.Max(1.0, labelHeightMm - elH - 1.0), 2);
+                }
+            }
+        }
+
+        private static bool TryMatchEmfText(
+            List<EmfLayoutItem> items,
+            bool[] consumed,
+            string expectedText,
+            out EmfLayoutItem matched)
+        {
+            matched = null!;
+            if (items.Count == 0 || string.IsNullOrWhiteSpace(expectedText))
+            {
+                return false;
+            }
+
+            var normExpected = expectedText.Trim();
+
+            // Pass 1: exact text match on an unconsumed Text run
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (consumed[i] || items[i].Kind != EmfLayoutItemKind.Text) continue;
+                if (string.Equals(items[i].Text.Trim(), normExpected, StringComparison.Ordinal))
+                {
+                    consumed[i] = true;
+                    matched = items[i];
+                    return true;
+                }
+            }
+
+            // Pass 2: multi-line wrapped text (contiguous unconsumed Text runs that concatenate to expectedText)
+            var compactExpected = RemoveWhitespace(normExpected);
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (consumed[i] || items[i].Kind != EmfLayoutItemKind.Text) continue;
+                var firstCompact = RemoveWhitespace(items[i].Text);
+                if (firstCompact.Length == 0 || !compactExpected.StartsWith(firstCompact, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var sb = new System.Text.StringBuilder(firstCompact);
+                int endIdx = i;
+                while (sb.Length < compactExpected.Length && endIdx + 1 < items.Count)
+                {
+                    var next = items[endIdx + 1];
+                    if (consumed[endIdx + 1] || next.Kind != EmfLayoutItemKind.Text)
+                    {
+                        break;
+                    }
+
+                    var nextCompact = RemoveWhitespace(next.Text);
+                    if (!compactExpected.StartsWith(sb.ToString() + nextCompact, StringComparison.Ordinal))
+                    {
+                        break;
+                    }
+
+                    sb.Append(nextCompact);
+                    endIdx++;
+                }
+
+                if (string.Equals(sb.ToString(), compactExpected, StringComparison.Ordinal))
+                {
+                    double minX = double.MaxValue, minY = double.MaxValue, maxR = double.MinValue, maxB = double.MinValue;
+                    for (int k = i; k <= endIdx; k++)
+                    {
+                        consumed[k] = true;
+                        minX = Math.Min(minX, items[k].XMm);
+                        minY = Math.Min(minY, items[k].YMm);
+                        maxR = Math.Max(maxR, items[k].XMm + items[k].WidthMm);
+                        maxB = Math.Max(maxB, items[k].YMm + items[k].HeightMm);
+                    }
+
+                    matched = new EmfLayoutItem
+                    {
+                        Kind = EmfLayoutItemKind.Text,
+                        Text = expectedText,
+                        XMm = Math.Round(minX, 2, MidpointRounding.AwayFromZero),
+                        YMm = Math.Round(minY, 2, MidpointRounding.AwayFromZero),
+                        WidthMm = Math.Round(Math.Max(1.0, maxR - minX), 2, MidpointRounding.AwayFromZero),
+                        HeightMm = Math.Round(Math.Max(1.0, maxB - minY), 2, MidpointRounding.AwayFromZero),
+                        FontFamily = items[i].FontFamily,
+                        FontSizePt = items[i].FontSizePt,
+                        IsBold = items[i].IsBold,
+                        IsItalic = items[i].IsItalic,
+                        Rotation = items[i].Rotation,
+                        IsMultiLine = endIdx > i
+                    };
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool TryMatchEmfBarcode(
+            List<EmfLayoutItem> items,
+            bool[] consumed,
+            bool is2D,
+            string expectedHri,
+            out EmfLayoutItem matchedBar,
+            out EmfLayoutItem? matchedHri)
+        {
+            matchedBar = null!;
+            matchedHri = null;
+            if (items.Count == 0)
+            {
+                return false;
+            }
+
+            // Prefer matching 2D vs 1D aspect ratio first, then fall back to next available barcode block
+            int chosenIdx = -1;
+            for (int pass = 0; pass < 2 && chosenIdx < 0; pass++)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (consumed[i] || items[i].Kind != EmfLayoutItemKind.Barcode) continue;
+                    if (pass == 0)
+                    {
+                        double ratio = items[i].HeightMm > 0 ? items[i].WidthMm / items[i].HeightMm : 1.0;
+                        bool looks2D = ratio >= 0.65 && ratio <= 1.55;
+                        if (is2D != looks2D) continue;
+                    }
+
+                    chosenIdx = i;
+                    break;
+                }
+            }
+
+            if (chosenIdx < 0)
+            {
+                return false;
+            }
+
+            consumed[chosenIdx] = true;
+            matchedBar = items[chosenIdx];
+
+            // Detect whether an immediately following (or nearby) Text run is this barcode's Human Readable Text
+            if (!is2D && !string.IsNullOrWhiteSpace(expectedHri))
+            {
+                var normHri = RemoveWhitespace(expectedHri);
+                var barL = matchedBar.XMm;
+                var barR = matchedBar.XMm + matchedBar.WidthMm;
+                var barT = matchedBar.YMm;
+                var barB = matchedBar.YMm + matchedBar.HeightMm;
+
+                for (int j = 0; j < items.Count; j++)
+                {
+                    if (consumed[j] || items[j].Kind != EmfLayoutItemKind.Text) continue;
+                    var cand = items[j];
+                    if (!string.Equals(RemoveWhitespace(cand.Text), normHri, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    bool horizontalOverlap = cand.XMm <= barR + 3.0 && (cand.XMm + cand.WidthMm) >= barL - 3.0;
+                    bool verticalClose = (cand.YMm >= barB - 1.0 && cand.YMm <= barB + 5.0) ||
+                                         ((cand.YMm + cand.HeightMm) <= barT + 1.0 && (cand.YMm + cand.HeightMm) >= barT - 5.0);
+                    if (horizontalOverlap && verticalClose)
+                    {
+                        consumed[j] = true;
+                        matchedHri = cand;
+                        break;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static string RemoveWhitespace(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return string.Empty;
+            var sb = new System.Text.StringBuilder(s.Length);
+            for (int i = 0; i < s.Length; i++)
+            {
+                if (!char.IsWhiteSpace(s[i])) sb.Append(s[i]);
+            }
+            return sb.ToString();
         }
 
         private static BarcodeSymbology MapSymbology(string? subType)

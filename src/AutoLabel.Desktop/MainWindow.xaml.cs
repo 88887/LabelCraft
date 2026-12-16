@@ -85,6 +85,12 @@ namespace AutoLabel.Desktop
             public double? CanvasZoomFactor { get; set; }
             public bool IsInitialDefaultDemo { get; set; }
 
+            /// <summary>设计器内存态参考底图 PNG（绝不写入 .albl、绝不参与打印）。</summary>
+            public byte[]? ReferenceUnderlayPngBytes { get; set; }
+            public BitmapImage? ReferenceUnderlayBitmapCache { get; set; }
+            public bool ShowReferenceUnderlay { get; set; }
+            public double ReferenceUnderlayOpacity { get; set; } = 0.28;
+
             public string DisplayTitle
             {
                 get
@@ -196,8 +202,8 @@ namespace AutoLabel.Desktop
             _configService = configService ?? new LocalAppConfigService();
             _fontChecker = fontChecker ?? new SkiaFontChecker();
             _renderer = new SkiaLabelRenderer(_expander, null, _fontChecker);
-            _backend = backend ?? new WindowsDriverPrintBackend(_renderer);
             _logger = logger ?? new FileDiagnosticLogger();
+            _backend = backend ?? new AutoRoutingPrintBackend(_renderer, _logger, _expander);
             _clock = clock ?? SystemClock.Instance;
             _installedPrintersProvider = installedPrintersProvider ?? GetSystemInstalledPrinters;
             _openPrinterPreferencesAction = openPrinterPreferencesAction;
@@ -608,6 +614,66 @@ namespace AutoLabel.Desktop
             return true;
         }
 
+        internal bool OpenTemplateInNewTabFromAi(
+            LabelTemplate template,
+            IReadOnlyDictionary<string, byte[]>? assets,
+            bool activateTab = true)
+        {
+            if (!_isDesignMode || template == null) return false;
+            CancelPendingPlacement(updateStatus: false);
+            CancelActiveCanvasInteraction();
+            CancelInlineTextEdit();
+            SaveActiveTabState();
+
+            var clonedTemplate = AutoLabel.Core.Editing.TemplateEditingHelper.CloneTemplate(template);
+            clonedTemplate.TemplateId = Guid.NewGuid();
+            if (string.IsNullOrWhiteSpace(clonedTemplate.Name))
+            {
+                _untitledTabCounter++;
+                clonedTemplate.Name = $"AI 标签 {_untitledTabCounter}";
+            }
+
+            var loaded = new LoadedTemplate
+            {
+                Template = clonedTemplate
+            };
+            if (assets != null)
+            {
+                foreach (var kv in assets)
+                {
+                    if (kv.Value != null)
+                    {
+                        loaded.Assets[kv.Key] = (byte[])kv.Value.Clone();
+                    }
+                }
+            }
+
+            var newTab = new OpenTemplateTab
+            {
+                Loaded = loaded,
+                FilePath = null,
+                // Empty baseline fingerprint so the new AI-generated tab shows '*' unsaved indicator until user Ctrl+S saves.
+                LoadedDesignFingerprint = string.Empty,
+                UndoRedo = new UndoRedoManager(),
+                SelectedElementId = null,
+                CanvasZoomFactor = null,
+                IsInitialDefaultDemo = false
+            };
+
+            _openTabs.Add(newTab);
+            var newIndex = _openTabs.Count - 1;
+            if (activateTab)
+            {
+                SwitchToTab(newIndex);
+            }
+            else
+            {
+                RefreshTemplateTabsBar();
+            }
+
+            return true;
+        }
+
         private bool CloseTab(int index)
         {
             CancelPendingPlacement(updateStatus: false);
@@ -633,6 +699,7 @@ namespace AutoLabel.Desktop
             CancelInlineTextEdit();
 
             _openTabs.RemoveAt(index);
+            RemoveAiSessionForTab(tab.TabId);
 
             if (_openTabs.Count == 0)
             {
@@ -658,6 +725,8 @@ namespace AutoLabel.Desktop
             SaveActiveTabState();
             PopulateTabsPanel(TemplateTabsPanel);
             PopulateTabsPanel(DailyTemplateTabsPanel);
+            SyncAiSessionToActiveTab();
+            RefreshReferenceUnderlayUi();
         }
 
         private void PopulateTabsPanel(StackPanel? panel)
@@ -2415,6 +2484,7 @@ namespace AutoLabel.Desktop
 
         private void RefreshDesignerGridOverlay()
         {
+            RefreshReferenceUnderlayUi();
             if (DesignerGridOverlay == null) return;
 
             var show = _isDesignMode && _currentLoaded != null && _canvasInteraction.SnapOptions.ShowGrid;
@@ -5111,10 +5181,61 @@ namespace AutoLabel.Desktop
 
             var dlg = CreateMigrationWizardDialog();
             dlg.Owner = this;
-            if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.GeneratedOutputPath))
+            if (dlg.ShowDialog() == true)
             {
-                await OpenTemplateFileAsync(dlg.GeneratedOutputPath);
+                if (!string.IsNullOrWhiteSpace(dlg.GeneratedOutputPath))
+                {
+                    await OpenTemplateFileAsync(dlg.GeneratedOutputPath);
+                }
+                else if (dlg.GeneratedDraft != null)
+                {
+                    OpenMigratedDraftInNewTab(dlg.GeneratedDraft);
+                }
             }
+        }
+
+        internal void OpenMigratedDraftInNewTabForTest(LoadedTemplate draft) => OpenMigratedDraftInNewTab(draft);
+
+        private void OpenMigratedDraftInNewTab(LoadedTemplate draft)
+        {
+            if (draft == null) return;
+
+            CancelActiveCanvasInteraction();
+            CancelInlineTextEdit();
+            SaveActiveTabState();
+
+            _templateSessionVersion++;
+            _currentLoaded = draft;
+            _currentFilePath = null;
+            _loadedDesignFingerprint = null;
+            _undoRedo = new UndoRedoManager();
+            _canvasZoomFactor = null;
+            BindLoadedTemplateToUi();
+
+            var newTab = new OpenTemplateTab
+            {
+                Loaded = _currentLoaded,
+                FilePath = null,
+                LoadedDesignFingerprint = null,
+                UndoRedo = _undoRedo,
+                IsInitialDefaultDemo = false
+            };
+
+            if (_openTabs.Count == 1 && _openTabs[0].IsInitialDefaultDemo && _openTabs[0].FilePath == null)
+            {
+                _openTabs[0] = newTab;
+                _activeTabIndex = 0;
+            }
+            else
+            {
+                _openTabs.Add(newTab);
+                _activeTabIndex = _openTabs.Count - 1;
+            }
+
+            UpdateWindowTitle();
+            RefreshDesignerCanvasZoomLayout();
+            RefreshTemplateTabsBar();
+            StatusBarText.Text = $"已导入迁移草稿至编辑区：{newTab.DisplayTitle}（未保存，按 Ctrl+S 可保存）。";
         }
 
         internal MigrationWizardDialog CreateMigrationWizardDialogForTest() => CreateMigrationWizardDialog();

@@ -89,7 +89,7 @@ namespace AutoLabel.Core.Migration
     /// </summary>
     public sealed class LocalBarTender2016SdkProbe : IBarTenderSdkProbe
     {
-        private const int DefaultTimeoutMs = 30000;
+        private const int DefaultTimeoutMs = 45000;
         private const int KillWaitTimeoutMs = 3000;
         private const int CleanupMaxAttempts = 5;
         private const int CleanupRetryDelayMs = 100;
@@ -151,12 +151,35 @@ namespace AutoLabel.Core.Migration
             {
                 var origin = stream.CanSeek ? stream.Position : 0;
                 if (stream.CanSeek) stream.Position = 0;
-                var header = new byte[64];
+                var header = new byte[256];
                 var read = stream.Read(header, 0, header.Length);
                 if (stream.CanSeek) stream.Position = origin;
-                if (read < 16) return false;
+                if (read < 8) return false;
+
                 var ascii = Encoding.ASCII.GetString(header, 0, read);
-                return ascii.IndexOf("Bar Tender Format File", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (ascii.IndexOf("Bar Tender Format File", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+
+                // UTF-16LE BarTender signature
+                if (read >= 44)
+                {
+                    var utf16 = Encoding.Unicode.GetString(header, 0, read - (read % 2));
+                    if (utf16.IndexOf("Bar Tender Format File", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        return true;
+                    }
+                }
+
+                // OLE Compound Document header (D0 CF 11 E0 A1 B1 1A E1) used by certain BarTender versions
+                if (header[0] == 0xD0 && header[1] == 0xCF && header[2] == 0x11 && header[3] == 0xE0 &&
+                    header[4] == 0xA1 && header[5] == 0xB1 && header[6] == 0x1A && header[7] == 0xE1)
+                {
+                    return true;
+                }
+
+                return false;
             }
             catch
             {
@@ -605,8 +628,15 @@ namespace AutoLabel.Core.Migration
             }
 
             var sdkDll = _sdkAssemblyResolver();
-            if (string.IsNullOrWhiteSpace(sdkDll) || !HasBarTenderBinaryHeader(sourceBtwStream))
+            if (string.IsNullOrWhiteSpace(sdkDll))
             {
+                diagnosticLog?.Invoke("本机未检测到 BarTender 2016 Automation SDK（Seagull.BarTender.Print.dll）。");
+                return false;
+            }
+
+            if (!HasBarTenderBinaryHeader(sourceBtwStream))
+            {
+                diagnosticLog?.Invoke("文件头不符合 BarTender 二进制格式特征，已跳过本机 BarTender SDK 探针。");
                 return false;
             }
 
@@ -645,7 +675,9 @@ namespace AutoLabel.Core.Migration
                 // Strictly stream-copy from the already-verified read-only handle into an isolated temp directory outside the workspace.
                 var tempBtw = Path.Combine(workDir, "copy.btw");
                 var respXml = Path.Combine(workDir, "btxml-response.xml");
+                var btxmlErrTxt = Path.Combine(workDir, "btxml-error.txt");
                 var metaTxt = Path.Combine(workDir, "meta.txt");
+                var layoutEmf = Path.Combine(workDir, "layout.emf");
                 var outPdf = Path.Combine(workDir, "virtual-out.pdf");
                 var scriptPs1 = Path.Combine(workDir, "probe.ps1");
 
@@ -672,10 +704,13 @@ namespace AutoLabel.Core.Migration
 $ErrorActionPreference = 'Stop'
 Add-Type -Path '{sdkDll!.Replace("'", "''")}'
 $engine = New-Object Seagull.BarTender.Print.Engine($true)
+$doc = $null
 try {{
     $doc = $engine.Documents.Open('{tempBtw.Replace("'", "''")}')
     $metaLines = New-Object System.Collections.Generic.List[string]
-    $metaLines.Add('PAGE|' + $doc.PageSetup.LabelWidth + '|' + $doc.PageSetup.LabelHeight)
+    $unitsStr = ''
+    try {{ $unitsStr = [string]$doc.PageSetup.Units }} catch {{ $unitsStr = '' }}
+    $metaLines.Add('PAGE|' + $doc.PageSetup.LabelWidth + '|' + $doc.PageSetup.LabelHeight + '|' + $unitsStr)
     foreach ($s in $doc.SubStrings) {{
         $n = [string]$s.Name
         $v = ([string]$s.Value) -replace ""`r|`n"", ' '
@@ -685,6 +720,31 @@ try {{
     }}
     [System.IO.File]::WriteAllLines('{metaTxt.Replace("'", "''")}', $metaLines, [System.Text.Encoding]::UTF8)
 
+    # Export 300 DPI EMF vector snapshot for exact object coordinates, fonts, styles and barcode HRI visibility.
+    try {{
+        $doc.ExportImageToFile('{layoutEmf.Replace("'", "''")}', [Seagull.BarTender.Print.ImageType]::EMF, [Seagull.BarTender.Print.ColorDepth]::ColorDepth24bit, (New-Object Seagull.BarTender.Print.Resolution(300)), [Seagull.BarTender.Print.OverwriteOptions]::Overwrite) | Out-Null
+    }} catch {{ }}
+
+    # Close opened document before XMLScript opens the same file to avoid handle/lock conflicts.
+    $doc.Close([Seagull.BarTender.Print.SaveOptions]::DoNotSaveChanges)
+    $doc = $null
+
+    $printerName = 'Microsoft Print to PDF'
+    try {{
+        $printers = New-Object Seagull.BarTender.Print.Printers
+        $hasPdf = $false
+        $fallbackPrinter = $null
+        foreach ($p in $printers) {{
+            if ($p.PrinterName -eq 'Microsoft Print to PDF') {{ $hasPdf = $true; break }}
+            if (-not $fallbackPrinter -and $p.IsDefault) {{ $fallbackPrinter = $p.PrinterName }}
+        }}
+        if (-not $hasPdf) {{
+            if ($fallbackPrinter) {{ $printerName = $fallbackPrinter }}
+            elseif ($printers.Count -gt 0) {{ $printerName = $printers[0].PrinterName }}
+        }}
+    }} catch {{ }}
+
+    $escapedPrinterXml = [System.Security.SecurityElement]::Escape($printerName)
     $xmlScript = @""
 <?xml version=""1.0"" encoding=""utf-8""?>
 <XMLScript Version=""2.0"">
@@ -692,7 +752,7 @@ try {{
     <Print ReturnPrintData=""true"" ReturnSummary=""true"" ReturnLabelData=""true"">
       <Format>{escapedTempBtwXml}</Format>
       <PrintSetup>
-        <Printer>Microsoft Print to PDF</Printer>
+        <Printer>$escapedPrinterXml</Printer>
         <PrintToFile>true</PrintToFile>
         <PrintToFileName>{escapedOutPdfXml}</PrintToFileName>
         <EnablePrompting>false</EnablePrompting>
@@ -701,15 +761,21 @@ try {{
   </Command>
 </XMLScript>
 ""@
-    $resp = $engine.XMLScript($xmlScript, [Seagull.BarTender.Print.XMLSourceType]::ScriptString)
-    if (-not [string]::IsNullOrWhiteSpace($resp)) {{
-        $respUtf8 = $resp -replace 'encoding=""utf-16""', 'encoding=""utf-8""'
-        [System.IO.File]::WriteAllText('{respXml.Replace("'", "''")}', $respUtf8, [System.Text.Encoding]::UTF8)
+    try {{
+        $resp = $engine.XMLScript($xmlScript, [Seagull.BarTender.Print.XMLSourceType]::ScriptString)
+        if (-not [string]::IsNullOrWhiteSpace($resp)) {{
+            $respUtf8 = $resp -replace 'encoding=""utf-16""', 'encoding=""utf-8""'
+            [System.IO.File]::WriteAllText('{respXml.Replace("'", "''")}', $respUtf8, [System.Text.Encoding]::UTF8)
+        }}
+    }} catch {{
+        [System.IO.File]::WriteAllText('{btxmlErrTxt.Replace("'", "''")}', ($_.Exception.Message), [System.Text.Encoding]::UTF8)
     }}
-    $doc.Close([Seagull.BarTender.Print.SaveOptions]::DoNotSaveChanges)
 }} finally {{
-    $engine.Stop([Seagull.BarTender.Print.SaveOptions]::DoNotSaveChanges)
-    $engine.Dispose()
+    if ($doc -ne $null) {{
+        try {{ $doc.Close([Seagull.BarTender.Print.SaveOptions]::DoNotSaveChanges) }} catch {{ }}
+    }}
+    try {{ $engine.Stop([Seagull.BarTender.Print.SaveOptions]::DoNotSaveChanges) }} catch {{ }}
+    try {{ $engine.Dispose() }} catch {{ }}
 }}
 ";
                     File.WriteAllText(scriptPs1, psScript, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
@@ -725,9 +791,28 @@ try {{
                     };
                 }
 
+                var stderrBuffer = new StringBuilder();
                 using (var proc = Process.Start(psi))
                 {
                     if (proc == null) return false;
+                    if (psi.RedirectStandardOutput)
+                    {
+                        proc.OutputDataReceived += (_, _) => { };
+                        proc.BeginOutputReadLine();
+                    }
+                    if (psi.RedirectStandardError)
+                    {
+                        proc.ErrorDataReceived += (_, e) =>
+                        {
+                            if (!string.IsNullOrWhiteSpace(e.Data) && stderrBuffer.Length < 512)
+                            {
+                                if (stderrBuffer.Length > 0) stderrBuffer.Append(' ');
+                                stderrBuffer.Append(e.Data.Trim());
+                            }
+                        };
+                        proc.BeginErrorReadLine();
+                    }
+
                     if (!proc.WaitForExit(_timeoutMs))
                     {
                         try
@@ -754,6 +839,16 @@ try {{
                         diagnosticLog?.Invoke($"BarTender 探针执行超时（{_timeoutMs}ms），已中止并降级。");
                         return false;
                     }
+
+                    // Ensure async output/error handlers flush
+                    proc.WaitForExit();
+                    if (proc.ExitCode != 0)
+                    {
+                        var errSummary = stderrBuffer.Length > 0
+                            ? $"（退出码 {proc.ExitCode}）"
+                            : $"（退出码 {proc.ExitCode}）";
+                        diagnosticLog?.Invoke($"BarTender 探针进程异常退出{errSummary}，将尝试读取已提取结果或降级。");
+                    }
                 }
 
                 double pageW = BarTenderTemplateMigrationService.DefaultDraftLabelWidthMm;
@@ -766,40 +861,97 @@ try {{
                 {
                     foreach (var line in File.ReadAllLines(metaTxt, Encoding.UTF8))
                     {
-                        var parts = line.Split(new[] { '|' }, 3);
-                        if (parts.Length >= 3 && parts[0] == "PAGE")
+                        if (line.StartsWith("PAGE|", StringComparison.Ordinal))
                         {
-                            if (double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var w) &&
-                                BarTenderTemplateMigrationService.IsFinitePositive(w))
+                            var parts = line.Split(new[] { '|' }, 4);
+                            var unitFactor = 1.0;
+                            if (parts.Length >= 4 && !string.IsNullOrWhiteSpace(parts[3]))
                             {
-                                pageW = Math.Round(w, 2, MidpointRounding.AwayFromZero);
-                                sdkWidthExtracted = true;
+                                var u = parts[3].Trim();
+                                if (u.IndexOf("Inch", StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    unitFactor = 25.4;
+                                }
+                                else if (u.IndexOf("Centimeter", StringComparison.OrdinalIgnoreCase) >= 0)
+                                {
+                                    unitFactor = 10.0;
+                                }
                             }
-                            if (double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) &&
-                                BarTenderTemplateMigrationService.IsFinitePositive(h))
+
+                            if (parts.Length >= 3)
                             {
-                                pageH = Math.Round(h, 2, MidpointRounding.AwayFromZero);
-                                sdkHeightExtracted = true;
+                                if (double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var w) &&
+                                    BarTenderTemplateMigrationService.IsFinitePositive(w))
+                                {
+                                    pageW = Math.Round(w * unitFactor, 2, MidpointRounding.AwayFromZero);
+                                    sdkWidthExtracted = true;
+                                }
+                                if (double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var h) &&
+                                    BarTenderTemplateMigrationService.IsFinitePositive(h))
+                                {
+                                    pageH = Math.Round(h * unitFactor, 2, MidpointRounding.AwayFromZero);
+                                    sdkHeightExtracted = true;
+                                }
                             }
                         }
-                        else if (parts.Length >= 2 && parts[0] == "FIELD")
+                        else if (line.StartsWith("FIELD|", StringComparison.Ordinal))
                         {
-                            var name = parts[1].Trim();
-                            var val = parts.Length >= 3 ? parts[2] : string.Empty;
-                            if (!string.IsNullOrWhiteSpace(name))
+                            var parts = line.Split(new[] { '|' }, 3);
+                            if (parts.Length >= 2)
                             {
-                                sdkFields.Add((name, val));
+                                var name = parts[1].Trim();
+                                var val = parts.Length >= 3 ? parts[2] : string.Empty;
+                                if (!string.IsNullOrWhiteSpace(name))
+                                {
+                                    sdkFields.Add((name, val));
+                                }
                             }
                         }
                     }
                 }
 
+                string? btxmlErrorNote = null;
+                if (File.Exists(btxmlErrTxt))
+                {
+                    try
+                    {
+                        var rawErr = File.ReadAllText(btxmlErrTxt, Encoding.UTF8).Trim();
+                        if (!string.IsNullOrWhiteSpace(rawErr))
+                        {
+                            btxmlErrorNote = rawErr.Length > 200 ? rawErr.Substring(0, 200) + "..." : rawErr;
+                        }
+                    }
+                    catch
+                    {
+                        // Ignore diagnostic read failure
+                    }
+                }
+
                 var sdkDimsExtracted = sdkWidthExtracted && sdkHeightExtracted;
+                EmfLayoutExtractionResult? emfLayout = null;
+                if (File.Exists(layoutEmf))
+                {
+                    try
+                    {
+                        emfLayout = BtwEmfLayoutExtractor.ExtractFromFile(layoutEmf, pageW, pageH, 300.0);
+                    }
+                    catch (Exception emfEx)
+                    {
+                        diagnosticLog?.Invoke($"BarTender EMF 布局解析失败，已回退默认排版: {emfEx.GetType().Name}");
+                    }
+                }
+
                 BtwMigrationDraftResult result;
                 if (File.Exists(respXml))
                 {
                     var analyzer = new BtwXmlMigrationAnalyzer();
-                    result = analyzer.AnalyzeBtxmlResponseFile(respXml, pageW, pageH, presetDimensionsExtracted: sdkDimsExtracted);
+                    result = analyzer.AnalyzeBtxmlResponseFile(
+                        respXml,
+                        pageW,
+                        pageH,
+                        presetDimensionsExtracted: sdkDimsExtracted,
+                        emfLayout: emfLayout,
+                        reconstructDynamicBindings: false);
                     result.SourceFileName = safeFileName;
                     result.DraftTemplate.Template.Name = Path.GetFileNameWithoutExtension(safeFileName);
                     if (sdkDimsExtracted)
@@ -827,7 +979,18 @@ try {{
                 }
                 else
                 {
+                    diagnosticLog?.Invoke("BarTender 探针未产出 BTXML 响应或页面/字段元数据，已降级。");
                     return false;
+                }
+
+                if (!string.IsNullOrWhiteSpace(btxmlErrorNote))
+                {
+                    result.Risks.Add(new MigrationRiskItem
+                    {
+                        ObjectName = safeFileName,
+                        RiskType = "BtxmlExportFallback",
+                        Description = $"BTXML 对象结构导出未成功（已自动回退至 SDK 字段与页面尺寸提取）：{btxmlErrorNote}"
+                    });
                 }
 
                 // Merge any SDK named substrings not already added from BTXML objects, and seed sample values for preview
@@ -845,9 +1008,20 @@ try {{
                             Id = fieldId,
                             DisplayName = item.Name,
                             SourceType = FieldSourceType.ManualInput,
-                            SdkFieldName = item.Name
+                            SdkFieldName = item.Name,
+                            DefaultValue = string.IsNullOrEmpty(item.Value) ? null : item.Value
                         });
                     }
+                    else if (!string.IsNullOrEmpty(item.Value))
+                    {
+                        var existing = result.DraftTemplate.Template.Fields.FirstOrDefault(
+                            f => string.Equals(f.Id, fieldId, StringComparison.OrdinalIgnoreCase));
+                        if (existing != null && string.IsNullOrEmpty(existing.DefaultValue))
+                        {
+                            existing.DefaultValue = item.Value;
+                        }
+                    }
+
                     if (!string.IsNullOrEmpty(item.Value) &&
                         !result.DraftTemplate.RuntimeState.LastManualValues.ContainsKey(fieldId))
                     {
@@ -855,11 +1029,64 @@ try {{
                     }
                 }
 
+                // Re-run dynamic variable binding reconstruction after SDK-only named fields (e.g. PN) are merged
+                BtwXmlMigrationAnalyzer.ReconstructDynamicVariableBindings(result);
+
+                // If BTXML yielded zero canvas elements (e.g., printer/database error) but SDK extracted named fields,
+                // synthesize starter TextElements so the generated draft is never silently blank.
+                if (result.DraftTemplate.Template.Elements.Count == 0 &&
+                    result.DraftTemplate.Template.Fields.Count > 0)
+                {
+                    var effW = result.DraftTemplate.Template.Page.LabelWidthMm;
+                    var effH = result.DraftTemplate.Template.Page.LabelHeightMm;
+                    var maxColWidth = Math.Max(20.0, (effW / 2.0) - 4.0);
+                    var elW = Math.Min(36.0, maxColWidth);
+                    const double elH = 4.5;
+                    double xCursor = 3.0;
+                    double yCursor = 3.0;
+
+                    foreach (var field in result.DraftTemplate.Template.Fields)
+                    {
+                        if (yCursor + elH > effH - 2.0 && xCursor < effW / 2.0)
+                        {
+                            xCursor = Math.Round((effW / 2.0) + 2.0, 2);
+                            yCursor = 3.0;
+                        }
+
+                        result.DraftTemplate.Template.Elements.Add(new TextElement
+                        {
+                            XMm = xCursor,
+                            YMm = yCursor,
+                            WidthMm = elW,
+                            HeightMm = elH,
+                            FontFamily = "Arial",
+                            FontSizePt = 8,
+                            Segments = new List<DataSegment>
+                            {
+                                DataSegment.Fixed($"{field.DisplayName}: "),
+                                DataSegment.Field(field.Id)
+                            }
+                        });
+                        result.TextObjectCount++;
+                        yCursor = Math.Round(yCursor + elH + 1.2, 2);
+                    }
+
+                    result.Risks.Add(new MigrationRiskItem
+                    {
+                        ObjectName = safeFileName,
+                        RiskType = "SdkFallbackLayout",
+                        Description = $"未能从 BTXML 提取到画布对象，已按 SDK 识别的 {result.DraftTemplate.Template.Fields.Count} 个命名数据源自动生成基础文本占位元素，请在设计器中调整版式并补全条码/图形。"
+                    });
+                }
+
                 draftResult = result;
                 var sizeNote = result.DimensionsExtracted
                     ? $"尺寸 {result.DraftTemplate.Template.Page.LabelWidthMm:0.##}×{result.DraftTemplate.Template.Page.LabelHeightMm:0.##} mm"
                     : "尺寸未提取（草稿默认 80×50 mm）";
-                summaryNote = $"已通过本机 BarTender 2016 SDK 只读副本提取：{sizeNote}、{result.ExtractedNamedDataSources.Count} 个命名数据源、{result.TextObjectCount} 个文字对象、{result.BarcodeObjectCount} 个条码对象；请在设计器中微调位置/字体并确认首批起始号。";
+                var layoutNote = result.LayoutExtracted
+                    ? "并已还原对象坐标、字体/字号与条码可读文字格式"
+                    : "（未提取到矢量布局，已按默认流式排版放置）";
+                summaryNote = $"已通过本机 BarTender 2016 SDK 只读副本提取：{sizeNote}、{result.ExtractedNamedDataSources.Count} 个命名数据源、{result.TextObjectCount} 个文字对象、{result.BarcodeObjectCount} 个条码对象，{layoutNote}；请在设计器中复核并确认首批起始号。";
                 return true;
             }
             catch (Exception ex)
@@ -1027,9 +1254,19 @@ try {{
                     };
                 }
 
+                var probeDiagnostics = new List<string>();
+                Action<string> combinedDiag = msg =>
+                {
+                    if (!string.IsNullOrWhiteSpace(msg))
+                    {
+                        probeDiagnostics.Add(msg);
+                    }
+                    diagnosticLog?.Invoke(msg);
+                };
+
                 var probe = sdkProbe ?? LocalBarTender2016SdkProbe.Instance;
                 if (string.Equals(ext, ".btw", StringComparison.OrdinalIgnoreCase) &&
-                    probe.TryAnalyzeBtw(workingStream, fileName, out var btDraft, out var btNote, workspaceRootToExclude, diagnosticLog) &&
+                    probe.TryAnalyzeBtw(workingStream, fileName, out var btDraft, out var btNote, workspaceRootToExclude, combinedDiag) &&
                     btDraft != null)
                 {
                     btDraft.Risks.Add(new MigrationRiskItem
@@ -1070,11 +1307,14 @@ try {{
                         }
                     }
                 };
+                var diagSuffix = probeDiagnostics.Count > 0
+                    ? $"（诊断：{string.Join("；", probeDiagnostics.Distinct())}）"
+                    : string.Empty;
                 fallbackDraft.Risks.Add(new MigrationRiskItem
                 {
                     ObjectName = fileName,
                     RiskType = "BinaryBtwRequiresBarTender",
-                    Description = "原始 .btw 为二进制格式，当前环境未调用 BarTender 2016 导出 BTXML，无法可靠自动提取版式、尺寸与字段；请在已安装 BarTender 2016 的机器导出 BTXML 副本，或先在向导/参数中显式指定尺寸与首批起始号、生成草稿后再到设计器补全其余字段与版式。"
+                    Description = $"原始 .btw 为二进制格式，当前环境未能通过 BarTender 2016 导出 BTXML，无法可靠自动提取版式、尺寸与字段{diagSuffix}；请在已安装 BarTender 2016 的机器导出 BTXML 副本，或先在向导/参数中显式指定尺寸与首批起始号、生成草稿后再到设计器补全其余字段与版式。"
                 });
 
                 return new BarTenderAnalysisResult

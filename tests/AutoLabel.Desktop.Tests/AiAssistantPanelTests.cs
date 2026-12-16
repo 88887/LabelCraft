@@ -49,7 +49,7 @@ namespace AutoLabel.Desktop.Tests
 
         private static MainWindow CreateWindow(string tempDir, FakePrintBackend backend)
         {
-            return new MainWindow(
+            var win = new MainWindow(
                 repository: new AlblTemplateRepository(),
                 configService: new LocalAppConfigService(Path.Combine(tempDir, "cfg.json")),
                 backend: backend,
@@ -57,6 +57,8 @@ namespace AutoLabel.Desktop.Tests
                 clock: new FixedClock(new DateTime(2026, 12, 16, 12, 0, 0)),
                 logger: new NoOpLogger(),
                 suppressModalDialogs: true);
+            win.SetAiHistoryStoreForTest(Path.Combine(tempDir, "ai-sessions"));
+            return win;
         }
 
         [Fact]
@@ -82,19 +84,19 @@ namespace AutoLabel.Desktop.Tests
                         Assert.Equal(Visibility.Collapsed, aiPanel.Visibility);
                         Assert.NotNull(legacyInspectorProp);
 
-                        // Expand panel: default 360px, bounds 280..480px
+                        // Expand panel: default 360px, bounds 280..1200px
                         win.SetAiAssistantPanelExpanded(true);
                         Assert.True(win.IsAiPanelExpandedForTest);
                         Assert.Equal(Visibility.Visible, aiPanel.Visibility);
                         Assert.Equal(360.0, aiCol.Width.Value, 1);
                         Assert.Equal(280.0, aiCol.MinWidth, 1);
-                        Assert.Equal(480.0, aiCol.MaxWidth, 1);
+                        Assert.Equal(1200.0, aiCol.MaxWidth, 1);
 
                         // Resize clamping to bounds
                         win.SetAiPanelWidthForTest(200.0);
                         Assert.Equal(280.0, aiCol.Width.Value, 1);
-                        win.SetAiPanelWidthForTest(600.0);
-                        Assert.Equal(480.0, aiCol.Width.Value, 1);
+                        win.SetAiPanelWidthForTest(1500.0);
+                        Assert.Equal(1200.0, aiCol.Width.Value, 1);
 
                         // Collapse back
                         win.SetAiAssistantPanelExpanded(false);
@@ -177,7 +179,7 @@ namespace AutoLabel.Desktop.Tests
                         var initialName = win.CurrentTemplateForTest!.Name;
                         var initialCount = win.CurrentTemplateForTest.Elements.Count;
 
-                        var proposal = win.SendAiPromptFromUiAsync("右上角加入公司 Logo").GetAwaiter().GetResult();
+                        var proposal = win.SendAiPromptFromUiAsync("右上角加入公司 Logo", autoApply: false).GetAwaiter().GetResult();
                         Assert.NotNull(proposal);
                         Assert.True(proposal!.CanApply);
 
@@ -247,7 +249,7 @@ namespace AutoLabel.Desktop.Tests
                         });
 
                         // Case 1: Manual edit after proposal generation invalidates stale proposal.
-                        var proposal1 = win.SendAiPromptFromUiAsync("修改标题").GetAwaiter().GetResult();
+                        var proposal1 = win.SendAiPromptFromUiAsync("修改标题", autoApply: false).GetAwaiter().GetResult();
                         Assert.NotNull(proposal1);
                         Assert.True(proposal1!.CanApply);
 
@@ -256,7 +258,7 @@ namespace AutoLabel.Desktop.Tests
                         Assert.Equal("用户手动修改后的标题", win.CurrentTemplateForTest.Name);
 
                         // Case 2: Switching to a newly created document tab invalidates stale proposal from previous tab.
-                        var proposal2 = win.SendAiPromptFromUiAsync("再次修改标题").GetAwaiter().GetResult();
+                        var proposal2 = win.SendAiPromptFromUiAsync("再次修改标题", autoApply: false).GetAwaiter().GetResult();
                         Assert.NotNull(proposal2);
                         Assert.True(proposal2!.CanApply);
 
@@ -288,6 +290,159 @@ namespace AutoLabel.Desktop.Tests
             }
         }
 
+        [Fact]
+        public void SendGateBlocksUnverifiedConfigAndMarkdownRendererBuildsRichBlocks()
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "AutoLabelDesktopAiGate_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                RunOnSta(() =>
+                {
+                    var backend = new FakePrintBackend();
+                    var win = CreateWindow(tempDir, backend);
+                    try
+                    {
+                        win.SetAiAssistantPanelExpanded(true);
+
+                        // 1. Unconfigured / unverified config must disable Send and block prompt submission.
+                        var unverifiedSettings = new AiAssistantSettings
+                        {
+                            EndpointUrl = "https://api.deepseek.com",
+                            Model = "deepseek-chat",
+                            TimeoutSeconds = 60
+                        };
+                        var fakeClient = new StubAiChatClient("{\"message\":\"ok\",\"mode\":\"message\"}");
+                        win.SetAiServicesForTest(fakeClient, settings: unverifiedSettings, autoVerifyConfig: false);
+                        Assert.False(win.IsAiSendEnabledForTest);
+                        var blocked = win.SendAiPromptFromUiAsync("请帮我修改标签").GetAwaiter().GetResult();
+                        Assert.Null(blocked);
+
+                        // 2. Once verified fingerprint matches, Send is enabled.
+                        var verifiedSettings = unverifiedSettings.Clone();
+                        verifiedSettings.VerifiedConfigFingerprint = verifiedSettings.ComputeConnectionFingerprint();
+                        win.SetAiServicesForTest(fakeClient, settings: verifiedSettings, autoVerifyConfig: false);
+                        Assert.True(win.IsAiSendEnabledForTest);
+
+                        // 3. Changing model invalidates fingerprint and blocks Send again.
+                        var tamperedSettings = verifiedSettings.Clone();
+                        tamperedSettings.Model = "deepseek-reasoner";
+                        Assert.False(tamperedSettings.IsConnectionVerified);
+                        win.SetAiServicesForTest(fakeClient, settings: tamperedSettings, autoVerifyConfig: false);
+                        Assert.False(win.IsAiSendEnabledForTest);
+
+                        // 4. Native WPF Markdown renderer builds headings, bold, inline code, table, quote, and code block cleanly.
+                        var md = """
+                        ## 标签解读结果
+
+                        已识别 **80×50 mm** 标签，条码码制为 `Code128`。
+
+                        > 注意：流水号须人工确认。
+
+                        | 字段 | 类型 |
+                        | --- | --- |
+                        | `PN` | 文本 |
+                        | `SN` | 流水号 |
+
+                        ```json
+                        {"name": "示例标签", "widthMm": 80, "ok": true}
+                        ```
+                        """;
+                        var rendered = AutoLabel.Desktop.Services.MarkdownMessageRenderer.CreateMessageView(md) as System.Windows.Controls.StackPanel;
+                        Assert.NotNull(rendered);
+                        Assert.True(rendered!.Children.Count >= 5);
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                });
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+            }
+        }
+
+        [Fact]
+        public void PerTabAiSessionIsolationAndMultiTemplateBatchTabCreation()
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "AutoLabelDesktopAiMulti_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                RunOnSta(() =>
+                {
+                    var backend = new FakePrintBackend();
+                    var win = CreateWindow(tempDir, backend);
+                    try
+                    {
+                        win.SetAiAssistantPanelExpanded(true);
+                        var multiResponse = """
+                        {
+                          "message": "已根据规格书生成 **内盒标** 与 **外箱标** 两张标签",
+                          "mode": "multi_templates",
+                          "templates": [
+                            {
+                              "name": "内盒小标",
+                              "page": { "labelWidthMm": 40, "labelHeightMm": 20 },
+                              "elements": [
+                                { "type": "text", "id": "el_1", "name": "料号", "xMm": 2, "yMm": 2, "widthMm": 34, "heightMm": 6, "fixedValue": "PN-001", "fontSizePt": 8, "bold": true }
+                              ]
+                            },
+                            {
+                              "name": "外箱大标",
+                              "page": { "labelWidthMm": 100, "labelHeightMm": 80 },
+                              "elements": [
+                                { "type": "text", "id": "el_2", "name": "外箱标题", "xMm": 4, "yMm": 4, "widthMm": 80, "heightMm": 10, "fixedValue": "CARTON", "fontSizePt": 14, "bold": true },
+                                { "type": "barcode", "id": "el_3", "name": "DataMatrix码", "xMm": 65, "yMm": 20, "widthMm": 24, "heightMm": 24, "symbology": "DataMatrix", "showHumanReadableText": false, "hriVisibility": "None", "fixedValue": "BOX123456" }
+                              ]
+                            }
+                          ]
+                        }
+                        """;
+                        win.SetAiServicesForTest(new StubAiChatClient(multiResponse), settings: new AiAssistantSettings
+                        {
+                            EndpointUrl = "https://api.deepseek.com",
+                            Model = "deepseek-chat",
+                            TimeoutSeconds = 60
+                        });
+
+                        var initialTabCount = win.OpenTabsCountForTest;
+                        var proposal = win.SendAiPromptFromUiAsync("一次生成内盒标和外箱标").GetAwaiter().GetResult();
+                        Assert.NotNull(proposal);
+                        Assert.Equal(AiProposedActionKind.MultiTemplates, proposal!.ActionKind);
+                        Assert.Equal(2, proposal.CandidateTemplates.Count);
+                        Assert.True(proposal.CanApply);
+
+                        // Default autoApply=true automatically created the 2 new tabs and switched to the first new tab!
+                        Assert.Equal(initialTabCount + 2, win.OpenTabsCountForTest);
+                        Assert.Equal("内盒小标", win.CurrentTemplateForTest!.Name);
+
+                        // Per-Tab isolation: newly created tab has its own clean empty AI history (0 turns),
+                        // while switching back to Tab 0 restores the original 2-turn conversation!
+                        Assert.Equal(0, win.ActiveAiHistoryCountForTest);
+                        Assert.True(win.SwitchToTabForTest(0));
+                        Assert.Equal(2, win.ActiveAiHistoryCountForTest);
+
+                        // Verify local history persistence stored the session cleanly
+                        var store = new AutoLabel.Ai.Storage.AiChatHistoryStore(Path.Combine(tempDir, "ai-sessions"));
+                        var savedSessions = store.LoadAll();
+                        Assert.Single(savedSessions);
+                        Assert.Equal(2, savedSessions[0].Messages.Count);
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                });
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+            }
+        }
+
         private sealed class StubAiChatClient : IAiChatClient
         {
             private readonly string _responseContent;
@@ -298,6 +453,48 @@ namespace AutoLabel.Desktop.Tests
 
             public Task<AiConnectionTestResult> TestConnectionAsync(AiAssistantSettings settings, CancellationToken ct = default) =>
                 Task.FromResult(new AiConnectionTestResult { Succeeded = true, Message = "OK" });
+        }
+
+        [Fact]
+        public void ReferenceUnderlay_MemoryOnlyToggleAndHiddenInDailyPrintMode()
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "AutoLabelDesktopUnderlay_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                RunOnSta(() =>
+                {
+                    var window = CreateWindow(tempDir, new FakePrintBackend());
+                    try
+                    {
+                        var pngBytes = CreateTinyPng();
+
+                        // Attached silently by default (not shown until user toggles)
+                        window.SetActiveTabReferenceUnderlay(pngBytes, showImmediately: false);
+                        Assert.Equal(Visibility.Collapsed, window.DesignerReferenceUnderlayImage.Visibility);
+                        Assert.Equal(Visibility.Visible, window.ClearReferenceUnderlayBtn.Visibility);
+                        Assert.False(window.DesignerReferenceUnderlayImage.IsHitTestVisible);
+
+                        // Turn on overlay
+                        window.SetActiveTabReferenceUnderlay(pngBytes, showImmediately: true);
+                        Assert.Equal(Visibility.Visible, window.DesignerReferenceUnderlayImage.Visibility);
+                        Assert.True(window.ShowReferenceUnderlayCheck.IsChecked == true);
+
+                        // Clear underlay
+                        window.SetActiveTabReferenceUnderlay(null, showImmediately: false);
+                        Assert.Equal(Visibility.Collapsed, window.DesignerReferenceUnderlayImage.Visibility);
+                        Assert.Equal(Visibility.Collapsed, window.ClearReferenceUnderlayBtn.Visibility);
+                    }
+                    finally
+                    {
+                        window.Close();
+                    }
+                });
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
         }
 
         private sealed class FakePrintBackend : IPrintBackend

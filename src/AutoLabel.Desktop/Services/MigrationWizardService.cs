@@ -68,13 +68,7 @@ namespace AutoLabel.Desktop.Services
                 return new MigrationDraftBuildResult(false, null, "请先选择并分析 BarTender 样本副本（.xml 或 .btw）。");
             }
 
-            if (confirmation == null || !confirmation.RisksAndSerialConfirmedByOperator)
-            {
-                return new MigrationDraftBuildResult(
-                    false,
-                    null,
-                    "生成 .albl 草稿前，必须勾选确认已核实风险项、旧流水号含义及首批起始号。");
-            }
+            var opt = confirmation ?? new MigrationDraftConfirmation();
 
             var coreReport = new BarTenderAnalysisResult
             {
@@ -89,18 +83,68 @@ namespace AutoLabel.Desktop.Services
                 coreReport,
                 new BarTenderDraftBuildOptions
                 {
-                    TemplateName = confirmation.TemplateName,
-                    LabelWidthMm = confirmation.LabelWidthMm,
-                    LabelHeightMm = confirmation.LabelHeightMm,
-                    IncludeSerialField = confirmation.IncludeSerialField,
-                    SerialFieldName = confirmation.SerialFieldName,
-                    SerialPrefix = confirmation.SerialPrefix,
-                    SerialSuffix = confirmation.SerialSuffix,
-                    SerialDigitLength = confirmation.SerialDigitLength,
-                    InitialSerialStart = confirmation.ConfirmedFirstSerialStart
+                    TemplateName = opt.TemplateName,
+                    LabelWidthMm = opt.LabelWidthMm,
+                    LabelHeightMm = opt.LabelHeightMm,
+                    IncludeSerialField = opt.IncludeSerialField,
+                    SerialFieldName = opt.SerialFieldName,
+                    SerialPrefix = opt.SerialPrefix,
+                    SerialSuffix = opt.SerialSuffix,
+                    SerialDigitLength = opt.SerialDigitLength,
+                    InitialSerialStart = opt.ConfirmedFirstSerialStart
                 });
 
             return new MigrationDraftBuildResult(built.IsValid, built.Draft, built.ErrorMessage);
+        }
+
+        /// <summary>
+        /// Computes a safe .albl output path in the same directory as the source file.
+        /// Never returns the source path itself and avoids overwriting an existing file by appending a numeric suffix if needed.
+        /// </summary>
+        public static string BuildBesideSourceOutputPath(string sourcePath, string? preferredTemplateName = null)
+        {
+            if (string.IsNullOrWhiteSpace(sourcePath))
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "源文件路径为空，无法确定同路径保存位置。");
+            }
+
+            var fullSource = Path.GetFullPath(sourcePath);
+            var dir = Path.GetDirectoryName(fullSource);
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "无法解析源文件所在目录。");
+            }
+
+            var baseName = string.IsNullOrWhiteSpace(preferredTemplateName)
+                ? Path.GetFileNameWithoutExtension(fullSource)
+                : preferredTemplateName!.Trim();
+            foreach (var invalid in Path.GetInvalidFileNameChars())
+            {
+                baseName = baseName.Replace(invalid, '_');
+            }
+            if (string.IsNullOrWhiteSpace(baseName))
+            {
+                baseName = "MigratedDraft";
+            }
+
+            var candidate = Path.Combine(dir, baseName + ".albl");
+            if (!File.Exists(candidate) &&
+                !string.Equals(Path.GetFullPath(candidate), fullSource, StringComparison.OrdinalIgnoreCase))
+            {
+                return candidate;
+            }
+
+            for (int i = 1; i <= 9999; i++)
+            {
+                var numbered = Path.Combine(dir, $"{baseName}_{i}.albl");
+                if (!File.Exists(numbered) &&
+                    !string.Equals(Path.GetFullPath(numbered), fullSource, StringComparison.OrdinalIgnoreCase))
+                {
+                    return numbered;
+                }
+            }
+
+            return Path.Combine(dir, $"{baseName}_{Guid.NewGuid():N}.albl");
         }
 
         public static async Task<bool> SaveDraftAsync(

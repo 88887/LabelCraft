@@ -820,3 +820,16 @@ REQ-BRAND-01，UI-01/02。资源通过，Win11 100% 实窗及桌面回归 174/17
   - 独立复核 R1～R6：**Codex 6.1 Terra（Medium）** 逐轮核验并闭环 `R1-01`、`R1-02`、`R2-01`、`R4-01`、`R4-02`、`R5-01`、`R5-02`，最终 R6（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ad51dc8e5-faaf-412a-9fbd-6583db5b2d75%3Adelegate-task%3At2-10-review-terra-r6`）结论 **通过（0 阻断，0 建议）**。
 - **文档核对**：PRD、architecture、ADR-0007、ui-coverage/Stitch、task-plan、test-cases、traceability、exec-2026-12-16-t2-10、user-manual（草稿 §6）、deployment-and-migration（草稿 §5）及状态三件套均**已同步**；AGENTS/workflow、docs/reference、CONTEXT、sdk-guide **无影响**。
 - **验证与未执行项**：Win11 `net10.0-windows` 下 `Ai.Tests` **8/8**、`Core.Tests` **86/86**、`Rendering.Tests` **47/47**、`Mcp.Tests` **19/19**、`Desktop.Tests` **169/169**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19**、`scripts/check-docs.ps1` **0 issues** 全通过，证据见 [exec-2026-12-16-t2-12.md](../testing/executions/exec-2026-12-16-t2-12.md)。Windows 10/11 交互实窗、真实在线/内网 LLM 服务、有/无 BarTender 本机实测、跨会话 DPAPI、物理打印及独立整体测试（`TC-E2E-01/02`）未执行，保持「待验证（未结项）」。
+
+## 2026-12-16 — T4.2 驱动对齐、渲染提速与 Zebra ZPL RAW 直发通道（方案 A + 方案 B）：实施与 R3 独立复核通过（0 阻断），待 Zebra 300 DPI 实机复验（未结项）
+
+- **范围与确认**：L3 复杂任务，针对用户反馈 Zebra 300 DPI 实机偏上 1–2 mm 且速度慢于 BarTender，用户于 2026-12-16 明确确认按「方案 A + 方案 B」推进（零 UI/XAML 改动，保护并行工作区 T2.12 未提交改动）。
+- **模型分工与闭环**：原定由 Codex 6.1 Terra（Medium）拆解与复核，因明确提示额度不足至 20:17，按 [AGENTS.md](../../AGENTS.md#model-roles) 自动降级由 **Gemini 4 Carbon（Medium）** 完成拆解与 R1～R3 独立复核（R1 提出 4 P1 + 2 P2，R2 复验 5 项闭环，R3 终审确认 `[P1-04]` 闭环，结论 **通过 PASS，0 阻断**）；开发实现由主线 **Gemini 4 Neon（Medium）** 完成。
+- **验证与证据**：`Core.Tests` **101/101**、`Rendering.Tests` **66/66**（含 `TC-HW-04a`～`04d` 全项）、`Mcp.Tests` **19/19**、`Desktop.Tests` **186/186**、`Sdk.Net472Tests`（`net472` x64 & x86）各 **22/22**（216 图 SHA-256 零漂移）全通过；证据见 [exec-2026-12-16-t4-2.md](../testing/executions/exec-2026-12-16-t4-2.md)。
+- **文档同步**：task-plan（`#t4-2`）、test-cases（`TC-HW-04a`～`04e`）、traceability、executions 及状态三件套已同步；UI/PRD/SDK 契约/参考资料无影响。Zebra 300 DPI 实机尺测与连打速度标定（`TC-HW-04` / `TC-HW-04e`）待实机复验，保持「待验证（未结项）」。
+
+## 2026-12-16 — T4.2-d 补充 TSPL/TSPL2 原生指令直发通道与本机打印机设备档案：实施与 Terra R2 独立复核通过，待 Zebra/TSC 实机复验（未结项）
+
+- **范围与确认**：L3 增量扩展，用户明确确认按「范围 1（零 UI/XAML 改动）」补充 TSPL/TSPL2 原生指令直发与 `config.json` 打印机设备档案，现场含 TSC 实机。
+- **模型分工与闭环**：**Codex 6.1 Terra（Medium）** 负责拆解与 R1～R2 独立复核（R1 提出 `StartPage` 0 字节回退边界 P1 及跨框架核验 P2；R2 实跑预编译产物核验后结论 **通过 PASS**）；主线 **Gemini 4 Neon（Medium）** 负责实现。
+- **验证与证据**：`Core.Tests` **101/101**、`Rendering.Tests` **69/69**（含 `TC-HW-04f`～`04h`）、`Mcp.Tests` **19/19**、`Sdk.Net472Tests`（`net472` x64 & x86）各 **23/23** 全通过；证据见 [exec-2026-12-16-t4-2.md](../testing/executions/exec-2026-12-16-t4-2.md) §6。Zebra 300 DPI 与 TSC 实机验证待补验，保持「待验证（未结项）」。

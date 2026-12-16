@@ -1,9 +1,12 @@
 using System;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Threading;
 using AutoLabel.Core.Errors;
+using AutoLabel.Core.Migration;
 using AutoLabel.Core.Storage;
 using AutoLabel.Desktop.Services;
 using Microsoft.Win32;
@@ -12,14 +15,21 @@ namespace AutoLabel.Desktop.Views
 {
     public partial class MigrationWizardDialog : Window
     {
+        private const int LongRunningHintThresholdSeconds = 3;
+        private static bool _rememberSaveBesideSource;
+
         private readonly ILabelTemplateRepository _repository;
         private readonly ITemplateLockProvider _lockProvider;
         private readonly bool _suppressModalDialogs;
+        private bool _isAnalyzing;
+        private DispatcherTimer? _loadingTimer;
+        private Stopwatch? _loadingStopwatch;
 
         internal MigrationAnalysisReport? CurrentReport { get; private set; }
         public LoadedTemplate? GeneratedDraft { get; private set; }
         public string? GeneratedOutputPath { get; private set; }
         internal string LastErrorMessage { get; private set; } = string.Empty;
+        internal string LastWarningMessage { get; private set; } = string.Empty;
 
         public MigrationWizardDialog(
             ILabelTemplateRepository repository,
@@ -30,67 +40,80 @@ namespace AutoLabel.Desktop.Views
             _repository = repository ?? throw new ArgumentNullException(nameof(repository));
             _lockProvider = lockProvider ?? throw new ArgumentNullException(nameof(lockProvider));
             _suppressModalDialogs = suppressModalDialogs;
+            SaveBesideSourceCheck.IsChecked = _rememberSaveBesideSource;
+            Closed += (_, _) => StopLoadingIndicator();
         }
 
-        private void OnKeyParameterChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        private void OnSaveBesideSourceChanged(object sender, RoutedEventArgs e)
         {
-            if (ConfirmRisksAndSerialCheck != null)
-            {
-                ConfirmRisksAndSerialCheck.IsChecked = false;
-            }
+            _rememberSaveBesideSource = SaveBesideSourceCheck?.IsChecked == true;
         }
 
-        private void OnKeyParameterToggleChanged(object sender, RoutedEventArgs e)
+        private async void OnBrowseSourceClick(object sender, RoutedEventArgs e)
         {
-            if (ConfirmRisksAndSerialCheck != null)
-            {
-                ConfirmRisksAndSerialCheck.IsChecked = false;
-            }
-        }
+            if (_isAnalyzing) return;
 
-        private void OnBrowseSourceClick(object sender, RoutedEventArgs e)
-        {
             var dlg = new OpenFileDialog
             {
                 Title = "选择 BarTender 2016 样本副本（只读）",
                 Filter = "BarTender 迁移源 (*.xml;*.btw)|*.xml;*.btw|所有文件 (*.*)|*.*"
             };
             if (dlg.ShowDialog(this) != true) return;
-            LoadAndAnalyzeSource(dlg.FileName);
+            var loaded = await LoadAndAnalyzeSourceAsync(dlg.FileName);
+            if (loaded &&
+                CurrentReport != null &&
+                CurrentReport.IsBtxmlFormat &&
+                CurrentReport.DraftResult.DraftTemplate.Template.Elements.Count > 0)
+            {
+                // Auto-complete into the editor once structured conversion succeeds
+                var ok = await CompleteMigrationToEditorAsync();
+                if (ok)
+                {
+                    DialogResult = true;
+                }
+            }
         }
 
         internal bool LoadAndAnalyzeSourceForTest(string sourcePath) => LoadAndAnalyzeSource(sourcePath);
 
+        internal Task<bool> LoadAndAnalyzeSourceAsyncForTest(string sourcePath) => LoadAndAnalyzeSourceAsync(sourcePath);
+
+        private async Task<bool> LoadAndAnalyzeSourceAsync(string sourcePath)
+        {
+            if (_isAnalyzing) return false;
+            ClearError();
+            ClearWarning();
+            StartLoadingIndicator(sourcePath);
+            try
+            {
+                var report = await Task.Run(() => MigrationWizardService.AnalyzeSourceReadOnly(sourcePath));
+                ApplyAnalysisReport(report);
+                return true;
+            }
+            catch (AutoLabelException ex)
+            {
+                ShowError(DailyPrintWorkbenchService.SanitizeErrorMessage(ex.ErrorCode, ex.Message));
+                return false;
+            }
+            catch
+            {
+                ShowError("读取迁移样本失败，请确认文件存在且格式正确。");
+                return false;
+            }
+            finally
+            {
+                StopLoadingIndicator();
+            }
+        }
+
         private bool LoadAndAnalyzeSource(string sourcePath)
         {
             ClearError();
+            ClearWarning();
             try
             {
                 var report = MigrationWizardService.AnalyzeSourceReadOnly(sourcePath);
-                CurrentReport = report;
-                ConfirmRisksAndSerialCheck.IsChecked = false;
-                SourcePathBox.Text = report.SourcePath;
-                SourceHashText.Text = $"只读校验 SHA-256：{report.SourceSha256}（原文件保持只读不修改）";
-                SummaryStatsText.Text =
-                    $"文字对象：{report.DraftResult.TextObjectCount} · 条码对象：{report.DraftResult.BarcodeObjectCount} · 命名数据源：{report.DraftResult.ExtractedNamedDataSources.Count}";
-
-                var extractedRows = report.DraftResult.ExtractedNamedDataSources
-                    .Select(ds => $"[命名数据源] {ds} → 人工输入 / SDK:{ds}")
-                    .Concat(report.DraftResult.DraftTemplate.Template.Elements.Select((el, idx) =>
-                        $"[对象 {idx + 1}] {el.GetType().Name.Replace("Element", "")} ({el.WidthMm:0.#}×{el.HeightMm:0.#} mm)"))
-                    .ToList();
-                ExtractedItemsListBox.ItemsSource = extractedRows;
-
-                RisksListBox.ItemsSource = report.DraftResult.Risks
-                    .Select(r => $"[{r.RiskType}] {r.Description}")
-                    .ToList();
-                TemplateNameBox.Text = report.DraftResult.DraftTemplate.Template.Name;
-                var page = report.DraftResult.DraftTemplate.Template.Page;
-                if (page != null && page.LabelWidthMm > 0 && page.LabelHeightMm > 0)
-                {
-                    WidthBox.Text = page.LabelWidthMm.ToString("0.##", CultureInfo.InvariantCulture);
-                    HeightBox.Text = page.LabelHeightMm.ToString("0.##", CultureInfo.InvariantCulture);
-                }
+                ApplyAnalysisReport(report);
                 return true;
             }
             catch (AutoLabelException ex)
@@ -105,7 +128,109 @@ namespace AutoLabel.Desktop.Views
             }
         }
 
+        private void ApplyAnalysisReport(MigrationAnalysisReport report)
+        {
+            CurrentReport = report;
+            SourcePathBox.Text = report.SourcePath;
+            SourceHashText.Text = $"只读校验 SHA-256：{report.SourceSha256}（原文件保持只读不修改）";
+            SummaryStatsText.Text =
+                $"文字对象：{report.DraftResult.TextObjectCount} · 条码对象：{report.DraftResult.BarcodeObjectCount} · 命名数据源：{report.DraftResult.ExtractedNamedDataSources.Count}";
+
+            var extractedRows = report.DraftResult.ExtractedNamedDataSources
+                .Select(ds => $"[命名数据源] {ds} → 人工输入 / SDK:{ds}")
+                .Concat(report.DraftResult.DraftTemplate.Template.Elements.Select((el, idx) =>
+                    $"[对象 {idx + 1}] {el.GetType().Name.Replace("Element", "")} ({el.WidthMm:0.#}×{el.HeightMm:0.#} mm)"))
+                .ToList();
+            ExtractedItemsListBox.ItemsSource = extractedRows;
+
+            RisksListBox.ItemsSource = report.DraftResult.Risks
+                .Select(r => $"[{r.RiskType}] {r.Description}")
+                .ToList();
+            TemplateNameBox.Text = report.DraftResult.DraftTemplate.Template.Name;
+            var page = report.DraftResult.DraftTemplate.Template.Page;
+            if (page != null && page.LabelWidthMm > 0 && page.LabelHeightMm > 0)
+            {
+                WidthBox.Text = page.LabelWidthMm.ToString("0.##", CultureInfo.InvariantCulture);
+                HeightBox.Text = page.LabelHeightMm.ToString("0.##", CultureInfo.InvariantCulture);
+            }
+
+            var elementCount = report.DraftResult.DraftTemplate.Template.Elements.Count;
+            if (string.Equals(report.ParseMode, BarTenderParseModes.FallbackUnparsed, StringComparison.Ordinal) ||
+                elementCount == 0)
+            {
+                var firstRisk = report.DraftResult.Risks.FirstOrDefault()?.Description;
+                var detail = string.IsNullOrWhiteSpace(firstRisk)
+                    ? "未能从样本中提取到可绘制的文字或条码对象，直接生成草稿将得到空白模板。"
+                    : $"未能从样本中提取到可绘制的画布对象（直接生成草稿将为空白模板）。原因：{firstRisk}";
+                ShowWarning(detail);
+            }
+        }
+
+        private void StartLoadingIndicator(string sourcePath)
+        {
+            _isAnalyzing = true;
+            if (BrowseSourceBtn != null) BrowseSourceBtn.IsEnabled = false;
+            if (SaveAsDraftBtn != null) SaveAsDraftBtn.IsEnabled = false;
+            if (GenerateDraftBtn != null) GenerateDraftBtn.IsEnabled = false;
+
+            var fileName = System.IO.Path.GetFileName(sourcePath);
+            var isBtw = string.Equals(System.IO.Path.GetExtension(sourcePath), ".btw", StringComparison.OrdinalIgnoreCase);
+            if (LoadingBannerText != null)
+            {
+                LoadingBannerText.Text = isBtw
+                    ? $"正在调用本机 BarTender 引擎只读解析「{fileName}」，首次启动可能耗时较长，请稍候..."
+                    : $"正在只读解析「{fileName}」，请稍候...";
+            }
+            if (LoadingBanner != null)
+            {
+                LoadingBanner.Visibility = Visibility.Visible;
+            }
+
+            _loadingStopwatch = Stopwatch.StartNew();
+            _loadingTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(1)
+            };
+            _loadingTimer.Tick += (_, _) =>
+            {
+                if (!_isAnalyzing || _loadingStopwatch == null || LoadingBannerText == null) return;
+                var sec = (int)_loadingStopwatch.Elapsed.TotalSeconds;
+                if (sec >= LongRunningHintThresholdSeconds)
+                {
+                    LoadingBannerText.Text =
+                        $"导入解析耗时较长（已等待 {sec} 秒），正在等待 BarTender 引擎完成只读解析「{fileName}」，请耐心稍候，切勿关闭窗口...";
+                }
+            };
+            _loadingTimer.Start();
+        }
+
+        private void StopLoadingIndicator()
+        {
+            _isAnalyzing = false;
+            if (_loadingTimer != null)
+            {
+                _loadingTimer.Stop();
+                _loadingTimer = null;
+            }
+            _loadingStopwatch?.Stop();
+            _loadingStopwatch = null;
+
+            if (LoadingBanner != null) LoadingBanner.Visibility = Visibility.Collapsed;
+            if (BrowseSourceBtn != null) BrowseSourceBtn.IsEnabled = true;
+            if (SaveAsDraftBtn != null) SaveAsDraftBtn.IsEnabled = true;
+            if (GenerateDraftBtn != null) GenerateDraftBtn.IsEnabled = true;
+        }
+
         private async void OnGenerateDraftClick(object sender, RoutedEventArgs e)
+        {
+            var ok = await CompleteMigrationToEditorAsync();
+            if (ok)
+            {
+                DialogResult = true;
+            }
+        }
+
+        private async void OnSaveAsDraftClick(object sender, RoutedEventArgs e)
         {
             var initialDir = System.IO.Path.Combine(AppContext.BaseDirectory, "Templates");
             try { System.IO.Directory.CreateDirectory(initialDir); } catch { }
@@ -127,11 +252,51 @@ namespace AutoLabel.Desktop.Views
             }
         }
 
+        internal Task<bool> CompleteMigrationToEditorForTestAsync()
+            => CompleteMigrationToEditorAsync();
+
         internal Task<bool> TryGenerateAndSaveDraftForTestAsync(string outputAlblPath)
             => TryGenerateAndSaveDraftAsync(outputAlblPath);
 
-        private async Task<bool> TryGenerateAndSaveDraftAsync(string outputAlblPath)
+        private async Task<bool> CompleteMigrationToEditorAsync()
         {
+            if (SaveBesideSourceCheck?.IsChecked == true)
+            {
+                if (CurrentReport == null || string.IsNullOrWhiteSpace(CurrentReport.SourcePath))
+                {
+                    ShowError("请先选择并分析 BarTender 样本副本（.xml 或 .btw）。");
+                    return false;
+                }
+
+                string besidePath;
+                try
+                {
+                    besidePath = MigrationWizardService.BuildBesideSourceOutputPath(
+                        CurrentReport.SourcePath,
+                        TemplateNameBox.Text);
+                }
+                catch (AutoLabelException ex)
+                {
+                    ShowError(DailyPrintWorkbenchService.SanitizeErrorMessage(ex.ErrorCode, ex.Message));
+                    return false;
+                }
+
+                return await TryGenerateAndSaveDraftAsync(besidePath);
+            }
+
+            if (!TryBuildDraftFromInputs(out var draft) || draft == null)
+            {
+                return false;
+            }
+
+            GeneratedDraft = draft;
+            GeneratedOutputPath = null;
+            return true;
+        }
+
+        private bool TryBuildDraftFromInputs(out LoadedTemplate? draft)
+        {
+            draft = null;
             ClearError();
 
             if (!MigrationWizardService.TryParsePositiveDouble(WidthBox.Text, out var widthMm) ||
@@ -171,7 +336,7 @@ namespace AutoLabel.Desktop.Views
                 SerialPrefix = SerialPrefixBox.Text ?? string.Empty,
                 SerialDigitLength = digitLen,
                 ConfirmedFirstSerialStart = serialStart,
-                RisksAndSerialConfirmedByOperator = ConfirmRisksAndSerialCheck.IsChecked == true
+                RisksAndSerialConfirmedByOperator = true
             };
 
             var built = MigrationWizardService.BuildConfirmedDraft(CurrentReport, confirmation);
@@ -181,16 +346,27 @@ namespace AutoLabel.Desktop.Views
                 return false;
             }
 
+            draft = built.Draft;
+            return true;
+        }
+
+        private async Task<bool> TryGenerateAndSaveDraftAsync(string outputAlblPath)
+        {
+            if (!TryBuildDraftFromInputs(out var draft) || draft == null)
+            {
+                return false;
+            }
+
             try
             {
                 await MigrationWizardService.SaveDraftAsync(
                     _repository,
                     _lockProvider,
                     outputAlblPath,
-                    built.Draft,
+                    draft,
                     CurrentReport?.SourcePath ?? string.Empty);
 
-                GeneratedDraft = built.Draft;
+                GeneratedDraft = draft;
                 GeneratedOutputPath = outputAlblPath;
                 return true;
             }
@@ -222,6 +398,20 @@ namespace AutoLabel.Desktop.Views
             LastErrorMessage = string.Empty;
             ErrorBannerText.Text = string.Empty;
             ErrorBanner.Visibility = Visibility.Collapsed;
+        }
+
+        private void ShowWarning(string message)
+        {
+            LastWarningMessage = message;
+            if (WarningBannerText != null) WarningBannerText.Text = message;
+            if (WarningBanner != null) WarningBanner.Visibility = Visibility.Visible;
+        }
+
+        private void ClearWarning()
+        {
+            LastWarningMessage = string.Empty;
+            if (WarningBannerText != null) WarningBannerText.Text = string.Empty;
+            if (WarningBanner != null) WarningBanner.Visibility = Visibility.Collapsed;
         }
     }
 }

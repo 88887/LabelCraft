@@ -612,6 +612,8 @@
                         <CheckBox x:Name="ShowGridCheck" Content="参考网格" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="0,0,5,0" ToolTip="显示参考网格（辅助线绝不打印）" Checked="OnCanvasAssistOptionChanged" Unchecked="OnCanvasAssistOptionChanged"/>
                         <CheckBox x:Name="SnapGridCheck" Content="吸附网格" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="0,0,5,0" ToolTip="拖动时自动吸附到网格" Checked="OnCanvasAssistOptionChanged" Unchecked="OnCanvasAssistOptionChanged"/>
                         <CheckBox x:Name="SnapElementsCheck" Content="吸附元素" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="0,0,4,0" ToolTip="拖动时自动吸附对齐其他元素并显示辅助线" Checked="OnCanvasAssistOptionChanged" Unchecked="OnCanvasAssistOptionChanged"/>
+                        <CheckBox x:Name="ShowReferenceUnderlayCheck" Content="参考底图" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="2,0,2,0" ToolTip="叠加半透明参考图用于 0.1mm 对齐微调（仅内存辅助，绝不保存或打印；无底图时点击可选择图片）" Click="OnReferenceUnderlayToggleClick"/>
+                        <Button x:Name="ClearReferenceUnderlayBtn" Content="×" Width="20" Height="22" Padding="0" Margin="0,0,4,0" Style="{StaticResource ToolbarButtonStyle}" FontSize="12" Foreground="#64748B" Visibility="Collapsed" ToolTip="清除当前标签页的参考底图" Click="OnClearReferenceUnderlayClick"/>
                     </WrapPanel>
                 </DockPanel>
             </Border>
@@ -677,9 +679,9 @@
             <Grid x:Name="DesignerWorkspaceGrid" Grid.Row="2">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="252"/>
-                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*" MinWidth="260"/>
                     <ColumnDefinition x:Name="AiAssistantSplitterCol" Width="0"/>
-                    <ColumnDefinition x:Name="AiAssistantPanelCol" Width="0" MinWidth="0" MaxWidth="480"/>
+                    <ColumnDefinition x:Name="AiAssistantPanelCol" Width="0" MinWidth="0" MaxWidth="1200"/>
                     <ColumnDefinition Width="0"/>
                 </Grid.ColumnDefinitions>
 
@@ -839,6 +841,9 @@
                                 </Grid.Effect>
                                 <Image x:Name="DesignerCanvasImage" Stretch="Uniform"
                                        RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"/>
+                                <Image x:Name="DesignerReferenceUnderlayImage" Stretch="Fill" Opacity="0.28"
+                                       IsHitTestVisible="False" Visibility="Collapsed"
+                                       RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"/>
                                 <Canvas x:Name="DesignerGridOverlay" IsHitTestVisible="False" Visibility="Collapsed" ClipToBounds="True"/>
                                 <Canvas x:Name="DesignerSelectionOverlay" IsHitTestVisible="False" ClipToBounds="False">
                                     <Line x:Name="SnapGuideVerticalLine" Stroke="#0066CC" StrokeThickness="1" StrokeDashArray="3,2" Visibility="Collapsed"/>
@@ -908,12 +913,16 @@
                         BorderThickness="1,0,0,0"
                         AllowDrop="True"
                         DragOver="OnAiPanelDragOver"
-                        Drop="OnAiPanelDrop">
+                        Drop="OnAiPanelDrop"
+                        PreviewKeyDown="OnAiPanelPreviewKeyDown">
                     <DockPanel>
                         <!-- AI Panel Header -->
                         <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,9">
                             <DockPanel>
                                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                    <Button x:Name="AiHistoryToggleBtn" Style="{StaticResource IconToolbarButtonStyle}" Width="26" Height="26" Margin="0,0,3,0" ToolTip="历史对话记录" Click="OnToggleAiHistoryClick">
+                                        <Path Data="M 8,3.2 A 4.8,4.8 0 1 1 3.5,6.3 M 3.5,3.2 V 6.3 H 6.6 M 8,5.2 V 8.2 L 10.2,9.5" Stroke="#334155" StrokeThickness="1.45" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform"/>
+                                    </Button>
                                     <Button x:Name="AiNewChatBtn" Style="{StaticResource IconToolbarButtonStyle}" Width="26" Height="26" Margin="0,0,3,0" ToolTip="新建对话会话" Click="OnAiNewChatClick">
                                         <Path Data="M 8,3 V 13 M 3,8 H 13" Stroke="#334155" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="12" Height="12" Stretch="Uniform"/>
                                     </Button>
@@ -940,13 +949,45 @@
                                 <Border x:Name="AiContextSelectionBorder" Visibility="Collapsed" Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="5" Padding="8,3" Margin="0,0,0,5" HorizontalAlignment="Left">
                                     <TextBlock x:Name="AiContextSelectionText" Text="已选中：无" FontSize="11" Foreground="#0055AA" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
                                 </Border>
-                                <CheckBox x:Name="AiIncludeSnapshotCheck" Content="附带画布截图" IsChecked="True" FontSize="11.5" Foreground="#334155" Margin="0,2,0,0" ToolTip="勾选后将当前画布渲染为 PNG 一并发送给多模态模型"/>
+                                <DockPanel Margin="0,2,0,0">
+                                    <Border x:Name="AiConnectionStatusPill" DockPanel.Dock="Right" Background="#FEF2F2" BorderBrush="#FECACA" BorderThickness="1" CornerRadius="10" Padding="7,1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="AiConnectionStatusText" Text="未连通" FontSize="10.5" FontWeight="SemiBold" Foreground="#991B1B"/>
+                                    </Border>
+                                    <CheckBox x:Name="AiIncludeSnapshotCheck" Content="附带画布截图" IsChecked="True" FontSize="11.5" Foreground="#334155" VerticalAlignment="Center" ToolTip="勾选后将当前画布渲染为 PNG 一并发送给多模态模型（更改后自动保存偏好）" Click="OnAiIncludeSnapshotChanged"/>
+                                </DockPanel>
                             </StackPanel>
+                        </Border>
+
+                        <!-- Collapsible Local History Drawer -->
+                        <Border x:Name="AiHistoryPanel" DockPanel.Dock="Top" Visibility="Collapsed" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="0,0,0,1" Padding="10,8" MaxHeight="240">
+                            <DockPanel>
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                        <Button x:Name="AiHistoryFilterCurrentBtn" Content="当前模板" Height="22" Padding="7,0" FontSize="10.5" Margin="0,0,4,0" Click="OnAiHistoryFilterCurrentClick"/>
+                                        <Button x:Name="AiHistoryFilterAllBtn" Content="全部历史" Height="22" Padding="7,0" FontSize="10.5" Click="OnAiHistoryFilterAllClick"/>
+                                    </StackPanel>
+                                    <TextBlock Text="历史对话" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                    <StackPanel x:Name="AiHistoryListPanel"/>
+                                </ScrollViewer>
+                            </DockPanel>
                         </Border>
 
                         <!-- Bottom Input & Attachment Composer -->
                         <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="10,9">
                             <StackPanel>
+                                <!-- Connection Verification Gate Banner -->
+                                <Border x:Name="AiConnectionGateBanner" Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,7" Visibility="Visible">
+                                    <DockPanel>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                            <Button x:Name="AiRetryProbeBtn" Content="重测" Height="22" Padding="7,0" FontSize="11" Foreground="#334155" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" Margin="0,0,4,0" Visibility="Collapsed" Click="OnRetryAiProbeClick"/>
+                                            <Button Content="去配置" Height="22" Padding="8,0" FontSize="11" FontWeight="SemiBold" Foreground="#0066CC" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" Click="OnOpenAiSettingsClick"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="AiConnectionGateText" Text="AI 接口尚未测试通过，请先完成「测试连接」并保存后使用发送功能。" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </Border>
+
                                 <!-- Pending Attachments Chip List -->
                                 <WrapPanel x:Name="AiPendingAttachmentsPanel" Margin="0,0,0,6" Visibility="Collapsed"/>
 
@@ -962,15 +1003,21 @@
                                          PreviewDragOver="OnAiPanelDragOver"
                                          PreviewDrop="OnAiPanelDrop"
                                          PreviewKeyDown="OnAiPromptInputPreviewKeyDown"
-                                         ToolTip="输入修改指令（Ctrl+Enter 发送），支持拖拽或 Ctrl+V 粘贴图片 / .csv / .json / .albl / .btw"/>
+                                         ToolTip="Enter 或 Ctrl+Enter 发送，Shift+Enter 换行；支持拖拽或直接 Ctrl+V 粘贴图片 / PDF / Word / Excel / 样本 / .btw"/>
 
                                 <!-- Attachment & Send Toolbar -->
                                 <DockPanel Margin="0,7,0,0">
-                                    <Button x:Name="AiSendBtn" DockPanel.Dock="Right" Content="发送" Style="{StaticResource PrimaryButtonStyle}" Height="28" MinWidth="64" Padding="12,0" FontSize="12" Click="OnAiSendClick"/>
+                                    <Button x:Name="AiSendBtn" DockPanel.Dock="Right" Content="发送" Style="{StaticResource PrimaryButtonStyle}" Height="28" MinWidth="64" Padding="12,0" FontSize="12" IsEnabled="False" ToolTip="发送消息 (Enter / Ctrl+Enter)；须先通过 AI 连接测试" Click="OnAiSendClick"/>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Button x:Name="AiAttachRefImageBtn" Content="参考图" Style="{StaticResource CompactToolbarButtonStyle}" Height="26" Padding="7,0" Margin="0,0,4,0" FontSize="11" ToolTip="添加视觉参考图（用于版面仿制/对照修改）" Click="OnAiAttachRefImageClick"/>
-                                        <Button x:Name="AiAttachLogoBtn" Content="插入Logo" Style="{StaticResource CompactToolbarButtonStyle}" Height="26" Padding="7,0" Margin="0,0,4,0" FontSize="11" ToolTip="选择图片注册为本地内嵌 Logo（不传 base64）" Click="OnAiAttachLogoClick"/>
-                                        <Button x:Name="AiAttachFileBtn" Content="文件/.btw" Style="{StaticResource CompactToolbarButtonStyle}" Height="26" Padding="7,0" FontSize="11" ToolTip="添加 .csv/.txt/.json/.albl 样本或 BarTender .btw/.xml 模板（只读解析）" Click="OnAiAttachFileClick"/>
+                                        <Button x:Name="AiAttachBtn" Style="{StaticResource CompactToolbarButtonStyle}" Height="26" Padding="8,0" FontSize="11.5" ToolTip="添加图片、PDF/Word/Excel 文档 (.pdf/.docx/.xlsx)、数据样本 (.csv/.txt/.json/.albl) 或 BarTender 模板 (.btw/.xml)，支持多选与直接复制粘贴/拖拽" Click="OnAiAttachClick">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path Data="M 11.5,3.5 L 5.2,9.8 A 2.6,2.6 0 0 0 8.9,13.5 L 15.2,7.2 A 4,4 0 0 0 9.5,1.5 L 3.2,7.8 A 5.4,5.4 0 0 0 10.8,15.4 L 16.5,9.7"
+                                                      Stroke="#334155" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent"
+                                                      Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="附件" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <TextBlock Text="Enter 发送 · Shift+Enter 换行" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                     </StackPanel>
                                 </DockPanel>
                             </StackPanel>

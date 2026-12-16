@@ -550,5 +550,363 @@ namespace AutoLabel.Core.Tests
                 try { if (Directory.Exists(workspaceDir)) Directory.Delete(workspaceDir, true); } catch { }
             }
         }
+
+        [Fact]
+        public void HasBarTenderBinaryHeader_RecognizesAsciiUtf16AndOleHeaders()
+        {
+            using (var ascii = new MemoryStream(Encoding.ASCII.GetBytes("Bar Tender Format File v2016")))
+            {
+                Assert.True(LocalBarTender2016SdkProbe.HasBarTenderBinaryHeader(ascii));
+            }
+
+            using (var utf16 = new MemoryStream(Encoding.Unicode.GetBytes("Bar Tender Format File v2019")))
+            {
+                Assert.True(LocalBarTender2016SdkProbe.HasBarTenderBinaryHeader(utf16));
+            }
+
+            using (var ole = new MemoryStream(new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0x00, 0x00 }))
+            {
+                Assert.True(LocalBarTender2016SdkProbe.HasBarTenderBinaryHeader(ole));
+            }
+
+            using (var plain = new MemoryStream(Encoding.ASCII.GetBytes("plain random bytes")))
+            {
+                Assert.False(LocalBarTender2016SdkProbe.HasBarTenderBinaryHeader(plain));
+            }
+        }
+
+        [Fact]
+        public void LocalBarTender2016SdkProbe_ConvertsInchesToMmAndSynthesizesElementsWhenBtxmlMissing()
+        {
+            var fakeBtwBytes = Encoding.ASCII.GetBytes("Bar Tender Format File 2016 fallback layout test");
+            var probe = new LocalBarTender2016SdkProbe(
+                timeoutMs: 5000,
+                sdkAssemblyResolver: () => "fake-sdk.dll",
+                processStartInfoFactory: (workDir, _) =>
+                {
+                    File.WriteAllLines(
+                        Path.Combine(workDir, "meta.txt"),
+                        new[]
+                        {
+                            "PAGE|3.15|1.97|Inches",
+                            "FIELD|PART_NO|ABC-001",
+                            "FIELD|QTY|250"
+                        },
+                        Encoding.UTF8);
+                    File.WriteAllText(
+                        Path.Combine(workDir, "btxml-error.txt"),
+                        "Simulated printer unavailable",
+                        Encoding.UTF8);
+
+                    return new ProcessStartInfo
+                    {
+                        FileName = "cmd.exe",
+                        Arguments = "/c exit 0",
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    };
+                });
+
+            using var ms = new MemoryStream(fakeBtwBytes);
+            var ok = probe.TryAnalyzeBtw(ms, "inch_fallback.btw", out var draft, out _);
+
+            Assert.True(ok);
+            Assert.NotNull(draft);
+            Assert.True(draft!.DimensionsExtracted);
+            Assert.Equal(80.01, draft.DraftTemplate.Template.Page.LabelWidthMm, 2);
+            Assert.Equal(50.04, draft.DraftTemplate.Template.Page.LabelHeightMm, 2);
+            Assert.Equal(2, draft.ExtractedNamedDataSources.Count);
+            Assert.Equal(2, draft.DraftTemplate.Template.Elements.Count);
+            Assert.Equal(2, draft.TextObjectCount);
+            Assert.Contains(draft.Risks, r => r.RiskType == "SdkFallbackLayout");
+            Assert.Contains(draft.Risks, r => r.RiskType == "BtxmlExportFallback");
+        }
+
+        [Fact]
+        public void BtwXmlMigrationAnalyzer_SurfacesBtxmlResponseErrorMessages()
+        {
+            const string errorBtxml = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<Response Version=""2.0"">
+  <Command Name=""AutoLabelReadOnlyImport"">
+    <Print>
+      <Message Severity=""Error""><Text>Database connection failed.</Text></Message>
+    </Print>
+  </Command>
+</Response>";
+            var analyzer = new BtwXmlMigrationAnalyzer();
+            using var ms = new MemoryStream(Encoding.UTF8.GetBytes(errorBtxml));
+            var result = analyzer.AnalyzeBtxmlResponseStream(ms, "err.xml");
+
+            Assert.Empty(result.DraftTemplate.Template.Elements);
+            Assert.Contains(result.Risks, r => r.RiskType == "BtxmlError" && r.Description.Contains("Database connection failed"));
+        }
+
+        [Fact]
+        public void BtwEmfLayoutExtractor_AndAnalyzer_PreserveExactCoordinatesFontsAndBarcodeHriVisibility()
+        {
+            const double dpi = 300.0;
+            const double pxPerMm = dpi / 25.4;
+
+            using var emfStream = new MemoryStream();
+            using (var bw = new BinaryWriter(emfStream, Encoding.UTF8, leaveOpen: true))
+            {
+                // Minimal EMR_HEADER (88 bytes)
+                bw.Write(1); // EMR_HEADER
+                bw.Write(88);
+                bw.Write(new byte[80]);
+
+                // Font 1: Arial 11pt Bold
+                WriteEmrFont(bw, ihFont: 1, lfHeight: -46, lfWeight: 700, lfItalic: 0, faceName: "Arial");
+                WriteEmrSelectObject(bw, 1);
+
+                // Text 1 inside canvas: "RoHS" at (65.87, 30.40) mm
+                WriteEmrText(bw,
+                    (int)Math.Round(65.87 * pxPerMm),
+                    (int)Math.Round(30.40 * pxPerMm),
+                    (int)Math.Round(76.28 * pxPerMm),
+                    (int)Math.Round(34.89 * pxPerMm),
+                    "RoHS");
+
+                // Off-canvas helper text (Y < 0): must be filtered out
+                WriteEmrText(bw, 100, -150, 300, -100, "HIDDEN_HELPER");
+
+                // Barcode 1 (1D without HRI): at (4.49, 7.62), 31.50 x 3.89 mm
+                WriteEmrBitBlt(bw,
+                    (int)Math.Round(4.49 * pxPerMm),
+                    (int)Math.Round(7.62 * pxPerMm),
+                    (int)Math.Round(35.99 * pxPerMm),
+                    (int)Math.Round(11.51 * pxPerMm));
+
+                // Barcode 2 (1D WITH HRI below it): at (4.49, 26.75), 14.14 x 3.89 mm
+                WriteEmrBitBlt(bw,
+                    (int)Math.Round(4.49 * pxPerMm),
+                    (int)Math.Round(26.75 * pxPerMm),
+                    (int)Math.Round(18.63 * pxPerMm),
+                    (int)Math.Round(30.64 * pxPerMm));
+
+                // Font 2: 宋体 8pt Regular for HRI
+                WriteEmrFont(bw, ihFont: 2, lfHeight: -33, lfWeight: 400, lfItalic: 0, faceName: "宋体");
+                WriteEmrSelectObject(bw, 2);
+                WriteEmrText(bw,
+                    (int)Math.Round(6.0 * pxPerMm),
+                    (int)Math.Round(31.0 * pxPerMm),
+                    (int)Math.Round(17.0 * pxPerMm),
+                    (int)Math.Round(34.0 * pxPerMm),
+                    "Q12000");
+
+                // Barcode 3 (2D DataMatrix): at (57.83, 12.28), 13.63 x 13.63 mm
+                WriteEmrBitBlt(bw,
+                    (int)Math.Round(57.83 * pxPerMm),
+                    (int)Math.Round(12.28 * pxPerMm),
+                    (int)Math.Round(71.46 * pxPerMm),
+                    (int)Math.Round(25.91 * pxPerMm));
+
+                // EMR_EOF
+                bw.Write(14);
+                bw.Write(20);
+                bw.Write(0);
+                bw.Write(16);
+                bw.Write(20);
+            }
+
+            var emfLayout = BtwEmfLayoutExtractor.ExtractFromBytes(emfStream.ToArray(), 80.01, 50.01, dpi);
+            Assert.Equal(5, emfLayout.Items.Count); // RoHS, BC1, BC2, Q12000(HRI), DM (off-canvas filtered)
+
+            const string btxml = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<Response Version=""2.0"">
+  <PrintData>
+    <Summary><LabelWidth>3150</LabelWidth><LabelHeight>1969</LabelHeight></Summary>
+    <Pages><Page><Label>
+      <Object Name=""文本 21"" Type=""Text"" DatasourceValue=""RoHS"">
+        <SubString Position=""1"" Type=""Screen Data""><Value>RoHS</Value></SubString>
+      </Object>
+      <Object Name=""空文本"" Type=""Text"">
+        <SubString Position=""1"" Type=""Visual Basic Script""><Value/></SubString>
+      </Object>
+      <Object Name=""条形码 1"" Type=""Barcode"" Subtype=""Code 128"" DatasourceValue=""1PBZT52B18BS-TP"">
+        <SubString Position=""1"" Type=""Label Object String""><Value>1PBZT52B18BS-TP</Value></SubString>
+      </Object>
+      <Object Name=""条形码 4"" Type=""Barcode"" Subtype=""Code 128"" DatasourceValue=""Q12000"">
+        <SubString Position=""1"" Type=""Label Object String""><Value>Q12000</Value></SubString>
+      </Object>
+      <Object Name=""条形码 10"" Type=""Barcode"" Subtype=""Data Matrix"" DatasourceValue=""DM-PAYLOAD"">
+        <SubString Position=""1"" Type=""Visual Basic Script""><Value>DM-PAYLOAD</Value></SubString>
+      </Object>
+    </Label></Page></Pages>
+  </PrintData>
+</Response>";
+
+            var analyzer = new BtwXmlMigrationAnalyzer();
+            using var xmlMs = new MemoryStream(Encoding.UTF8.GetBytes(btxml));
+            var result = analyzer.AnalyzeBtxmlResponseStream(xmlMs, "m00001_test.xml", 80.01, 50.01, true, emfLayout);
+
+            Assert.True(result.LayoutExtracted);
+            Assert.Equal(1, result.TextObjectCount); // Empty unnamed text skipped
+            Assert.Equal(3, result.BarcodeObjectCount);
+            Assert.Equal(4, result.DraftTemplate.Template.Elements.Count);
+
+            var rohs = Assert.IsType<TextElement>(result.DraftTemplate.Template.Elements[0]);
+            Assert.Equal("文本 21", rohs.Name);
+            Assert.InRange(rohs.XMm, 65.7, 66.0);
+            Assert.InRange(rohs.YMm, 30.3, 30.5);
+            Assert.Equal("Arial", rohs.FontFamily);
+            Assert.InRange(rohs.FontSizePt, 10.9, 11.2);
+            Assert.True(rohs.IsBold);
+            Assert.False(rohs.WordWrap);
+
+            var bc1 = Assert.IsType<BarcodeElement>(result.DraftTemplate.Template.Elements[1]);
+            Assert.Equal("条形码 1", bc1.Name);
+            Assert.InRange(bc1.XMm, 4.4, 4.6);
+            Assert.InRange(bc1.YMm, 7.5, 7.7);
+            Assert.InRange(bc1.WidthMm, 31.3, 31.7);
+            Assert.InRange(bc1.HeightMm, 3.8, 4.0);
+            Assert.False(bc1.ShowHumanReadableText);
+
+            var bc4 = Assert.IsType<BarcodeElement>(result.DraftTemplate.Template.Elements[2]);
+            Assert.Equal("条形码 4", bc4.Name);
+            Assert.True(bc4.ShowHumanReadableText);
+            Assert.Equal(HriPosition.Bottom, bc4.HriPosition);
+            Assert.Equal("宋体", bc4.HriFontFamily);
+            Assert.InRange(bc4.HeightMm, 7.1, 7.4);
+
+            var dm = Assert.IsType<BarcodeElement>(result.DraftTemplate.Template.Elements[3]);
+            Assert.Equal(BarcodeSymbology.DataMatrix, dm.Symbology);
+            Assert.InRange(dm.XMm, 57.7, 58.0);
+            Assert.InRange(dm.YMm, 12.1, 12.4);
+            Assert.InRange(dm.WidthMm, 13.5, 13.8);
+            Assert.InRange(dm.HeightMm, 13.5, 13.8);
+            Assert.False(dm.ShowHumanReadableText);
+        }
+
+        [Fact]
+        public void BtwXmlMigrationAnalyzer_WithoutEmf_ClampsFallbackLayoutInsideCanvas()
+        {
+            var sb = new StringBuilder();
+            sb.Append(@"<?xml version=""1.0"" encoding=""utf-8""?><Response><PrintData><Summary><LabelWidth>3150</LabelWidth><LabelHeight>1969</LabelHeight></Summary><Pages><Page><Label>");
+            for (int i = 1; i <= 24; i++)
+            {
+                sb.Append($@"<Object Name=""T{i}"" Type=""Text"" DatasourceValue=""Val{i}""><SubString Position=""1"" Type=""Screen Data""><Value>Val{i}</Value></SubString></Object>");
+            }
+            sb.Append("</Label></Page></Pages></PrintData></Response>");
+
+            var analyzer = new BtwXmlMigrationAnalyzer();
+            using var ms = new MemoryStream(Encoding.UTF8.GetBytes(sb.ToString()));
+            var result = analyzer.AnalyzeBtxmlResponseStream(ms, "many.xml");
+
+            Assert.False(result.LayoutExtracted);
+            Assert.Equal(24, result.DraftTemplate.Template.Elements.Count);
+            Assert.All(result.DraftTemplate.Template.Elements, el =>
+            {
+                Assert.True(el.YMm + el.HeightMm <= result.DraftTemplate.Template.Page.LabelHeightMm,
+                    $"Element {el.Name} overflowed bottom: Y={el.YMm}, H={el.HeightMm}");
+            });
+        }
+
+        [Fact]
+        public void BtwXmlMigrationAnalyzer_ReconstructsDynamicFieldAndObjectBindingsForBarcodesAndScripts()
+        {
+            const string btxml = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<Response Version=""2.0"">
+  <PrintData>
+    <Summary><LabelWidth>3150</LabelWidth><LabelHeight>1969</LabelHeight></Summary>
+    <Pages><Page><Label>
+      <Object Name=""文本 10"" Type=""Text"" DatasourceValue=""12000"">
+        <SubString Position=""1"" Sharename=""QTY"" Type=""Screen Data""><Value>12000</Value></SubString>
+      </Object>
+      <Object Name=""条形码 4"" Type=""Barcode"" Subtype=""Code 128"" DatasourceValue=""Q12000"">
+        <SubString Position=""1"" Type=""Label Object String""><Value>Q12000</Value></SubString>
+      </Object>
+      <Object Name=""文本 4"" Type=""Text"" DatasourceValue=""BZT52B18BS-TP"">
+        <SubString Position=""1"" Type=""Visual Basic Script""><Value>BZT52B18BS-TP</Value></SubString>
+      </Object>
+      <Object Name=""条形码 1"" Type=""Barcode"" Subtype=""Code 128"" DatasourceValue=""1PBZT52B18BS-TP"">
+        <SubString Position=""1"" Type=""Label Object String""><Value>1PBZT52B18BS-TP</Value></SubString>
+      </Object>
+    </Label></Page></Pages>
+  </PrintData>
+</Response>";
+
+            var analyzer = new BtwXmlMigrationAnalyzer();
+            using var ms = new MemoryStream(Encoding.UTF8.GetBytes(btxml));
+            var result = analyzer.AnalyzeBtxmlResponseStream(ms, "vars.xml");
+
+            var qtyField = Assert.Single(result.DraftTemplate.Template.Fields);
+            Assert.Equal("12000", qtyField.DefaultValue);
+
+            var bc4 = Assert.IsType<BarcodeElement>(result.DraftTemplate.Template.Elements[1]);
+            Assert.Equal(2, bc4.Segments.Count);
+            Assert.Equal("Q", bc4.Segments[0].Value);
+            Assert.False(bc4.Segments[0].IsFieldReference);
+            Assert.True(bc4.Segments[1].IsFieldReference);
+            Assert.Equal("f_qty", bc4.Segments[1].Value);
+
+            var text4 = Assert.IsType<TextElement>(result.DraftTemplate.Template.Elements[2]);
+            var bc1 = Assert.IsType<BarcodeElement>(result.DraftTemplate.Template.Elements[3]);
+            Assert.Equal(2, bc1.Segments.Count);
+            Assert.Equal("1P", bc1.Segments[0].Value);
+            Assert.True(bc1.Segments[1].IsObjectReference);
+            Assert.Equal(text4.Id, bc1.Segments[1].Value);
+        }
+
+        private static void WriteEmrFont(BinaryWriter bw, int ihFont, int lfHeight, int lfWeight, byte lfItalic, string faceName)
+        {
+            bw.Write(82); // EMR_EXTCREATEFONTINDIRECTW
+            bw.Write(104); // size
+            bw.Write(ihFont);
+            bw.Write(lfHeight); // offset 12
+            bw.Write(0);        // lfWidth (16)
+            bw.Write(0);        // lfEscapement (20)
+            bw.Write(0);        // lfOrientation (24)
+            bw.Write(lfWeight); // lfWeight (28)
+            bw.Write(lfItalic); // lfItalic (32)
+            bw.Write(new byte[7]); // remaining LOGFONT flags up to offset 40
+            var faceBytes = new byte[64];
+            var encoded = Encoding.Unicode.GetBytes(faceName);
+            Buffer.BlockCopy(encoded, 0, faceBytes, 0, Math.Min(encoded.Length, faceBytes.Length));
+            bw.Write(faceBytes); // offset 40..104
+        }
+
+        private static void WriteEmrSelectObject(BinaryWriter bw, int ih)
+        {
+            bw.Write(37); // EMR_SELECTOBJECT
+            bw.Write(12);
+            bw.Write(ih);
+        }
+
+        private static void WriteEmrBitBlt(BinaryWriter bw, int left, int top, int right, int bottom)
+        {
+            bw.Write(76); // EMR_BITBLT
+            bw.Write(40);
+            bw.Write(left);
+            bw.Write(top);
+            bw.Write(right);
+            bw.Write(bottom);
+            bw.Write(new byte[16]);
+        }
+
+        private static void WriteEmrText(BinaryWriter bw, int left, int top, int right, int bottom, string text)
+        {
+            var strBytes = Encoding.Unicode.GetBytes(text);
+            int paddedLen = (strBytes.Length + 3) & ~3;
+            int totalSize = 52 + paddedLen;
+            bw.Write(84); // EMR_EXTTEXTOUTW
+            bw.Write(totalSize);
+            bw.Write(left);
+            bw.Write(top);
+            bw.Write(right);
+            bw.Write(bottom);
+            bw.Write(0); // iGraphicsMode (24)
+            bw.Write(0); // exScale (28)
+            bw.Write(0); // eyScale (32)
+            bw.Write(left); // refX (36)
+            bw.Write(top);  // refY (40)
+            bw.Write(text.Length); // nChars (44)
+            bw.Write(52); // offString (48)
+            bw.Write(strBytes);
+            if (paddedLen > strBytes.Length)
+            {
+                bw.Write(new byte[paddedLen - strBytes.Length]);
+            }
+        }
     }
 }

@@ -88,9 +88,9 @@ namespace AutoLabel.Printing
             _expander = expander ?? new BatchDataExpander();
             _renderer = renderer ?? new SkiaLabelRenderer(_expander, new ZXingBarcodeEncoder(), fontChecker);
             _fontChecker = fontChecker ?? new SkiaFontChecker();
-            _backend = backend ?? new WindowsDriverPrintBackend(_renderer);
-            _clock = clock ?? SystemClock.Instance;
             _logger = logger ?? new FileDiagnosticLogger();
+            _backend = backend ?? new AutoRoutingPrintBackend(_renderer, _logger, _expander);
+            _clock = clock ?? SystemClock.Instance;
             _lockTimeout = lockTimeout ?? TimeSpan.FromSeconds(15);
         }
 
@@ -177,19 +177,24 @@ namespace AutoLabel.Printing
                         ThrowOnTextOverflow = true
                     };
 
-                    // Expand labels & validate each label's text overflow + barcode validity/clarity
+                    // Expand labels & validate each distinct label's text overflow + barcode validity/clarity
                     var allExpanded = new List<ExpandedLabelData>();
                     var batchBuffer = new List<ExpandedLabelData>();
                     var batchSize = request.ResultBatchSize > 0 ? request.ResultBatchSize : 500;
+                    var validatedSignatures = new HashSet<string>(StringComparer.Ordinal);
 
                     foreach (var labelData in _expander.Expand(loaded.Template, loaded.RuntimeState, effectivePlan, _clock))
                     {
                         ct.ThrowIfCancellationRequested();
 
-                        // Render-validate first label and any label with changing serial/date/time
-                        using (_renderer.RenderLabel(loaded.Template, labelData, loaded.Assets, renderValidateOptions))
+                        // Render-validate first label and any label whose resolved content (serial/date/time/segments) changes
+                        var signature = PrintRowRunCompressor.ComputeLabelContentSignature(loaded.Template, _expander, labelData);
+                        if (validatedSignatures.Add(signature))
                         {
-                            // Disposed immediately; validates text overflow & barcode clarity
+                            using (_renderer.RenderLabel(loaded.Template, labelData, loaded.Assets, renderValidateOptions))
+                            {
+                                // Disposed immediately; validates text overflow & barcode clarity
+                            }
                         }
 
                         allExpanded.Add(labelData);

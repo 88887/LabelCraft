@@ -1,11 +1,71 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AutoLabel.Core.Configuration
 {
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public enum PrinterChannelOverride
+    {
+        Auto = 0,
+        ZplRaw = 1,
+        TsplRaw = 2,
+        WindowsDriver = 3
+    }
+
+    public sealed class PrinterProfile
+    {
+        public PrinterChannelOverride ChannelOverride { get; set; } = PrinterChannelOverride.Auto;
+        public double DeviceOffsetXMm { get; set; }
+        public double DeviceOffsetYMm { get; set; }
+        public int? DpiOverride { get; set; }
+        public double? GapMmOverride { get; set; }
+
+        public PrinterProfile Clone() => new PrinterProfile
+        {
+            ChannelOverride = ChannelOverride,
+            DeviceOffsetXMm = DeviceOffsetXMm,
+            DeviceOffsetYMm = DeviceOffsetYMm,
+            DpiOverride = DpiOverride,
+            GapMmOverride = GapMmOverride
+        };
+
+        public static PrinterProfile Sanitize(PrinterProfile? source)
+        {
+            if (source == null)
+            {
+                return new PrinterProfile();
+            }
+
+            var channel = Enum.IsDefined(typeof(PrinterChannelOverride), source.ChannelOverride)
+                ? source.ChannelOverride
+                : PrinterChannelOverride.Auto;
+
+            var dx = IsFinite(source.DeviceOffsetXMm) ? source.DeviceOffsetXMm : 0.0;
+            var dy = IsFinite(source.DeviceOffsetYMm) ? source.DeviceOffsetYMm : 0.0;
+            int? dpi = source.DpiOverride.HasValue && source.DpiOverride.Value > 0 && source.DpiOverride.Value <= 2400
+                ? source.DpiOverride.Value
+                : (int?)null;
+            double? gap = source.GapMmOverride.HasValue && IsFinite(source.GapMmOverride.Value) && source.GapMmOverride.Value >= 0.0 && source.GapMmOverride.Value <= 500.0
+                ? source.GapMmOverride.Value
+                : (double?)null;
+
+            return new PrinterProfile
+            {
+                ChannelOverride = channel,
+                DeviceOffsetXMm = dx,
+                DeviceOffsetYMm = dy,
+                DpiOverride = dpi,
+                GapMmOverride = gap
+            };
+        }
+
+        private static bool IsFinite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
+    }
     public sealed class McpServerSettings
     {
         public const int DefaultPort = 18765;
@@ -39,6 +99,7 @@ namespace AutoLabel.Core.Configuration
         public string ProtectedApiKey { get; set; } = string.Empty;
         public int TimeoutSeconds { get; set; } = DefaultTimeoutSeconds;
         public bool IncludeCanvasSnapshotDefault { get; set; } = true;
+        public string VerifiedConfigFingerprint { get; set; } = string.Empty;
 
         public static bool IsValidTimeoutSeconds(int seconds) =>
             seconds >= MinTimeoutSeconds && seconds <= MaxTimeoutSeconds;
@@ -64,13 +125,35 @@ namespace AutoLabel.Core.Configuration
             !string.IsNullOrWhiteSpace(Model) &&
             IsValidEndpointUrl(EndpointUrl);
 
+        public string ComputeConnectionFingerprint()
+        {
+            if (!IsConfigured)
+            {
+                return string.Empty;
+            }
+
+            var normalizedEndpoint = (EndpointUrl ?? string.Empty).Trim().TrimEnd('/').ToLowerInvariant();
+            var normalizedModel = (Model ?? string.Empty).Trim();
+            var protectedKey = (ProtectedApiKey ?? string.Empty).Trim();
+            var raw = $"{normalizedEndpoint}|{normalizedModel}|{protectedKey}";
+            using var sha = SHA256.Create();
+            var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(raw));
+            return BitConverter.ToString(hash).Replace("-", string.Empty);
+        }
+
+        public bool IsConnectionVerified =>
+            IsConfigured &&
+            !string.IsNullOrWhiteSpace(VerifiedConfigFingerprint) &&
+            string.Equals(VerifiedConfigFingerprint.Trim(), ComputeConnectionFingerprint(), StringComparison.OrdinalIgnoreCase);
+
         public AiAssistantSettings Clone() => new AiAssistantSettings
         {
             EndpointUrl = EndpointUrl ?? string.Empty,
             Model = Model ?? string.Empty,
             ProtectedApiKey = ProtectedApiKey ?? string.Empty,
             TimeoutSeconds = TimeoutSeconds,
-            IncludeCanvasSnapshotDefault = IncludeCanvasSnapshotDefault
+            IncludeCanvasSnapshotDefault = IncludeCanvasSnapshotDefault,
+            VerifiedConfigFingerprint = VerifiedConfigFingerprint ?? string.Empty
         };
     }
 
@@ -80,6 +163,7 @@ namespace AutoLabel.Core.Configuration
         public List<string> RecentTemplates { get; set; } = new List<string>();
         public McpServerSettings Mcp { get; set; } = new McpServerSettings();
         public AiAssistantSettings Ai { get; set; } = new AiAssistantSettings();
+        public Dictionary<string, PrinterProfile> PrinterProfiles { get; set; } = new Dictionary<string, PrinterProfile>(StringComparer.OrdinalIgnoreCase);
     }
 
     public sealed class LocalAppConfigService
@@ -145,6 +229,16 @@ namespace AutoLabel.Core.Configuration
                 {
                     cfg.Ai.TimeoutSeconds = AiAssistantSettings.DefaultTimeoutSeconds;
                 }
+                var normalizedProfiles = new Dictionary<string, PrinterProfile>(StringComparer.OrdinalIgnoreCase);
+                if (cfg.PrinterProfiles != null)
+                {
+                    foreach (var kv in cfg.PrinterProfiles)
+                    {
+                        if (string.IsNullOrWhiteSpace(kv.Key)) continue;
+                        normalizedProfiles[kv.Key.Trim()] = PrinterProfile.Sanitize(kv.Value);
+                    }
+                }
+                cfg.PrinterProfiles = normalizedProfiles;
                 return cfg;
             }
             catch (Errors.AutoLabelException)
@@ -285,6 +379,47 @@ namespace AutoLabel.Core.Configuration
                 TimeoutSeconds = settings.TimeoutSeconds,
                 IncludeCanvasSnapshotDefault = settings.IncludeCanvasSnapshotDefault
             };
+            Save(cfg);
+        }
+
+        public PrinterProfile? TryGetPrinterProfile(string? printerName)
+        {
+            if (string.IsNullOrWhiteSpace(printerName))
+            {
+                return null;
+            }
+
+            try
+            {
+                var cfg = Load();
+                if (cfg.PrinterProfiles != null &&
+                    cfg.PrinterProfiles.TryGetValue(printerName!.Trim(), out var profile) &&
+                    profile != null)
+                {
+                    return PrinterProfile.Sanitize(profile);
+                }
+            }
+            catch
+            {
+                // Do not block printing if optional local config cannot be read; fall back to auto detection.
+            }
+
+            return null;
+        }
+
+        public void SavePrinterProfile(string printerName, PrinterProfile profile)
+        {
+            if (string.IsNullOrWhiteSpace(printerName))
+            {
+                throw new Errors.AutoLabelException(
+                    Errors.AutoLabelErrorCode.InvalidArgument,
+                    "打印机名称不能为空。");
+            }
+            if (profile == null) throw new ArgumentNullException(nameof(profile));
+
+            var cfg = Load();
+            cfg.PrinterProfiles ??= new Dictionary<string, PrinterProfile>(StringComparer.OrdinalIgnoreCase);
+            cfg.PrinterProfiles[printerName.Trim()] = PrinterProfile.Sanitize(profile);
             Save(cfg);
         }
     }

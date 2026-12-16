@@ -1,20 +1,25 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using AutoLabel.Ai.Client;
 using AutoLabel.Ai.Models;
 using AutoLabel.Ai.Security;
+using AutoLabel.Core.Batch;
 using AutoLabel.Core.Configuration;
 using AutoLabel.Core.Diagnostics;
 using AutoLabel.Core.Editing;
 using AutoLabel.Core.Errors;
 using AutoLabel.Core.Models;
 using AutoLabel.Core.Validation;
+using AutoLabel.Rendering;
 using AutoLabel.Rendering.Fonts;
+using SkiaSharp;
 
 namespace AutoLabel.Ai.Services
 {
@@ -26,17 +31,20 @@ namespace AutoLabel.Ai.Services
         private readonly ILabelValidator _validator;
         private readonly IFontChecker _fontChecker;
         private readonly IDiagnosticLogger _logger;
+        private readonly ILabelRenderer? _renderer;
 
         public AiLabelAssistantService(
             IAiChatClient chatClient,
             ILabelValidator? validator = null,
             IFontChecker? fontChecker = null,
-            IDiagnosticLogger? logger = null)
+            IDiagnosticLogger? logger = null,
+            ILabelRenderer? renderer = null)
         {
             _chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
             _validator = validator ?? new LabelValidator();
             _fontChecker = fontChecker ?? new AllowAllFontChecker();
             _logger = logger ?? NoOpDiagnosticLogger.Instance;
+            _renderer = renderer;
         }
 
         public async Task<AiEditProposal> GenerateProposalAsync(
@@ -95,7 +103,7 @@ namespace AutoLabel.Ai.Services
 
             var messages = new List<AiChatMessage>
             {
-                AiChatMessage.TextMessage("system", BuildSystemPrompt())
+                AiChatMessage.TextMessage("system", BuildSystemPrompt(settings.Model))
             };
 
             // Include limited recent conversation turns (text only, sanitized).
@@ -146,7 +154,61 @@ namespace AutoLabel.Ai.Services
 
                 if (attempt.Succeeded && (attempt.ActionKind == AiProposedActionKind.MessageOnly || attempt.Validation.IsValid))
                 {
-                    return attempt;
+                    var primaryRef = context.Attachments.FirstOrDefault(a =>
+                        a.Kind == AiAttachmentKind.ReferenceImage &&
+                        ((a.CroppedReferencePngBytes != null && a.CroppedReferencePngBytes.Length > 0) ||
+                         (a.ImageBytes != null && a.ImageBytes.Length > 0)));
+                    var primaryRefPng = primaryRef?.CroppedReferencePngBytes ?? primaryRef?.ImageBytes;
+                    attempt.PrimaryReferenceUnderlayPng = primaryRefPng;
+
+                    // Scheme 2: Render-vs-Original 2-image visual self-critique refinement (1 extra pass, best-effort fallback).
+                    AiEditProposal finalProposal = attempt;
+                    if (_renderer != null &&
+                        primaryRefPng != null &&
+                        primaryRefPng.Length > 0 &&
+                        attempt.CandidateTemplate != null &&
+                        (attempt.ActionKind == AiProposedActionKind.ReplaceTemplate || attempt.ActionKind == AiProposedActionKind.Patch))
+                    {
+                        var refined = await TryVisualSelfRefinementAsync(
+                            attempt,
+                            chatResp.Content,
+                            primaryRefPng,
+                            context,
+                            btAttachment,
+                            baseAssets,
+                            messages,
+                            settings,
+                            ct).ConfigureAwait(false);
+                        if (refined != null)
+                        {
+                            refined.AutoCorrectionRoundsUsed = attempt.AutoCorrectionRoundsUsed;
+                            refined.MigrationRisks = migrationRisks;
+                            refined.BarTenderParseMode = btAttachment?.BarTenderAnalysis?.ParseMode;
+                            refined.BarTenderSourceSha256 = btAttachment?.BarTenderAnalysis?.SourceSha256;
+                            refined.PrimaryReferenceUnderlayPng = primaryRefPng;
+                            refined.VisualRefinementApplied = true;
+                            finalProposal = refined;
+                        }
+                    }
+
+                    // Automated Scheme 4: Pure-local deterministic pixel-snap alignment against cropped reference image.
+                    if (primaryRef != null &&
+                        finalProposal.CandidateTemplate != null &&
+                        (finalProposal.ActionKind == AiProposedActionKind.ReplaceTemplate || finalProposal.ActionKind == AiProposedActionKind.Patch))
+                    {
+                        var aligned = ReferenceImagePixelAligner.AlignTemplateToReference(
+                            finalProposal.CandidateTemplate,
+                            primaryRef,
+                            cand => ValidateCandidateTemplate(cand, finalProposal.CandidateAssets).IsValid);
+                        if (aligned.TotalAlignedCount > 0)
+                        {
+                            finalProposal.CandidateTemplate = aligned.AlignedTemplate;
+                            finalProposal.PixelAlignedElementCount = aligned.TotalAlignedCount;
+                            _logger.LogInfo("AiAssistant", $"Pixel-snap aligner calibrated {aligned.BarcodesLockedCount} barcode(s) and {aligned.TextsAlignedCount} text element(s) to reference pixels.");
+                        }
+                    }
+
+                    return finalProposal;
                 }
 
                 lastProposal = attempt;
@@ -173,6 +235,129 @@ namespace AutoLabel.Ai.Services
                 BarTenderParseMode = btAttachment?.BarTenderAnalysis?.ParseMode,
                 BarTenderSourceSha256 = btAttachment?.BarTenderAnalysis?.SourceSha256
             };
+        }
+
+        private async Task<AiEditProposal?> TryVisualSelfRefinementAsync(
+            AiEditProposal baselineProposal,
+            string baselineRawContent,
+            byte[] croppedReferencePng,
+            AiEditContext context,
+            AiAttachmentItem? btAttachment,
+            Dictionary<string, byte[]> baseAssets,
+            List<AiChatMessage> conversationMessages,
+            AiAssistantSettings settings,
+            CancellationToken ct)
+        {
+            if (_renderer == null || baselineProposal.CandidateTemplate == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var renderedPng = RenderCandidatePreviewPng(baselineProposal.CandidateTemplate, baselineProposal.CandidateAssets);
+                if (renderedPng == null || renderedPng.Length == 0)
+                {
+                    return null;
+                }
+
+                var refineMessages = new List<AiChatMessage>(conversationMessages)
+                {
+                    AiChatMessage.TextMessage("assistant", baselineRawContent)
+                };
+
+                var pageW = baselineProposal.CandidateTemplate.Page.LabelWidthMm;
+                var pageH = baselineProposal.CandidateTemplate.Page.LabelHeightMm;
+                var critiqueMsg = new AiChatMessage { Role = "user" };
+                critiqueMsg.Parts.Add(AiChatContentPart.FromText(
+                    $"## 视觉自检精修（双图 1:1 对照 · 画布 {pageW:0.#}×{pageH:0.#}mm）\n" +
+                    "下面附带两张图片：\n" +
+                    "- **第 1 张**：已去边裁正的原始参考标签图。\n" +
+                    "- **第 2 张**：你上一轮生成的候选模板在本地实际渲染出的效果图。\n\n" +
+                    "请逐项对比两张图的几何尺寸、对齐与完整性：\n" +
+                    "1. **完整性核查**：严禁遗漏或删除第 1 张原图中的任何一维码、二维码或文字行（逐一核对数量）；\n" +
+                    "2. **条码码制与尺寸**：保持与原图及本地量尺完全一致的码制（DataMatrix 绝不可改为 QrCode），调整 xMm、yMm、widthMm、heightMm，且 1D 条码 widthMm 尽量紧贴实际条码宽度以避免居中留白造成左偏；\n" +
+                    "3. **对齐与字号**：同列元素严格共用相同 xMm 左对齐，同行左右元素共用相同 yMm 对齐；修正偏大/偏小或折行的文字；\n" +
+                    "4. 严禁引入重叠或越界（无 HRI 条码保持 showHumanReadableText=false 且 hriVisibility=\"None\"）；\n" +
+                    "5. 直接输出微调后的完整协议 JSON（使用 mode=\"replace\" 返回完整 template）。"));
+                critiqueMsg.Parts.Add(AiChatContentPart.FromImage(croppedReferencePng, "image/png"));
+                critiqueMsg.Parts.Add(AiChatContentPart.FromImage(renderedPng, "image/png"));
+                refineMessages.Add(critiqueMsg);
+
+                _logger.LogInfo("AiAssistant", "Running Scheme-2 visual self-critique refinement pass (original vs rendered preview).");
+
+                var refineResp = await _chatClient.SendChatAsync(
+                    new AiChatRequest { Messages = refineMessages, Temperature = 0.1 },
+                    settings,
+                    ct).ConfigureAwait(false);
+
+                if (!refineResp.Succeeded || string.IsNullOrWhiteSpace(refineResp.Content))
+                {
+                    _logger.LogInfo("AiAssistant", "Visual self-critique refinement skipped: chat call failed; keeping validated baseline.");
+                    return null;
+                }
+
+                var refined = EvaluateModelOutput(
+                    refineResp.Content,
+                    context.CurrentTemplate,
+                    btAttachment?.BarTenderInitialDraft,
+                    baseAssets);
+
+                if (refined.Succeeded &&
+                    refined.Validation.IsValid &&
+                    refined.CandidateTemplate != null &&
+                    (refined.ActionKind == AiProposedActionKind.ReplaceTemplate || refined.ActionKind == AiProposedActionKind.Patch))
+                {
+                    _logger.LogInfo("AiAssistant", "Visual self-critique refinement succeeded and passed validation.");
+                    return refined;
+                }
+
+                _logger.LogInfo("AiAssistant", "Visual self-critique refinement did not pass validation; keeping validated baseline.");
+                return null;
+            }
+            catch (Exception ex) when (!(ex is OperationCanceledException))
+            {
+                _logger.LogInfo("AiAssistant", $"Visual self-critique refinement fallback due to exception: {AiDiagnosticSanitizer.SanitizeText(ex.Message, "unknown")}");
+                return null;
+            }
+        }
+
+        private byte[]? RenderCandidatePreviewPng(LabelTemplate template, Dictionary<string, byte[]>? assets)
+        {
+            if (_renderer == null) return null;
+            var expanded = new ExpandedLabelData();
+            foreach (var field in template.Fields)
+            {
+                if (!string.IsNullOrWhiteSpace(field.SdkFieldName))
+                {
+                    expanded.FieldValues[field.SdkFieldName] = !string.IsNullOrWhiteSpace(field.DefaultValue)
+                        ? field.DefaultValue
+                        : field.DisplayName;
+                }
+            }
+
+            using var bmp = _renderer.RenderLabel(
+                template,
+                expanded,
+                assets ?? new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase),
+                new RenderOptions
+                {
+                    Dpi = 150,
+                    Mode = RenderMode.Preview,
+                    ThrowOnTextOverflow = false,
+                    ThrowOnMissingFont = false,
+                    ThrowOnLowBarcodeClarity = false,
+                    ThrowOnBarcodeDataInvalid = false,
+                    AllowEmptyBarcodePlaceholder = true
+                });
+            if (bmp == null || bmp.Width <= 0 || bmp.Height <= 0)
+            {
+                return null;
+            }
+
+            using var img = SKImage.FromBitmap(bmp);
+            using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+            return data.ToArray();
         }
 
         private AiEditProposal EvaluateModelOutput(
@@ -221,7 +406,17 @@ namespace AutoLabel.Ai.Services
 
                 var hasPatch = TryGetObjectProp(root, "patch", out var patchElem);
                 var hasTemplate = TryGetObjectProp(root, "template", out var templateElem);
+                var hasTemplates = TryGetArrayProp(root, "templates", out var templatesElem) && templatesElem.GetArrayLength() > 0;
 
+                if (mode == "message_only" || (string.IsNullOrEmpty(mode) && !hasPatch && !hasTemplate && !hasTemplates))
+                {
+                    return new AiEditProposal
+                    {
+                        Succeeded = true,
+                        AssistantMessage = AiDiagnosticSanitizer.SanitizeText(assistantMessage, assistantMessage, maxLength: 1500),
+                        ActionKind = AiProposedActionKind.MessageOnly
+                    };
+                }
                 if (mode == "patch" || (string.IsNullOrEmpty(mode) && hasPatch))
                 {
                     if (!hasPatch)
@@ -238,7 +433,8 @@ namespace AutoLabel.Ai.Services
                             ? TemplateEditingHelper.CloneTemplate(barTenderInitialDraft)
                             : new LabelTemplate { Name = "AI 新建模板" });
 
-                    TemplateEditingHelper.ApplyPatch(baseTemplate, patchElem);
+                    var normalizedPatchElem = NormalizeJsonForAiDeserialization(patchElem);
+                    TemplateEditingHelper.ApplyPatch(baseTemplate, normalizedPatchElem, allowUnmappedProperties: true);
                     TemplateEditingHelper.NormalizeIdsAndFieldNames(baseTemplate);
 
                     candidate = baseTemplate;
@@ -258,13 +454,22 @@ namespace AutoLabel.Ai.Services
                     LabelTemplate? parsed;
                     try
                     {
-                        parsed = JsonSerializer.Deserialize<LabelTemplate>(templateElem.GetRawText(), TemplateEditingHelper.InputJsonOptions);
+                        var normalizedTemplateJson = NormalizeJsonForAiDeserialization(templateElem).GetRawText();
+                        parsed = JsonSerializer.Deserialize<LabelTemplate>(normalizedTemplateJson, TemplateEditingHelper.LenientInputJsonOptions);
                     }
-                    catch (JsonException)
+                    catch (JsonException ex)
+                    {
+                        var pathHint = string.IsNullOrWhiteSpace(ex.Path) ? string.Empty : $"（位置：{ex.Path}）";
+                        return CreateValidationFailureProposal(
+                            AutoLabelErrorCode.InvalidArgument,
+                            $"template 字段类型或格式不合法{pathHint}：{AiDiagnosticSanitizer.SanitizeText(ex.Message, "请检查字段名与类型。", maxLength: 240)}",
+                            templateElem.GetRawText());
+                    }
+                    catch (NotSupportedException ex)
                     {
                         return CreateValidationFailureProposal(
                             AutoLabelErrorCode.InvalidArgument,
-                            "template 包含未知属性或非法字段类型。",
+                            $"template 中的元素缺少有效的 type 类型标识（text/barcode/image/line/rect）：{AiDiagnosticSanitizer.SanitizeText(ex.Message, "请为每个元素指定 type。", maxLength: 240)}",
                             templateElem.GetRawText());
                     }
 
@@ -290,11 +495,122 @@ namespace AutoLabel.Ai.Services
                     actionKind = AiProposedActionKind.ReplaceTemplate;
                     rawChangeJson = templateElem.GetRawText();
                 }
+                else if (mode == "multi_templates" || (string.IsNullOrEmpty(mode) && hasTemplates))
+                {
+                    if (!hasTemplates)
+                    {
+                        return CreateValidationFailureProposal(
+                            AutoLabelErrorCode.InvalidArgument,
+                            "mode 为 multi_templates 时必须提供非空的 templates 数组。",
+                            cleanedJson);
+                    }
+
+                    var multiItems = new List<AiCandidateTemplateItem>();
+                    var combinedValidation = new ValidationResult();
+                    var idx = 0;
+                    foreach (var itemElem in templatesElem.EnumerateArray())
+                    {
+                        idx++;
+                        if (itemElem.ValueKind != JsonValueKind.Object)
+                        {
+                            combinedValidation.Add(AutoLabelErrorCode.InvalidArgument, $"templates[{idx - 1}] 必须为对象。");
+                            continue;
+                        }
+
+                        var rawTplElem = itemElem;
+                        if (TryGetObjectProp(itemElem, "template", out var innerTpl))
+                        {
+                            rawTplElem = innerTpl;
+                        }
+
+                        LabelTemplate? parsedItem;
+                        try
+                        {
+                            var normalizedItemJson = NormalizeJsonForAiDeserialization(rawTplElem).GetRawText();
+                            parsedItem = JsonSerializer.Deserialize<LabelTemplate>(normalizedItemJson, TemplateEditingHelper.LenientInputJsonOptions);
+                        }
+                        catch (Exception ex) when (ex is JsonException || ex is NotSupportedException)
+                        {
+                            var errMsg = $"第 {idx} 张模板解析失败：{AiDiagnosticSanitizer.SanitizeText(ex.Message, "字段类型或结构不合法。", maxLength: 180)}";
+                            combinedValidation.Add(AutoLabelErrorCode.InvalidArgument, errMsg);
+                            multiItems.Add(new AiCandidateTemplateItem
+                            {
+                                TemplateName = $"标签 #{idx}",
+                                Validation = CreateSingleErrorValidation(AutoLabelErrorCode.InvalidArgument, errMsg),
+                                Summary = "解析失败"
+                            });
+                            continue;
+                        }
+
+                        if (parsedItem == null)
+                        {
+                            continue;
+                        }
+
+                        parsedItem.TemplateId = Guid.NewGuid();
+                        if (string.IsNullOrWhiteSpace(parsedItem.Name))
+                        {
+                            parsedItem.Name = $"AI 标签 {idx}";
+                        }
+
+                        TemplateEditingHelper.NormalizeIdsAndFieldNames(parsedItem);
+
+                        var hasForbiddenBase64 = parsedItem.Elements.OfType<ImageElement>().Any(imgEl =>
+                            !string.IsNullOrWhiteSpace(imgEl.AssetFileName) &&
+                            imgEl.AssetFileName.Contains("base64", StringComparison.OrdinalIgnoreCase));
+                        if (hasForbiddenBase64)
+                        {
+                            var errMsg = $"模板「{parsedItem.Name}」的 ImageElement.assetFileName 禁止包含 base64 数据。";
+                            combinedValidation.Add(AutoLabelErrorCode.InvalidArgument, errMsg);
+                            multiItems.Add(new AiCandidateTemplateItem
+                            {
+                                TemplateName = parsedItem.Name,
+                                CandidateTemplate = parsedItem,
+                                Validation = CreateSingleErrorValidation(AutoLabelErrorCode.InvalidArgument, errMsg),
+                                Summary = $"{parsedItem.Page.LabelWidthMm:0.##}×{parsedItem.Page.LabelHeightMm:0.##} mm · {parsedItem.Elements.Count} 元素"
+                            });
+                            continue;
+                        }
+
+                        var itemValidation = ValidateCandidateTemplate(parsedItem, candidateAssets);
+                        foreach (var issue in itemValidation.Issues)
+                        {
+                            combinedValidation.Add(issue.ErrorCode, $"[{parsedItem.Name}] {issue.Message}", issue.FieldName, issue.ElementId);
+                        }
+
+                        multiItems.Add(new AiCandidateTemplateItem
+                        {
+                            TemplateName = parsedItem.Name,
+                            CandidateTemplate = parsedItem,
+                            CandidateAssets = TemplateEditingHelper.CloneAssets(candidateAssets),
+                            Validation = itemValidation,
+                            Summary = $"{parsedItem.Page.LabelWidthMm:0.##}×{parsedItem.Page.LabelHeightMm:0.##} mm · {parsedItem.Elements.Count} 元素 · {parsedItem.Fields.Count} 数据源"
+                        });
+                    }
+
+                    var allValid = multiItems.Count > 0 && combinedValidation.IsValid;
+                    return new AiEditProposal
+                    {
+                        Succeeded = allValid,
+                        ErrorCode = allValid
+                            ? AutoLabelErrorCode.None
+                            : (combinedValidation.Issues.FirstOrDefault()?.ErrorCode ?? AutoLabelErrorCode.InvalidArgument),
+                        ErrorMessage = allValid
+                            ? string.Empty
+                            : string.Join("；", combinedValidation.Issues.Take(6).Select(i =>
+                                $"[{TemplateEditingHelper.ToErrorCodeString(i.ErrorCode)}] {AiDiagnosticSanitizer.SanitizeText(i.Message, "校验未通过")}")),
+                        AssistantMessage = AiDiagnosticSanitizer.SanitizeText(assistantMessage, $"已生成 {multiItems.Count} 张候选标签方案。", maxLength: 1500),
+                        ActionKind = AiProposedActionKind.MultiTemplates,
+                        CandidateTemplates = multiItems,
+                        Validation = combinedValidation,
+                        RawChangeJson = AiDiagnosticSanitizer.SanitizeText(templatesElem.GetRawText(), templatesElem.GetRawText(), maxLength: 12000)
+                    };
+                }
                 else
                 {
                     return CreateValidationFailureProposal(
                         AutoLabelErrorCode.InvalidArgument,
-                        "响应 JSON 必须指定 mode 为 patch、replace 或 message_only。",
+                        "响应 JSON 必须指定 mode 为 patch、replace、multi_templates 或 message_only。",
                         cleanedJson);
                 }
 
@@ -345,6 +661,21 @@ namespace AutoLabel.Ai.Services
                 return CreateValidationFailureProposal(
                     AutoLabelErrorCode.TemplateCorrupted,
                     "AI 响应的 JSON 语法损坏，无法解析。",
+                    cleanedJson);
+            }
+            catch (NotSupportedException ex)
+            {
+                return CreateValidationFailureProposal(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"AI 返回的元素结构缺少有效类型标识：{AiDiagnosticSanitizer.SanitizeText(ex.Message, "请为每个元素指定 type。", maxLength: 240)}",
+                    cleanedJson);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError("AiAssistant", "INTERNAL_ERROR", $"Unexpected error evaluating AI output: {AiDiagnosticSanitizer.SanitizeText(ex.Message, "evaluation failed")}");
+                return CreateValidationFailureProposal(
+                    AutoLabelErrorCode.InternalError,
+                    "解析 AI 响应时发生异常，请重试或调整提示词。",
                     cleanedJson);
             }
         }
@@ -435,7 +766,159 @@ namespace AutoLabel.Ai.Services
                 result.Add(issue.ErrorCode, issue.Message, issue.FieldName, issue.ElementId);
             }
 
+            AppendLayoutOverlapIssues(candidate, result);
+
             return result;
+        }
+
+        private static void AppendLayoutOverlapIssues(LabelTemplate template, ValidationResult result)
+        {
+            if (template?.Elements == null || template.Elements.Count < 2)
+            {
+                return;
+            }
+
+            var fieldDefaults = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in template.Fields)
+            {
+                var val = !string.IsNullOrWhiteSpace(f.DefaultValue) ? f.DefaultValue : f.DisplayName;
+                if (!string.IsNullOrWhiteSpace(f.Id)) fieldDefaults[f.Id] = val;
+                if (!string.IsNullOrWhiteSpace(f.SdkFieldName)) fieldDefaults[f.SdkFieldName] = val;
+            }
+
+            var boxes = new List<(string Id, string Name, double X1, double Y1, double X2, double Y2, bool IsBarcodeWithHri)>();
+            foreach (var el in template.Elements)
+            {
+                if (el is LineElement || el is RectElement || el is ImageElement)
+                {
+                    continue;
+                }
+
+                // Detect unintended single-line text wrap / overflow (e.g. fontSize too large for widthMm causing 2nd line to cover barcode below)
+                if (el is TextElement txtEl && txtEl.Segments != null && txtEl.Segments.Count > 0)
+                {
+                    var sampleText = string.Concat(txtEl.Segments.Select(s =>
+                        s.IsFieldReference && !string.IsNullOrWhiteSpace(s.Value) && fieldDefaults.TryGetValue(s.Value, out var fv)
+                            ? fv
+                            : (s.Value ?? string.Empty))).Trim();
+
+                    if (!string.IsNullOrWhiteSpace(sampleText) && !sampleText.Contains('\n'))
+                    {
+                        var singleLineH = txtEl.FontSizePt * 0.44;
+                        var isSingleLineBox = txtEl.HeightMm < singleLineH * 1.85;
+                        if (isSingleLineBox)
+                        {
+                            var measuredWidthMm = MeasureTextWidthMm(sampleText, txtEl.FontFamily, txtEl.FontSizePt, txtEl.IsBold, txtEl.IsItalic);
+                            if (measuredWidthMm > txtEl.WidthMm * 0.98 && txtEl.WidthMm > 0.5)
+                            {
+                                var suggestedPt = Math.Max(5.5, Math.Round(txtEl.FontSizePt * (txtEl.WidthMm / measuredWidthMm) * 0.96, 1));
+                                var tLabel = string.IsNullOrWhiteSpace(txtEl.Name) ? txtEl.Id : txtEl.Name;
+                                result.Add(
+                                    AutoLabelErrorCode.TextOverflow,
+                                    $"单行文本「{tLabel}」实际宽度约 {measuredWidthMm:0.#}mm 超出设定宽度 {txtEl.WidthMm:0.#}mm，会自动折行压住下方元素（请将 fontSizePt 下调至约 {suggestedPt:0.#}pt 或加宽 widthMm 至 ≥{Math.Ceiling(measuredWidthMm + 1):0}mm）",
+                                    elementId: txtEl.Id);
+                            }
+                        }
+                    }
+                }
+
+                var x1 = el.XMm;
+                var y1 = el.YMm;
+                var effectiveWidth = Math.Max(0.1, el.WidthMm);
+                var effectiveHeight = Math.Max(0.1, el.HeightMm);
+                var isBarcodeWithHri = false;
+
+                if (el is TextElement te && te.Segments != null && te.Segments.Count > 0)
+                {
+                    var sampleText = string.Concat(te.Segments.Select(s =>
+                        s.IsFieldReference && !string.IsNullOrWhiteSpace(s.Value) && fieldDefaults.TryGetValue(s.Value, out var fv)
+                            ? fv
+                            : (s.Value ?? string.Empty))).Trim();
+                    if (!string.IsNullOrWhiteSpace(sampleText) && !sampleText.Contains('\n'))
+                    {
+                        var measuredW = MeasureTextWidthMm(sampleText, te.FontFamily, te.FontSizePt, te.IsBold, te.IsItalic);
+                        if (measuredW > 0.5 && measuredW + 1.2 < effectiveWidth)
+                        {
+                            // Use actual rendered text width + small pad so trailing empty box space does not false-positive against right-side peers
+                            effectiveWidth = measuredW + 1.2;
+                        }
+                    }
+                }
+
+                var x2 = x1 + effectiveWidth;
+                if (el is BarcodeElement bc && bc.ShowHumanReadableText)
+                {
+                    effectiveHeight += 2.8;
+                    isBarcodeWithHri = true;
+                }
+
+                var y2 = y1 + effectiveHeight;
+                var label = string.IsNullOrWhiteSpace(el.Name) ? el.Id : el.Name;
+                boxes.Add((el.Id, label, x1, y1, x2, y2, isBarcodeWithHri));
+            }
+
+            var reported = 0;
+            for (var i = 0; i < boxes.Count && reported < 4; i++)
+            {
+                for (var j = i + 1; j < boxes.Count && reported < 4; j++)
+                {
+                    var a = boxes[i];
+                    var b = boxes[j];
+                    var overlapX = Math.Min(a.X2, b.X2) - Math.Max(a.X1, b.X1);
+                    var overlapY = Math.Min(a.Y2, b.Y2) - Math.Max(a.Y1, b.Y1);
+                    if (overlapX > 0.4 && overlapY > -0.2)
+                    {
+                        if (overlapY > 0.5 && overlapX > 0.4 && overlapX < overlapY && Math.Abs(a.Y1 - b.Y1) < 1.5)
+                        {
+                            // Same-row horizontal collision
+                            result.Add(
+                                AutoLabelErrorCode.TextOverflow,
+                                $"同行元素「{a.Name}」(x={a.X1:0.#}..{a.X2:0.#}mm) 与「{b.Name}」(x={b.X1:0.#}..{b.X2:0.#}mm) 水平重叠约 {overlapX:0.#}mm（请缩小左侧 widthMm 或右移右侧 xMm）",
+                                elementId: b.Id);
+                        }
+                        else
+                        {
+                            var hriHint = (a.IsBarcodeWithHri || b.IsBarcodeWithHri)
+                                ? "（若条码下方无需可读文字请设 showHumanReadableText=false 且 hriVisibility=None，并加大行距）"
+                                : "（请调整 yMm 或 heightMm 拉开至少 1mm 间距）";
+                            var desc = overlapY > 0
+                                ? $"存在明显重叠（约 {overlapY:0.#}mm）"
+                                : $"间距过近（不足 0.2mm，易视觉粘连）";
+                            result.Add(
+                                AutoLabelErrorCode.TextOverflow,
+                                $"元素「{a.Name}」(y={a.Y1:0.#}..{a.Y2:0.#}mm) 与「{b.Name}」(y={b.Y1:0.#}..{b.Y2:0.#}mm) {desc}{hriHint}",
+                                elementId: b.Id);
+                        }
+                        reported++;
+                    }
+                }
+            }
+        }
+
+        private static double MeasureTextWidthMm(string text, string? fontFamily, double fontSizePt, bool isBold, bool isItalic)
+        {
+            try
+            {
+                const float refDpi = 203f;
+                var style = new SKFontStyle(
+                    isBold ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal,
+                    SKFontStyleWidth.Normal,
+                    isItalic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright);
+                using var typeface = SKTypeface.FromFamilyName(string.IsNullOrWhiteSpace(fontFamily) ? "Arial" : fontFamily, style)
+                                     ?? SKTypeface.Default;
+                using var paint = new SKPaint
+                {
+                    Typeface = typeface,
+                    TextSize = (float)(fontSizePt / 72.0 * refDpi),
+                    IsAntialias = true
+                };
+                var px = paint.MeasureText(text);
+                return px / refDpi * 25.4;
+            }
+            catch
+            {
+                return 0;
+            }
         }
 
         private static string BuildSanitizedCorrectionFeedback(AiEditProposal failedProposal)
@@ -472,6 +955,32 @@ namespace AutoLabel.Ai.Services
             return sb.ToString();
         }
 
+        private static ValidationResult CreateSingleErrorValidation(AutoLabelErrorCode code, string message)
+        {
+            var vr = new ValidationResult();
+            vr.Add(code, message);
+            return vr;
+        }
+
+        private static bool TryGetArrayProp(JsonElement obj, string name, out JsonElement value)
+        {
+            if (obj.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in obj.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase) &&
+                        prop.Value.ValueKind == JsonValueKind.Array)
+                    {
+                        value = prop.Value;
+                        return true;
+                    }
+                }
+            }
+
+            value = default;
+            return false;
+        }
+
         private static AiEditProposal CreateValidationFailureProposal(
             AutoLabelErrorCode errorCode,
             string message,
@@ -490,24 +999,32 @@ namespace AutoLabel.Ai.Services
             };
         }
 
-        private static string BuildSystemPrompt()
+        private static string BuildSystemPrompt(string? configuredModelName = null)
         {
             var schemaJson = LabelSchemaBuilder.BuildCompactAiSchemaJson();
+            var modelLine = string.IsNullOrWhiteSpace(configuredModelName)
+                ? string.Empty
+                : $"The underlying LLM model currently configured for this session is \"{configuredModelName.Trim()}\". If the user asks what model you are, answer honestly (mentioning both your own model identity and the configured model name).\n";
+
             return
-                "You are AutoLabel AI Label Editor Assistant (industrial thermal barcode label designer).\n" +
-                "You MUST respond with a single JSON object (no markdown prose outside JSON) following this exact contract:\n" +
+                "You are an AI assistant embedded in AutoLabel (an industrial thermal barcode label designer).\n" +
+                modelLine +
+                "You MUST respond with a single JSON object (no prose outside JSON) following this exact contract:\n" +
                 "{\n" +
-                "  \"message\": \"简短中文说明你做了哪些修改或生成内容\",\n" +
-                "  \"mode\": \"patch\" | \"replace\" | \"message_only\",\n" +
+                "  \"message\": \"面向用户的中文回复（支持 Markdown：标题、**加粗**、`代码高亮`、列表、表格）\",\n" +
+                "  \"mode\": \"patch\" | \"replace\" | \"multi_templates\" | \"message_only\",\n" +
                 "  \"patch\": { ... optional when mode is patch ... },\n" +
-                "  \"template\": { ... optional when mode is replace ... }\n" +
+                "  \"template\": { ... optional when mode is replace ... },\n" +
+                "  \"templates\": [ { ... LabelTemplate ... }, ... optional when mode is multi_templates ... ]\n" +
                 "}\n" +
                 "Rules:\n" +
-                "1. Prefer mode=\"patch\" when editing an existing template; use mode=\"replace\" when creating a brand new label or rebuilding from scratch.\n" +
-                "2. All coordinates and dimensions are in millimeters (mm) and must stay strictly inside labelWidthMm x labelHeightMm.\n" +
-                "3. Never output base64 image data. For embedded logo/image assets, reference ONLY the provided assetFileName in ImageElement.\n" +
-                "4. For BarTender (.btw / BTXML) attachments, refine the provided deterministic local draft and faithfully preserve any migration risks.\n" +
-                "5. Label Schema & Constraints:\n" +
+                "1. For general questions, model identity inquiries, or document content analysis/summary (PDF/Word/Excel) where no canvas change is requested, use mode=\"message_only\" and answer naturally and directly without mentioning whether the canvas is blank.\n" +
+                "2. Prefer mode=\"patch\" when editing an existing template; use mode=\"replace\" when creating a single brand new label or rebuilding from scratch; use mode=\"multi_templates\" when the user asks to generate multiple distinct labels in one turn (e.g., inner/middle/outer box labels from a spec document).\n" +
+                "3. Page size & coordinates: If the user prompt or attached document/BarTender content specifies a label size (e.g. 100x60mm, 70*40, 4x2 inch), you MUST update \"page.labelWidthMm\" and \"page.labelHeightMm\" to match that target size. If no size is specified anywhere, keep the current canvas default size unchanged. All coordinates and dimensions are in millimeters (mm) and must stay strictly inside labelWidthMm x labelHeightMm. Carefully verify yMm + heightMm so adjacent text and barcode rows never overlap (leave >= 1mm vertical gap).\n" +
+                "4. Visual fidelity for reference images: if a barcode in the reference image has NO human-readable text directly underneath its bars, you MUST explicitly set \"showHumanReadableText\": false and \"hriVisibility\": \"None\" (default is true and will overlap the next row!). Distinguish QrCode (3 corner finder squares) vs DataMatrix (L-shaped solid/dotted edges, no corner squares). Set \"isBold\": true for bold headings/badges, and ensure each TextElement heightMm >= fontSizePt * 0.45 so text never overflows.\n" +
+                "5. Never output base64 image data. For embedded logo/image assets, reference ONLY the provided assetFileName in ImageElement.\n" +
+                "6. For BarTender (.btw / BTXML) attachments, refine the provided deterministic local draft and faithfully preserve any migration risks.\n" +
+                "7. Label Schema & Constraints:\n" +
                 schemaJson;
         }
 
@@ -584,6 +1101,75 @@ namespace AutoLabel.Ai.Services
                 }
             }
 
+            var defaultW = context.CurrentTemplate?.Page?.LabelWidthMm > 0 ? context.CurrentTemplate.Page.LabelWidthMm : 80.0;
+            var defaultH = context.CurrentTemplate?.Page?.LabelHeightMm > 0 ? context.CurrentTemplate.Page.LabelHeightMm : 50.0;
+            var hasExplicitSize = TryExtractTargetPageSizeMm(userPrompt, context, out var detectedW, out var detectedH, out var sizeSource);
+            var pageWidthMm = hasExplicitSize ? detectedW : defaultW;
+            var pageHeightMm = hasExplicitSize ? detectedH : defaultH;
+
+            sb.AppendLine("## 目标画布尺寸指令");
+            if (hasExplicitSize)
+            {
+                sb.AppendLine($"已从{sizeSource}识别到目标标签尺寸：**{pageWidthMm:0.#} × {pageHeightMm:0.#} mm**。请务必将输出模板的 `page.labelWidthMm` 设为 {pageWidthMm:0.#}、`page.labelHeightMm` 设为 {pageHeightMm:0.#}，并按该尺寸排版。");
+            }
+            else
+            {
+                sb.AppendLine($"提示词与附件未指定新尺寸，请保持当前默认画布尺寸：**{pageWidthMm:0.#} × {pageHeightMm:0.#} mm**。");
+            }
+            sb.AppendLine();
+
+            var allDetectedBarcodes = context.Attachments
+                .Where(a => a.DetectedBarcodes != null && a.DetectedBarcodes.Count > 0)
+                .SelectMany(a => a.DetectedBarcodes.Select(b => (a.FileName, Barcode: b)))
+                .ToList();
+            if (allDetectedBarcodes.Count > 0)
+            {
+                sb.AppendLine($"## 本地 ZXing + SkiaSharp 像素量尺识别出的真实条码/二维码坐标（已按当前画布 {pageWidthMm:0.#}×{pageHeightMm:0.#}mm 换算，请严格采用以下 symbology、内容与毫米尺寸）");
+                foreach (var entry in allDetectedBarcodes)
+                {
+                    var b = entry.Barcode;
+                    var xMm = Math.Round(b.XPercent / 100.0 * pageWidthMm, 1);
+                    var yMm = Math.Round(b.YPercent / 100.0 * pageHeightMm, 1);
+                    var wMm = Math.Round(b.WidthPercent / 100.0 * pageWidthMm, 1);
+                    var hMm = Math.Round(b.HeightPercent / 100.0 * pageHeightMm, 1);
+                    sb.AppendLine($"- 来源={entry.FileName}, symbology={b.Symbology}, decodedText=\"{b.DecodedText}\", xMm={xMm:0.0}, yMm={yMm:0.0}, widthMm={wMm:0.0}, heightMm={hMm:0.0}");
+                }
+                sb.AppendLine();
+            }
+
+            var layoutMeasuredImages = refImages.Where(r => r.DetectedLayoutBlocks != null && r.DetectedLayoutBlocks.Count > 0).ToList();
+            if (layoutMeasuredImages.Count > 0)
+            {
+                sb.AppendLine($"## 本地像素量尺提取出的文字/内容块精确坐标（已自动去除外围灰边阴影并映射到 {pageWidthMm:0.#}×{pageHeightMm:0.#}mm，请按此坐标与估算字号精准还原）");
+                foreach (var img in layoutMeasuredImages)
+                {
+                    sb.AppendLine($"### 参考图量尺：{img.FileName}{(img.WasAutoCropped ? "（已自动裁去外围阴影/画布边距）" : string.Empty)}");
+                    var idx = 1;
+                    foreach (var blk in img.DetectedLayoutBlocks)
+                    {
+                        var xMm = Math.Round(blk.XPercent / 100.0 * pageWidthMm, 1);
+                        var yMm = Math.Round(blk.YPercent / 100.0 * pageHeightMm, 1);
+                        var wMm = Math.Round(blk.WidthPercent / 100.0 * pageWidthMm, 1);
+                        var hMm = Math.Round(blk.HeightPercent / 100.0 * pageHeightMm, 1);
+                        var estPt = Math.Clamp(Math.Round(hMm * 3.0, 1), 5.0, 28.0);
+                        sb.AppendLine($"- Block#{idx++}: xMm={xMm:0.0}, yMm={yMm:0.0}, widthMm={wMm:0.0}, heightMm={hMm:0.0}, estFontPt≈{estPt:0.#}pt");
+                    }
+                    sb.AppendLine();
+                }
+            }
+
+            var docFiles = context.Attachments.Where(a => a.Kind == AiAttachmentKind.DocumentFile).ToList();
+            if (docFiles.Count > 0)
+            {
+                sb.AppendLine("## 办公文档内容（PDF / Word / Excel 已提取文本与表格，请准确解读内容并按用户需求总结或生成/修改标签）");
+                foreach (var doc in docFiles)
+                {
+                    sb.AppendLine($"### 文档附件：{doc.FileName}{(doc.IsSampleTruncated ? " (已截断)" : string.Empty)}");
+                    sb.AppendLine(doc.SampleSummaryText ?? string.Empty);
+                    sb.AppendLine();
+                }
+            }
+
             if (btAttachment != null)
             {
                 sb.AppendLine("## BarTender 本地只读确定性解析报告与初始草稿");
@@ -601,9 +1187,12 @@ namespace AutoLabel.Ai.Services
 
             foreach (var refImg in refImages)
             {
-                if (refImg.ImageBytes != null && refImg.ImageBytes.Length > 0)
+                var sendBytes = (refImg.CroppedReferencePngBytes != null && refImg.CroppedReferencePngBytes.Length > 0)
+                    ? refImg.CroppedReferencePngBytes
+                    : refImg.ImageBytes;
+                if (sendBytes != null && sendBytes.Length > 0)
                 {
-                    msg.Parts.Add(AiChatContentPart.FromImage(refImg.ImageBytes, refImg.MimeType));
+                    msg.Parts.Add(AiChatContentPart.FromImage(sendBytes, "image/png"));
                 }
             }
 
@@ -613,6 +1202,321 @@ namespace AutoLabel.Ai.Services
             }
 
             return msg;
+        }
+
+        private static JsonElement NormalizeJsonForAiDeserialization(JsonElement source)
+        {
+            if (source.ValueKind != JsonValueKind.Object)
+            {
+                return source;
+            }
+
+            using var ms = new MemoryStream();
+            using (var writer = new Utf8JsonWriter(ms))
+            {
+                WriteNormalizedObject(writer, source, isElementObject: false);
+            }
+
+            using var doc = JsonDocument.Parse(ms.ToArray());
+            return doc.RootElement.Clone();
+        }
+
+        private static void WriteNormalizedObject(Utf8JsonWriter writer, JsonElement obj, bool isElementObject)
+        {
+            writer.WriteStartObject();
+
+            if (isElementObject)
+            {
+                // System.Text.Json polymorphic discriminator ("type") MUST appear first and in exact lowercase.
+                string? discriminator = null;
+                foreach (var prop in obj.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, "type", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(prop.Name, "$type", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(prop.Name, "elementType", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(prop.Name, "kind", StringComparison.OrdinalIgnoreCase))
+                    {
+                        discriminator = NormalizeElementTypeToken(prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString() : null);
+                        if (!string.IsNullOrWhiteSpace(discriminator))
+                        {
+                            break;
+                        }
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(discriminator))
+                {
+                    discriminator = InferElementTypeFromProperties(obj);
+                }
+
+                if (!string.IsNullOrWhiteSpace(discriminator))
+                {
+                    writer.WriteString("type", discriminator);
+                }
+
+                foreach (var prop in obj.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, "type", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(prop.Name, "$type", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var propName = prop.Name;
+                    if (string.Equals(propName, "bold", StringComparison.OrdinalIgnoreCase))
+                    {
+                        propName = "isBold";
+                    }
+                    else if (string.Equals(propName, "italic", StringComparison.OrdinalIgnoreCase))
+                    {
+                        propName = "isItalic";
+                    }
+
+                    writer.WritePropertyName(propName);
+                    WriteNormalizedValue(writer, prop.Value, propName);
+                }
+            }
+            else
+            {
+                foreach (var prop in obj.EnumerateObject())
+                {
+                    var propName = prop.Name;
+                    if (string.Equals(propName, "bold", StringComparison.OrdinalIgnoreCase))
+                    {
+                        propName = "isBold";
+                    }
+                    else if (string.Equals(propName, "italic", StringComparison.OrdinalIgnoreCase))
+                    {
+                        propName = "isItalic";
+                    }
+
+                    writer.WritePropertyName(propName);
+                    WriteNormalizedValue(writer, prop.Value, propName);
+                }
+            }
+
+            writer.WriteEndObject();
+        }
+
+        private static void WriteNormalizedValue(Utf8JsonWriter writer, JsonElement value, string propertyName)
+        {
+            if (value.ValueKind == JsonValueKind.Array &&
+                (string.Equals(propertyName, "elements", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(propertyName, "upsertElements", StringComparison.OrdinalIgnoreCase)))
+            {
+                writer.WriteStartArray();
+                foreach (var item in value.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.Object)
+                    {
+                        WriteNormalizedObject(writer, item, isElementObject: true);
+                    }
+                    else
+                    {
+                        item.WriteTo(writer);
+                    }
+                }
+                writer.WriteEndArray();
+                return;
+            }
+
+            if (value.ValueKind == JsonValueKind.Object)
+            {
+                WriteNormalizedObject(writer, value, isElementObject: false);
+                return;
+            }
+
+            value.WriteTo(writer);
+        }
+
+        private static string InferElementTypeFromProperties(JsonElement obj)
+        {
+            var hasSymbology = false;
+            var hasAsset = false;
+            var hasOrientation = false;
+            var hasShape = false;
+
+            foreach (var prop in obj.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, "symbology", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(prop.Name, "showHumanReadableText", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(prop.Name, "xDimensionMm", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasSymbology = true;
+                }
+                else if (string.Equals(prop.Name, "assetFileName", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasAsset = true;
+                }
+                else if (string.Equals(prop.Name, "orientation", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasOrientation = true;
+                }
+                else if (string.Equals(prop.Name, "shapeKind", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(prop.Name, "cornerRadiusMm", StringComparison.OrdinalIgnoreCase) ||
+                         string.Equals(prop.Name, "isFilled", StringComparison.OrdinalIgnoreCase))
+                {
+                    hasShape = true;
+                }
+            }
+
+            if (hasSymbology) return "barcode";
+            if (hasAsset) return "image";
+            if (hasOrientation) return "line";
+            if (hasShape) return "rect";
+            return "text";
+        }
+
+        private static string? NormalizeElementTypeToken(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            var lower = raw!.Trim().ToLowerInvariant();
+            return lower switch
+            {
+                "text" or "textelement" or "label" => "text",
+                "barcode" or "barcodeelement" or "qr" or "qrcode" or "datamatrix" => "barcode",
+                "image" or "imageelement" or "picture" or "logo" => "image",
+                "line" or "lineelement" => "line",
+                "rect" or "rectangle" or "rectelement" or "shape" or "shapeelement" or "box" => "rect",
+                _ => lower
+            };
+        }
+
+        // Matches explicit dimensions such as: 100x60mm, 100*60, 70×40 mm, 4x2 inch, 10x6cm, 宽100高60
+        private static readonly Regex ExplicitDimensionRegex = new Regex(
+            @"(?<w>\d{1,3}(?:\.\d{1,2})?)\s*(?:mm|毫米|cm|厘米|in|inch|英寸)?\s*[xX×\*]\s*(?<h>\d{1,3}(?:\.\d{1,2})?)\s*(?<unit>mm|毫米|cm|厘米|in|inch|英寸)?",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static readonly Regex WidthHeightLabeledRegex = new Regex(
+            @"(?:宽|width)\s*[:：=]?\s*(?<w>\d{1,3}(?:\.\d{1,2})?)\s*(?<unit1>mm|毫米|cm|厘米|in|inch|英寸)?\s*[,，\s;；]*?(?:高|长|height)\s*[:：=]?\s*(?<h>\d{1,3}(?:\.\d{1,2})?)\s*(?<unit2>mm|毫米|cm|厘米|in|inch|英寸)?",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        internal static bool TryExtractTargetPageSizeMm(
+            string? userPrompt,
+            AiEditContext context,
+            out double widthMm,
+            out double heightMm,
+            out string sourceLabel)
+        {
+            widthMm = 0;
+            heightMm = 0;
+            sourceLabel = string.Empty;
+
+            // 1. User prompt has highest priority
+            if (!string.IsNullOrWhiteSpace(userPrompt) &&
+                TryParseDimensionFromText(userPrompt!, requireUnitOrKeyword: false, out widthMm, out heightMm))
+            {
+                sourceLabel = "用户提示词";
+                return true;
+            }
+
+            // 2. BarTender template deterministic parsed page size
+            var bt = context.Attachments.FirstOrDefault(a => a.Kind == AiAttachmentKind.BarTenderTemplate);
+            if (bt?.BarTenderInitialDraft?.Page != null &&
+                bt.BarTenderInitialDraft.Page.LabelWidthMm >= 10 &&
+                bt.BarTenderInitialDraft.Page.LabelHeightMm >= 10)
+            {
+                widthMm = Math.Round(bt.BarTenderInitialDraft.Page.LabelWidthMm, 1);
+                heightMm = Math.Round(bt.BarTenderInitialDraft.Page.LabelHeightMm, 1);
+                sourceLabel = $"BarTender 模板（{bt.FileName}）";
+                return true;
+            }
+
+            // 3. Document or sample files (require explicit unit or dimension keyword to avoid matching part numbers)
+            foreach (var att in context.Attachments.Where(a =>
+                         a.Kind == AiAttachmentKind.DocumentFile || a.Kind == AiAttachmentKind.DataSampleFile))
+            {
+                if (!string.IsNullOrWhiteSpace(att.SampleSummaryText) &&
+                    TryParseDimensionFromText(att.SampleSummaryText!, requireUnitOrKeyword: true, out widthMm, out heightMm))
+                {
+                    sourceLabel = $"附件文档（{att.FileName}）";
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool TryParseDimensionFromText(
+            string text,
+            bool requireUnitOrKeyword,
+            out double widthMm,
+            out double heightMm)
+        {
+            widthMm = 0;
+            heightMm = 0;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+
+            // First try explicit "宽100高60" / "width: 100 height: 60"
+            var labeledMatch = WidthHeightLabeledRegex.Match(text);
+            if (labeledMatch.Success &&
+                TryConvertDimensionPairToMm(
+                    labeledMatch.Groups["w"].Value,
+                    labeledMatch.Groups["h"].Value,
+                    !string.IsNullOrEmpty(labeledMatch.Groups["unit2"].Value) ? labeledMatch.Groups["unit2"].Value : labeledMatch.Groups["unit1"].Value,
+                    out widthMm,
+                    out heightMm))
+            {
+                return true;
+            }
+
+            // Then try "100x60mm" / "70*40" / "4x2 inch"
+            foreach (Match m in ExplicitDimensionRegex.Matches(text))
+            {
+                var unit = m.Groups["unit"].Value;
+                if (requireUnitOrKeyword && string.IsNullOrWhiteSpace(unit))
+                {
+                    // Check surrounding 24 chars for size keywords when unit is omitted in long docs
+                    var ctxStart = Math.Max(0, m.Index - 24);
+                    var ctxLen = Math.Min(text.Length - ctxStart, m.Length + 36);
+                    var snippet = text.Substring(ctxStart, ctxLen);
+                    if (!snippet.Contains("尺寸") && !snippet.Contains("规格") && !snippet.Contains("大小") &&
+                        !snippet.Contains("size", StringComparison.OrdinalIgnoreCase) &&
+                        !snippet.Contains("label", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                }
+
+                if (TryConvertDimensionPairToMm(m.Groups["w"].Value, m.Groups["h"].Value, unit, out widthMm, out heightMm))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool TryConvertDimensionPairToMm(
+            string wStr,
+            string hStr,
+            string? unit,
+            out double widthMm,
+            out double heightMm)
+        {
+            widthMm = 0;
+            heightMm = 0;
+            if (!double.TryParse(wStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var w) ||
+                !double.TryParse(hStr, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var h))
+            {
+                return false;
+            }
+
+            var u = (unit ?? string.Empty).Trim().ToLowerInvariant();
+            double factor = 1.0;
+            if (u is "cm" or "厘米") factor = 10.0;
+            else if (u is "in" or "inch" or "英寸") factor = 25.4;
+
+            var convW = Math.Round(w * factor, 1);
+            var convH = Math.Round(h * factor, 1);
+            if (convW < 10.0 || convW > 300.0 || convH < 10.0 || convH > 300.0)
+            {
+                return false;
+            }
+
+            widthMm = convW;
+            heightMm = convH;
+            return true;
         }
 
         private static string ExtractJsonBlock(string raw)

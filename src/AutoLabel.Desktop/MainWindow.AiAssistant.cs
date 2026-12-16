@@ -15,6 +15,7 @@ using AutoLabel.Ai.Client;
 using AutoLabel.Ai.Models;
 using AutoLabel.Ai.Security;
 using AutoLabel.Ai.Services;
+using AutoLabel.Ai.Storage;
 using AutoLabel.Core.Configuration;
 using AutoLabel.Core.Editing;
 using AutoLabel.Core.Errors;
@@ -31,20 +32,43 @@ namespace AutoLabel.Desktop
     {
         private const double DefaultAiPanelWidth = 360.0;
         private const double MinAiPanelWidth = 280.0;
-        private const double MaxAiPanelWidth = 480.0;
+        private const double MaxAiPanelWidth = 1200.0;
 
         private IAiChatClient _aiChatClient = null!;
         private AiLabelAssistantService _aiAssistantService = null!;
         private AiAttachmentProcessor _aiAttachmentProcessor = null!;
+        private AiChatHistoryStore _aiHistoryStore = new AiChatHistoryStore();
         private AiAssistantSettings _aiSettings = new AiAssistantSettings();
+        private bool _aiHistoryFilterCurrentOnly = true;
 
-        private readonly List<AiAttachmentItem> _pendingAiAttachments = new List<AiAttachmentItem>();
-        private readonly List<AiConversationTurn> _aiConversationHistory = new List<AiConversationTurn>();
+        private sealed class AiTabSessionState
+        {
+            public string PersistedSessionId { get; set; } = Guid.NewGuid().ToString("N");
+            public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+            public List<AiPersistedMessageRecord> PersistedMessages { get; } = new List<AiPersistedMessageRecord>();
+            public List<AiAttachmentItem> PendingAttachments { get; } = new List<AiAttachmentItem>();
+            public List<AiConversationTurn> ConversationHistory { get; } = new List<AiConversationTurn>();
+            public List<UIElement> MessageVisuals { get; } = new List<UIElement>();
+            public string DraftInputText { get; set; } = string.Empty;
+            public AiEditProposal? LastProposal { get; set; }
+            public bool HasInitializedWelcome { get; set; }
+        }
+
+        private readonly Dictionary<Guid, AiTabSessionState> _aiSessionsByTabId = new Dictionary<Guid, AiTabSessionState>();
+        private Guid _activeAiSessionTabId = Guid.Empty;
+        private AiTabSessionState _currentAiSession = new AiTabSessionState();
+
+        private List<AiAttachmentItem> _pendingAiAttachments => _currentAiSession.PendingAttachments;
+        private List<AiConversationTurn> _aiConversationHistory => _currentAiSession.ConversationHistory;
         private readonly ConditionalWeakTable<AiEditProposal, AiProposalTargetBinding> _aiProposalBindings = new ConditionalWeakTable<AiEditProposal, AiProposalTargetBinding>();
         private bool _isAiPanelExpanded;
         private double _lastAiPanelWidth = DefaultAiPanelWidth;
         private bool _isAiRequestInFlight;
         private CancellationTokenSource? _aiRequestCts;
+        private bool _isAiConnectionProbing;
+        private string? _lastAiProbeError;
+        private CancellationTokenSource? _aiProbeCts;
+        private int _clipboardImageSequence;
 
         private sealed class AiProposalTargetBinding
         {
@@ -57,15 +81,21 @@ namespace AutoLabel.Desktop
         internal bool IsAiPanelExpandedForTest => _isAiPanelExpanded;
         internal AiAssistantSettings AiSettingsForTest => _aiSettings;
         internal IReadOnlyList<AiAttachmentItem> PendingAiAttachmentsForTest => _pendingAiAttachments;
-        internal AiEditProposal? LastAiProposalForTest { get; private set; }
+        internal AiEditProposal? LastAiProposalForTest
+        {
+            get => _currentAiSession.LastProposal;
+            private set => _currentAiSession.LastProposal = value;
+        }
         internal IReadOnlyDictionary<string, byte[]>? CurrentAssetsForTest => _currentLoaded?.Assets;
+        internal int ActiveAiHistoryCountForTest => _aiConversationHistory.Count;
+        internal int OpenTabsCountForTest => _openTabs.Count;
         internal void TriggerUndoForTest() => OnUndoClick(this, new RoutedEventArgs());
         internal void TriggerNewTemplateForTest() => OnNewTemplateClick(this, new RoutedEventArgs());
 
         private void InitializeAiAssistant()
         {
             _aiChatClient = new OpenAiCompatibleClient(logger: _logger);
-            _aiAssistantService = new AiLabelAssistantService(_aiChatClient, fontChecker: _fontChecker, logger: _logger);
+            _aiAssistantService = new AiLabelAssistantService(_aiChatClient, fontChecker: _fontChecker, logger: _logger, renderer: _renderer);
             _aiAttachmentProcessor = new AiAttachmentProcessor(_repository, LocalBarTender2016SdkProbe.Instance, _renderer);
 
             try
@@ -83,15 +113,127 @@ namespace AutoLabel.Desktop
                 AiIncludeSnapshotCheck.IsChecked = _aiSettings.IncludeCanvasSnapshotDefault;
             }
 
-            RenderAiWelcomeCard();
-            RefreshAiContextSummary();
+            if (AiPromptInputBox != null)
+            {
+                DataObject.AddPastingHandler(AiPromptInputBox, OnAiPromptInputPasting);
+            }
+
+            SyncAiSessionToActiveTab();
+            UpdateAiSendAvailabilityUi();
             UpdateAiPanelVisibilityForCurrentMode();
+        }
+
+        private Guid GetCurrentActiveTabId()
+        {
+            if (_activeTabIndex >= 0 && _activeTabIndex < _openTabs.Count)
+            {
+                return _openTabs[_activeTabIndex].TabId;
+            }
+
+            return Guid.Empty;
+        }
+
+        private AiTabSessionState GetOrCreateAiSession(Guid tabId)
+        {
+            if (tabId == Guid.Empty)
+            {
+                return _currentAiSession;
+            }
+
+            if (!_aiSessionsByTabId.TryGetValue(tabId, out var session))
+            {
+                session = new AiTabSessionState();
+                _aiSessionsByTabId[tabId] = session;
+            }
+
+            return session;
+        }
+
+        internal void SyncAiSessionToActiveTab()
+        {
+            var tabId = GetCurrentActiveTabId();
+            if (tabId == Guid.Empty)
+            {
+                if (!_currentAiSession.HasInitializedWelcome)
+                {
+                    RenderAiWelcomeCard();
+                }
+                RefreshAiContextSummary();
+                return;
+            }
+
+            if (tabId == _activeAiSessionTabId && _aiSessionsByTabId.ContainsKey(tabId))
+            {
+                if (!_currentAiSession.HasInitializedWelcome)
+                {
+                    RenderAiWelcomeCard();
+                }
+                RefreshAiContextSummary();
+                return;
+            }
+
+            if (_activeAiSessionTabId != Guid.Empty && _aiSessionsByTabId.TryGetValue(_activeAiSessionTabId, out var prevSession))
+            {
+                if (AiPromptInputBox != null)
+                {
+                    prevSession.DraftInputText = AiPromptInputBox.Text ?? string.Empty;
+                }
+
+                if (AiChatMessagesPanel != null)
+                {
+                    prevSession.MessageVisuals.Clear();
+                    foreach (UIElement child in AiChatMessagesPanel.Children)
+                    {
+                        prevSession.MessageVisuals.Add(child);
+                    }
+                    AiChatMessagesPanel.Children.Clear();
+                }
+            }
+
+            _activeAiSessionTabId = tabId;
+            _currentAiSession = GetOrCreateAiSession(tabId);
+
+            if (AiPromptInputBox != null)
+            {
+                AiPromptInputBox.Text = _currentAiSession.DraftInputText ?? string.Empty;
+            }
+
+            if (AiChatMessagesPanel != null)
+            {
+                AiChatMessagesPanel.Children.Clear();
+                if (_currentAiSession.MessageVisuals.Count > 0)
+                {
+                    foreach (var visual in _currentAiSession.MessageVisuals)
+                    {
+                        AiChatMessagesPanel.Children.Add(visual);
+                    }
+                }
+                else
+                {
+                    RenderAiWelcomeCard();
+                }
+            }
+
+            RefreshPendingAttachmentsUi();
+            RefreshAiContextSummary();
+            AiChatScrollViewer?.ScrollToEnd();
+        }
+
+        private void RemoveAiSessionForTab(Guid tabId)
+        {
+            if (tabId == Guid.Empty) return;
+            _aiSessionsByTabId.Remove(tabId);
+            if (_activeAiSessionTabId == tabId)
+            {
+                _activeAiSessionTabId = Guid.Empty;
+            }
         }
 
         internal void SetAiServicesForTest(
             IAiChatClient chatClient,
             IBarTenderSdkProbe? barTenderSdkProbe = null,
-            AiAssistantSettings? settings = null)
+            AiAssistantSettings? settings = null,
+            bool autoVerifyConfig = true)
         {
             if (_aiChatClient is IDisposable disposable)
             {
@@ -104,11 +246,18 @@ namespace AutoLabel.Desktop
             if (settings != null)
             {
                 _aiSettings = settings.Clone();
+                if (autoVerifyConfig && _aiSettings.IsConfigured && string.IsNullOrWhiteSpace(_aiSettings.VerifiedConfigFingerprint))
+                {
+                    _aiSettings.VerifiedConfigFingerprint = _aiSettings.ComputeConnectionFingerprint();
+                }
+
                 if (AiIncludeSnapshotCheck != null)
                 {
                     AiIncludeSnapshotCheck.IsChecked = _aiSettings.IncludeCanvasSnapshotDefault;
                 }
             }
+
+            UpdateAiSendAvailabilityUi();
         }
 
         private void DisposeAiAssistant()
@@ -174,6 +323,130 @@ namespace AutoLabel.Desktop
             _isAiPanelExpanded = expanded;
             ApplyAiPanelExpandedVisualState();
             RefreshDesignerCanvasZoomLayout();
+
+            if (expanded)
+            {
+                if (!_suppressModalDialogs && _aiSettings.IsConfigured)
+                {
+                    _ = ProbeAiConnectionOnPanelOpenAsync();
+                }
+                else
+                {
+                    UpdateAiSendAvailabilityUi();
+                }
+            }
+            else
+            {
+                CancelAiConnectionProbe();
+            }
+        }
+
+        private void CancelAiConnectionProbe()
+        {
+            _aiProbeCts?.Cancel();
+            _aiProbeCts?.Dispose();
+            _aiProbeCts = null;
+            if (_isAiConnectionProbing)
+            {
+                _isAiConnectionProbing = false;
+                UpdateAiSendAvailabilityUi();
+            }
+        }
+
+        private async void OnRetryAiProbeClick(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                await ProbeAiConnectionOnPanelOpenAsync();
+            }
+            catch (Exception ex)
+            {
+                ReportAiUnexpectedErrorToDialog("连通性检测", ex);
+            }
+        }
+
+        internal async Task<bool> ProbeAiConnectionOnPanelOpenAsync()
+        {
+            if (!_isDesignMode || !_aiSettings.IsConfigured)
+            {
+                UpdateAiSendAvailabilityUi();
+                return false;
+            }
+
+            CancelAiConnectionProbe();
+            var cts = new CancellationTokenSource();
+            _aiProbeCts = cts;
+            var snapshot = _aiSettings.Clone();
+            var expectedFp = snapshot.ComputeConnectionFingerprint();
+
+            _isAiConnectionProbing = true;
+            _lastAiProbeError = null;
+            UpdateAiSendAvailabilityUi();
+
+            try
+            {
+                var result = await _aiChatClient.TestConnectionAsync(snapshot, cts.Token);
+                if (cts.IsCancellationRequested)
+                {
+                    return false;
+                }
+
+                // Ignore stale probe if user modified settings while probing.
+                if (!string.Equals(_aiSettings.ComputeConnectionFingerprint(), expectedFp, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                if (result.Succeeded)
+                {
+                    _lastAiProbeError = null;
+                    if (!string.Equals(_aiSettings.VerifiedConfigFingerprint, expectedFp, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _aiSettings.VerifiedConfigFingerprint = expectedFp;
+                        try
+                        {
+                            _configService.SaveAiSettings(_aiSettings);
+                        }
+                        catch
+                        {
+                        }
+                    }
+
+                    return true;
+                }
+                else
+                {
+                    _aiSettings.VerifiedConfigFingerprint = string.Empty;
+                    _lastAiProbeError = string.IsNullOrWhiteSpace(result.Message)
+                        ? "AI 接口连通性检测失败，请检查网络或配置。"
+                        : result.Message;
+                    return false;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+            catch (Exception ex)
+            {
+                if (!cts.IsCancellationRequested &&
+                    string.Equals(_aiSettings.ComputeConnectionFingerprint(), expectedFp, StringComparison.OrdinalIgnoreCase))
+                {
+                    _aiSettings.VerifiedConfigFingerprint = string.Empty;
+                    _lastAiProbeError = AiDiagnosticSanitizer.SanitizeText(ex.Message, "AI 接口连通性检测失败，请检查网络或配置。");
+                }
+                return false;
+            }
+            finally
+            {
+                if (ReferenceEquals(_aiProbeCts, cts))
+                {
+                    _aiProbeCts = null;
+                    _isAiConnectionProbing = false;
+                }
+                cts.Dispose();
+                UpdateAiSendAvailabilityUi();
+            }
         }
 
         internal void SetAiPanelWidthForTest(double width)
@@ -238,7 +511,7 @@ namespace AutoLabel.Desktop
 
             var tpl = _currentLoaded.Template;
             var name = string.IsNullOrWhiteSpace(tpl.Name) ? "未命名模板" : tpl.Name;
-            AiContextTemplateText.Text = $"当前模板：{name}（{tpl.Page.LabelWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm）";
+            AiContextTemplateText.Text = $"当前会话：{name}（{tpl.Page.LabelWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm）";
 
             var selectedSummaries = GetSelectedElementSummaries();
             if (selectedSummaries.Count == 0)
@@ -301,8 +574,199 @@ namespace AutoLabel.Desktop
             SetAiAssistantPanelExpanded(!_isAiPanelExpanded);
         }
 
+        internal void SetAiHistoryStoreForTest(string tempHistoryDir)
+        {
+            _aiHistoryStore = new AiChatHistoryStore(tempHistoryDir);
+        }
+
+        private void OnToggleAiHistoryClick(object sender, RoutedEventArgs e)
+        {
+            if (AiHistoryPanel == null) return;
+            var willShow = AiHistoryPanel.Visibility != Visibility.Visible;
+            AiHistoryPanel.Visibility = willShow ? Visibility.Visible : Visibility.Collapsed;
+            if (willShow)
+            {
+                RefreshAiHistoryListUi();
+            }
+        }
+
+        private void OnAiHistoryFilterCurrentClick(object sender, RoutedEventArgs e)
+        {
+            _aiHistoryFilterCurrentOnly = true;
+            RefreshAiHistoryListUi();
+        }
+
+        private void OnAiHistoryFilterAllClick(object sender, RoutedEventArgs e)
+        {
+            _aiHistoryFilterCurrentOnly = false;
+            RefreshAiHistoryListUi();
+        }
+
+        private void RefreshAiHistoryListUi()
+        {
+            if (AiHistoryListPanel == null) return;
+            AiHistoryListPanel.Children.Clear();
+
+            if (AiHistoryFilterCurrentBtn != null && AiHistoryFilterAllBtn != null)
+            {
+                AiHistoryFilterCurrentBtn.FontWeight = _aiHistoryFilterCurrentOnly ? FontWeights.SemiBold : FontWeights.Normal;
+                AiHistoryFilterAllBtn.FontWeight = !_aiHistoryFilterCurrentOnly ? FontWeights.SemiBold : FontWeights.Normal;
+            }
+
+            var all = _aiHistoryStore.LoadAll();
+            var currentTplId = _currentLoaded?.Template?.TemplateId.ToString("D") ?? string.Empty;
+            var filtered = _aiHistoryFilterCurrentOnly && !string.IsNullOrWhiteSpace(currentTplId)
+                ? all.Where(s => string.Equals(s.TemplateId, currentTplId, StringComparison.OrdinalIgnoreCase)).ToList()
+                : all;
+
+            if (filtered.Count == 0)
+            {
+                AiHistoryListPanel.Children.Add(new TextBlock
+                {
+                    Text = _aiHistoryFilterCurrentOnly ? "当前模板暂无历史对话（可切至「全部历史」查看）" : "暂无历史对话记录",
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#64748B")),
+                    Margin = new Thickness(4, 6, 4, 6)
+                });
+                return;
+            }
+
+            foreach (var rec in filtered.Take(25))
+            {
+                var captured = rec;
+                var row = new Border
+                {
+                    Background = Brushes.White,
+                    BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(5),
+                    Padding = new Thickness(8, 5, 6, 5),
+                    Margin = new Thickness(0, 0, 0, 4),
+                    Cursor = Cursors.Hand
+                };
+                var dock = new DockPanel();
+
+                var delBtn = new Button
+                {
+                    Content = "×",
+                    Width = 20,
+                    Height = 20,
+                    Padding = new Thickness(0),
+                    FontSize = 12,
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8")),
+                    ToolTip = "删除该历史记录",
+                    Margin = new Thickness(6, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                delBtn.Click += (_, ev) =>
+                {
+                    ev.Handled = true;
+                    _aiHistoryStore.DeleteSession(captured.SessionId);
+                    RefreshAiHistoryListUi();
+                };
+                DockPanel.SetDock(delBtn, Dock.Right);
+                dock.Children.Add(delBtn);
+
+                var info = new StackPanel();
+                info.Children.Add(new TextBlock
+                {
+                    Text = captured.Title,
+                    FontSize = 11.5,
+                    FontWeight = FontWeights.Medium,
+                    Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A")),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                var localTime = captured.UpdatedAtUtc.ToLocalTime().ToString("MM-dd HH:mm");
+                info.Children.Add(new TextBlock
+                {
+                    Text = $"{captured.TemplateName} · {captured.Messages.Count} 条 · {localTime}",
+                    FontSize = 10,
+                    Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#64748B")),
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                dock.Children.Add(info);
+                row.Child = dock;
+
+                row.MouseLeftButtonUp += (_, _) =>
+                {
+                    RestorePersistedAiSession(captured);
+                    if (AiHistoryPanel != null) AiHistoryPanel.Visibility = Visibility.Collapsed;
+                };
+                AiHistoryListPanel.Children.Add(row);
+            }
+        }
+
+        internal void RestorePersistedAiSession(AiPersistedSessionRecord record)
+        {
+            if (record == null) return;
+            _currentAiSession.PersistedSessionId = record.SessionId;
+            _currentAiSession.CreatedAtUtc = record.CreatedAtUtc;
+            _currentAiSession.ConversationHistory.Clear();
+            _currentAiSession.PersistedMessages.Clear();
+            _currentAiSession.MessageVisuals.Clear();
+            _currentAiSession.HasInitializedWelcome = true;
+
+            if (AiChatMessagesPanel != null)
+            {
+                AiChatMessagesPanel.Children.Clear();
+            }
+
+            foreach (var msg in record.Messages)
+            {
+                _currentAiSession.PersistedMessages.Add(msg);
+                _currentAiSession.ConversationHistory.Add(new AiConversationTurn { Role = msg.Role, Content = msg.Text });
+
+                if (msg.Role == "user")
+                {
+                    var badgeItems = msg.AttachmentBadges.Select(b => new AiAttachmentItem { FileName = b, Kind = AiAttachmentKind.DataSampleFile }).ToList();
+                    AppendAiUserBubble(msg.Text, badgeItems);
+                }
+                else
+                {
+                    var restoredProposal = new AiEditProposal
+                    {
+                        Succeeded = true,
+                        ActionKind = AiProposedActionKind.MessageOnly,
+                        AssistantMessage = string.IsNullOrWhiteSpace(msg.SummaryBadge)
+                            ? msg.Text
+                            : $"{msg.Text}\n\n> {msg.SummaryBadge}"
+                    };
+                    var bubble = BuildAiProposalBubble(restoredProposal, autoApplied: false, autoCreatedCount: 0);
+                    AddAiVisualToSession(_currentAiSession, bubble);
+                }
+            }
+
+            AiChatScrollViewer?.ScrollToEnd();
+        }
+
+        private void PersistAiSession(AiTabSessionState session, string templateId, string templateName)
+        {
+            if (session == null || session.PersistedMessages.Count == 0) return;
+            if (_suppressModalDialogs && _aiHistoryStore == null) return;
+
+            var firstUserMsg = session.PersistedMessages.FirstOrDefault(m => m.Role == "user")?.Text ?? "AI 对话";
+            var title = firstUserMsg.Replace("\r", " ").Replace("\n", " ").Trim();
+            if (title.Length > 28) title = title.Substring(0, 28) + "...";
+
+            _aiHistoryStore.UpsertSession(new AiPersistedSessionRecord
+            {
+                SessionId = session.PersistedSessionId,
+                Title = string.IsNullOrWhiteSpace(title) ? "AI 对话" : title,
+                TemplateId = templateId,
+                TemplateName = string.IsNullOrWhiteSpace(templateName) ? "未命名模板" : templateName,
+                CreatedAtUtc = session.CreatedAtUtc,
+                UpdatedAtUtc = DateTime.UtcNow,
+                Messages = session.PersistedMessages.ToList()
+            });
+        }
+
         private void OnAiNewChatClick(object sender, RoutedEventArgs e)
         {
+            _currentAiSession.PersistedSessionId = Guid.NewGuid().ToString("N");
+            _currentAiSession.CreatedAtUtc = DateTime.UtcNow;
+            _currentAiSession.PersistedMessages.Clear();
             _aiConversationHistory.Clear();
             _pendingAiAttachments.Clear();
             LastAiProposalForTest = null;
@@ -326,12 +790,17 @@ namespace AutoLabel.Desktop
                 try
                 {
                     _configService.SaveAiSettings(dialog.SavedSettings);
+                    CancelAiConnectionProbe();
+                    _lastAiProbeError = null;
                     _aiSettings = dialog.SavedSettings.Clone();
                     if (AiIncludeSnapshotCheck != null)
                     {
                         AiIncludeSnapshotCheck.IsChecked = _aiSettings.IncludeCanvasSnapshotDefault;
                     }
-                    StatusBarText.Text = "已保存 AI 模型与连接配置。";
+                    UpdateAiSendAvailabilityUi();
+                    StatusBarText.Text = _aiSettings.IsConnectionVerified
+                        ? $"已保存 AI 配置（{_aiSettings.Model} 已连通）。"
+                        : "已保存 AI 配置（尚未测试通过，请先点击「测试连接」以启用发送）。";
                 }
                 catch (AutoLabelException ex)
                 {
@@ -340,45 +809,42 @@ namespace AutoLabel.Desktop
             }
         }
 
-        private async void OnAiAttachRefImageClick(object sender, RoutedEventArgs e)
+        private void OnAiIncludeSnapshotChanged(object sender, RoutedEventArgs e)
         {
-            if (!_isDesignMode || _suppressModalDialogs) return;
-            var dlg = new OpenFileDialog
+            if (AiIncludeSnapshotCheck == null) return;
+            _aiSettings.IncludeCanvasSnapshotDefault = AiIncludeSnapshotCheck.IsChecked == true;
+            try
             {
-                Title = "选择视觉参考图（用于版面仿制或对照修改）",
-                Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp"
-            };
-            if (dlg.ShowDialog(this) == true)
+                _configService.SaveAiSettings(_aiSettings);
+            }
+            catch
             {
-                await AddAttachmentFileAsync(dlg.FileName, AiAttachmentKind.ReferenceImage);
+                // Keep in-memory preference even if disk config save fails transiently.
             }
         }
 
-        private async void OnAiAttachLogoClick(object sender, RoutedEventArgs e)
+        private async void OnAiAttachClick(object sender, RoutedEventArgs e)
         {
-            if (!_isDesignMode || _suppressModalDialogs) return;
-            var dlg = new OpenFileDialog
+            try
             {
-                Title = "选择内嵌图片 / Logo（将注册为本地模板资源）",
-                Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp"
-            };
-            if (dlg.ShowDialog(this) == true)
-            {
-                await AddAttachmentFileAsync(dlg.FileName, AiAttachmentKind.EmbeddedImageAsset);
+                if (!_isDesignMode || _suppressModalDialogs) return;
+                var dlg = new OpenFileDialog
+                {
+                    Title = "添加附件（图片 / PDF / Word / Excel / 数据样本 / BarTender 模板）",
+                    Multiselect = true,
+                    Filter = "所有支持的文件 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.pdf;*.docx;*.xlsx;*.btw;*.xml;*.csv;*.txt;*.json;*.albl)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp;*.pdf;*.docx;*.xlsx;*.btw;*.xml;*.csv;*.txt;*.json;*.albl|办公文档 (*.pdf;*.docx;*.xlsx)|*.pdf;*.docx;*.xlsx|图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp|BarTender 模板 (*.btw;*.xml)|*.btw;*.xml|数据样本与标签 (*.csv;*.txt;*.json;*.albl)|*.csv;*.txt;*.json;*.albl|所有文件 (*.*)|*.*"
+                };
+                if (dlg.ShowDialog(this) == true)
+                {
+                    foreach (var path in dlg.FileNames)
+                    {
+                        await AddAttachmentFileAsync(path, preferredImageKind: null);
+                    }
+                }
             }
-        }
-
-        private async void OnAiAttachFileClick(object sender, RoutedEventArgs e)
-        {
-            if (!_isDesignMode || _suppressModalDialogs) return;
-            var dlg = new OpenFileDialog
+            catch (Exception ex)
             {
-                Title = "选择数据样本或 BarTender 模板（只读解析）",
-                Filter = "支持的文件 (*.btw;*.xml;*.csv;*.txt;*.json;*.albl)|*.btw;*.xml;*.csv;*.txt;*.json;*.albl|所有文件 (*.*)|*.*"
-            };
-            if (dlg.ShowDialog(this) == true)
-            {
-                await AddAttachmentFileAsync(dlg.FileName, preferredImageKind: null);
+                ReportAiUnexpectedErrorToDialog("添加附件", ex);
             }
         }
 
@@ -397,62 +863,287 @@ namespace AutoLabel.Desktop
 
         private async void OnAiPanelDrop(object sender, DragEventArgs e)
         {
-            if (!_isDesignMode || !e.Data.GetDataPresent(DataFormats.FileDrop))
+            try
             {
-                return;
-            }
-
-            e.Handled = true;
-            if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
-            {
-                foreach (var file in files)
+                if (!_isDesignMode || !e.Data.GetDataPresent(DataFormats.FileDrop))
                 {
-                    await AddAttachmentFileAsync(file, AiAttachmentKind.ReferenceImage);
+                    return;
                 }
+
+                e.Handled = true;
+                if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+                {
+                    foreach (var file in files)
+                    {
+                        await AddAttachmentFileAsync(file, AiAttachmentKind.ReferenceImage);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                ReportAiUnexpectedErrorToDialog("拖拽附件", ex);
+            }
+        }
+
+        private async void OnAiPanelPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            try
+            {
+                if (!_isDesignMode || !_isAiPanelExpanded)
+                {
+                    return;
+                }
+
+                // If focus is inside AiPromptInputBox, its own PreviewKeyDown / Pasting handler handles it.
+                if (AiPromptInputBox != null && AiPromptInputBox.IsKeyboardFocusWithin)
+                {
+                    return;
+                }
+
+                var isPasteShortcut =
+                    (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control) ||
+                    (e.Key == Key.Insert && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift);
+
+                if (isPasteShortcut && HasClipboardAttachmentData())
+                {
+                    e.Handled = true;
+                    await TryPasteAiAttachmentsFromClipboardAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                ReportAiUnexpectedErrorToDialog("粘贴附件", ex);
+            }
+        }
+
+        private async void OnAiPromptInputPasting(object sender, DataObjectPastingEventArgs e)
+        {
+            try
+            {
+                if (!_isDesignMode || e.SourceDataObject == null)
+                {
+                    return;
+                }
+
+                if (HasAttachmentData(e.SourceDataObject))
+                {
+                    e.CancelCommand();
+                    e.Handled = true;
+                    await TryPasteAiAttachmentsFromDataObjectAsync(e.SourceDataObject);
+                }
+            }
+            catch (Exception ex)
+            {
+                ReportAiUnexpectedErrorToDialog("粘贴附件", ex);
             }
         }
 
         private async void OnAiPromptInputPreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (!_isDesignMode)
+            try
             {
-                return;
-            }
+                if (!_isDesignMode)
+                {
+                    return;
+                }
 
-            if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
-            {
-                e.Handled = true;
-                await SendAiPromptFromUiAsync();
-                return;
-            }
+                // Do not intercept Enter during IME composition (e.g., Chinese Pinyin selection).
+                if (e.Key == Key.ImeProcessed)
+                {
+                    return;
+                }
 
-            if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
-            {
-                if (Clipboard.ContainsFileDropList())
+                if (e.Key == Key.Enter)
+                {
+                    var mods = Keyboard.Modifiers;
+                    var isShiftOnly = (mods & ModifierKeys.Shift) == ModifierKeys.Shift && (mods & ModifierKeys.Control) == 0;
+                    if (isShiftOnly)
+                    {
+                        // Shift+Enter inserts a newline.
+                        return;
+                    }
+
+                    // Enter or Ctrl+Enter sends the prompt.
+                    e.Handled = true;
+                    await SendAiPromptFromUiAsync();
+                    return;
+                }
+
+                var isPasteShortcut =
+                    (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control) ||
+                    (e.Key == Key.Insert && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift);
+
+                if (isPasteShortcut && HasClipboardAttachmentData())
                 {
                     e.Handled = true;
+                    await TryPasteAiAttachmentsFromClipboardAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                ReportAiUnexpectedErrorToDialog("快捷键操作", ex);
+            }
+        }
+
+        private static bool HasClipboardAttachmentData()
+        {
+            try
+            {
+                var dataObj = Clipboard.GetDataObject();
+                return HasAttachmentData(dataObj) || Clipboard.ContainsFileDropList() || Clipboard.ContainsImage();
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool HasAttachmentData(IDataObject? dataObject)
+        {
+            if (dataObject == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                return dataObject.GetDataPresent(DataFormats.FileDrop)
+                       || dataObject.GetDataPresent("PNG")
+                       || dataObject.GetDataPresent(DataFormats.Bitmap);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        internal async Task<bool> TryPasteAiAttachmentsFromClipboardAsync()
+        {
+            if (!_isDesignMode)
+            {
+                return false;
+            }
+
+            try
+            {
+                var dataObj = Clipboard.GetDataObject();
+                if (await TryPasteAiAttachmentsFromDataObjectAsync(dataObj))
+                {
+                    return true;
+                }
+
+                if (Clipboard.ContainsFileDropList())
+                {
                     var list = Clipboard.GetFileDropList();
+                    var added = false;
                     foreach (string? file in list)
                     {
                         if (!string.IsNullOrWhiteSpace(file))
                         {
-                            await AddAttachmentFileAsync(file!, AiAttachmentKind.ReferenceImage);
+                            added |= await AddAttachmentFileAsync(file!, AiAttachmentKind.ReferenceImage);
                         }
                     }
-                    return;
+
+                    return added;
                 }
 
                 if (Clipboard.ContainsImage())
                 {
-                    e.Handled = true;
                     var img = Clipboard.GetImage();
                     if (img != null)
                     {
                         var pngBytes = EncodeBitmapSourceToPng(img);
-                        AddImageAttachmentBytes("clipboard.png", pngBytes, AiAttachmentKind.ReferenceImage);
+                        var name = NextClipboardImageFileName();
+                        return AddImageAttachmentBytes(name, pngBytes, AiAttachmentKind.ReferenceImage);
                     }
                 }
             }
+            catch (Exception ex)
+            {
+                var safeMsg = AiDiagnosticSanitizer.SanitizeText(ex.Message, "读取剪贴板附件失败，请重试。");
+                AppendAiSystemNotice(safeMsg, isError: true);
+            }
+
+            return false;
+        }
+
+        internal async Task<bool> TryPasteAiAttachmentsFromDataObjectAsync(IDataObject? dataObject)
+        {
+            if (!_isDesignMode || dataObject == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                // 1. Files copied from Explorer (images, .btw/.xml, .csv/.txt/.json/.albl)
+                if (dataObject.GetDataPresent(DataFormats.FileDrop) &&
+                    dataObject.GetData(DataFormats.FileDrop) is string[] files &&
+                    files.Length > 0)
+                {
+                    var added = false;
+                    foreach (var file in files)
+                    {
+                        if (!string.IsNullOrWhiteSpace(file))
+                        {
+                            added |= await AddAttachmentFileAsync(file, AiAttachmentKind.ReferenceImage);
+                        }
+                    }
+
+                    return added;
+                }
+
+                // 2. Raw PNG stream (WeChat / browsers / modern screenshot tools)
+                if (dataObject.GetDataPresent("PNG"))
+                {
+                    var rawPng = dataObject.GetData("PNG");
+                    byte[]? pngBytes = rawPng switch
+                    {
+                        MemoryStream ms => ms.ToArray(),
+                        Stream s => ReadStreamBytes(s),
+                        byte[] arr => arr,
+                        _ => null
+                    };
+
+                    if (pngBytes != null && pngBytes.Length > 0)
+                    {
+                        return AddImageAttachmentBytes(NextClipboardImageFileName(), pngBytes, AiAttachmentKind.ReferenceImage);
+                    }
+                }
+
+                // 3. Standard BitmapSource (Win+Shift+S / PrtSc)
+                if (dataObject.GetDataPresent(DataFormats.Bitmap) &&
+                    dataObject.GetData(DataFormats.Bitmap) is BitmapSource bmp)
+                {
+                    var pngBytes = EncodeBitmapSourceToPng(bmp);
+                    return AddImageAttachmentBytes(NextClipboardImageFileName(), pngBytes, AiAttachmentKind.ReferenceImage);
+                }
+            }
+            catch (Exception ex)
+            {
+                var safeMsg = AiDiagnosticSanitizer.SanitizeText(ex.Message, "粘贴附件失败，请重试。");
+                AppendAiSystemNotice(safeMsg, isError: true);
+            }
+
+            return false;
+        }
+
+        private string NextClipboardImageFileName()
+        {
+            var seq = Interlocked.Increment(ref _clipboardImageSequence);
+            return $"clipboard-{seq}.png";
+        }
+
+        private static byte[] ReadStreamBytes(Stream stream)
+        {
+            if (stream.CanSeek)
+            {
+                stream.Position = 0;
+            }
+
+            using var copy = new MemoryStream();
+            stream.CopyTo(copy);
+            return copy.ToArray();
         }
 
         internal async Task<bool> AddAttachmentFileAsync(string filePath, AiAttachmentKind? preferredImageKind = null)
@@ -532,6 +1223,17 @@ namespace AutoLabel.Desktop
                 };
 
                 var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                if ((item.Kind == AiAttachmentKind.ReferenceImage || item.Kind == AiAttachmentKind.EmbeddedImageAsset)
+                    && item.ImageBytes != null && item.ImageBytes.Length > 0)
+                {
+                    var thumb = CreateImageThumbnailVisual(item.ImageBytes, item.FileName, maxWidth: 36, maxHeight: 26);
+                    if (thumb != null)
+                    {
+                        thumb.Margin = new Thickness(0, 0, 6, 0);
+                        row.Children.Add(thumb);
+                    }
+                }
+
                 row.Children.Add(new TextBlock
                 {
                     Text = item.DisplayBadgeText,
@@ -612,21 +1314,46 @@ namespace AutoLabel.Desktop
 
         private async void OnAiSendClick(object sender, RoutedEventArgs e)
         {
-            await SendAiPromptFromUiAsync();
+            try
+            {
+                await SendAiPromptFromUiAsync();
+            }
+            catch (Exception ex)
+            {
+                ReportAiUnexpectedErrorToDialog("发送 AI 请求", ex);
+            }
         }
 
-        internal async Task<AiEditProposal?> SendAiPromptFromUiAsync(string? overridePrompt = null)
+        internal async Task<AiEditProposal?> SendAiPromptFromUiAsync(string? overridePrompt = null, bool autoApply = true)
         {
             if (!_isDesignMode || _isAiRequestInFlight)
             {
                 return null;
             }
 
+            if (_isAiConnectionProbing)
+            {
+                AppendAiSystemNotice("正在检测 AI 接口连通性，请稍候片刻再发送。", isError: false);
+                return null;
+            }
+
+            if (!_aiSettings.IsConnectionVerified)
+            {
+                UpdateAiSendAvailabilityUi();
+                AppendAiSystemNotice("AI 接口尚未测试通过，请先点击右上角设置完成「测试连接」并保存后再发送。", isError: true);
+                return null;
+            }
+
             var prompt = overridePrompt ?? (AiPromptInputBox?.Text ?? string.Empty).Trim();
             if (string.IsNullOrWhiteSpace(prompt) && _pendingAiAttachments.Count == 0)
             {
-                AppendAiSystemNotice("请输入修改指令，或添加参考图 / 样本文件 / .btw 模板后再发送。", isError: false);
+                AppendAiSystemNotice("请输入修改指令，或添加图片 / PDF / Word / Excel / 样本 / .btw 模板后再发送。", isError: false);
                 return null;
+            }
+
+            if (string.IsNullOrWhiteSpace(prompt) && _pendingAiAttachments.Any(a => a.Kind == AiAttachmentKind.DocumentFile))
+            {
+                prompt = "请解读上传的文档内容，并提取可用于标签设计的尺寸、字段、固定文本、条码与排版要求。";
             }
 
             var attachmentsSnapshot = _pendingAiAttachments.ToList();
@@ -671,6 +1398,7 @@ namespace AutoLabel.Desktop
                 RecentHistory = _aiConversationHistory.ToList()
             };
 
+            var requestSession = _currentAiSession;
             _isAiRequestInFlight = true;
             if (AiSendBtn != null) AiSendBtn.IsEnabled = false;
             var loadingBanner = AppendAiSystemNotice("AI 正在生成方案并进行 LabelValidator 校验...", isError: false);
@@ -688,39 +1416,148 @@ namespace AutoLabel.Desktop
                     _aiRequestCts.Token);
 
                 _aiProposalBindings.AddOrUpdate(proposal, requestBinding);
-                LastAiProposalForTest = proposal;
+                requestSession.LastProposal = proposal;
 
-                if (AiChatMessagesPanel != null && loadingBanner != null)
+                RemoveAiVisualFromSession(requestSession, loadingBanner);
+
+                var autoAppliedSingle = false;
+                var autoCreatedTabsCount = 0;
+                if (autoApply && proposal.CanApply)
                 {
-                    AiChatMessagesPanel.Children.Remove(loadingBanner);
+                    if (proposal.ActionKind == AiProposedActionKind.MultiTemplates)
+                    {
+                        autoCreatedTabsCount = CreateTemplateTabsFromAiProposal(proposal, singleItem: null);
+                    }
+                    else if (ReferenceEquals(requestSession, _currentAiSession))
+                    {
+                        autoAppliedSingle = TryApplyAiProposal(proposal);
+                    }
                 }
 
                 if (!string.IsNullOrWhiteSpace(prompt))
                 {
-                    _aiConversationHistory.Add(new AiConversationTurn { Role = "user", Content = prompt });
+                    requestSession.ConversationHistory.Add(new AiConversationTurn { Role = "user", Content = prompt });
+                    requestSession.PersistedMessages.Add(new AiPersistedMessageRecord
+                    {
+                        Role = "user",
+                        Text = prompt,
+                        AttachmentBadges = attachmentsSnapshot.Select(a => a.DisplayBadgeText).ToList(),
+                        TimestampUtc = DateTime.UtcNow
+                    });
                 }
                 if (!string.IsNullOrWhiteSpace(proposal.AssistantMessage))
                 {
-                    _aiConversationHistory.Add(new AiConversationTurn { Role = "assistant", Content = proposal.AssistantMessage });
+                    requestSession.ConversationHistory.Add(new AiConversationTurn { Role = "assistant", Content = proposal.AssistantMessage });
+                    var summaryBadge = autoAppliedSingle
+                        ? "已自动应用到画布"
+                        : (autoCreatedTabsCount > 0 ? $"已自动新建 {autoCreatedTabsCount} 个标签页" : null);
+                    requestSession.PersistedMessages.Add(new AiPersistedMessageRecord
+                    {
+                        Role = "assistant",
+                        Text = proposal.AssistantMessage,
+                        SummaryBadge = summaryBadge,
+                        TimestampUtc = DateTime.UtcNow
+                    });
                 }
 
-                AppendAiProposalBubble(proposal);
+                PersistAiSession(
+                    requestSession,
+                    requestBinding.TemplateId?.ToString("D") ?? string.Empty,
+                    context.CurrentTemplate?.Name ?? "未命名模板");
+
+                var proposalBubble = BuildAiProposalBubble(proposal, autoAppliedSingle, autoCreatedTabsCount);
+                AddAiVisualToSession(requestSession, proposalBubble);
                 return proposal;
             }
             catch (OperationCanceledException)
             {
-                if (AiChatMessagesPanel != null && loadingBanner != null)
-                {
-                    AiChatMessagesPanel.Children.Remove(loadingBanner);
-                }
+                RemoveAiVisualFromSession(requestSession, loadingBanner);
                 AppendAiSystemNotice("已取消本次 AI 请求。", isError: false);
+                return null;
+            }
+            catch (Exception ex)
+            {
+                RemoveAiVisualFromSession(requestSession, loadingBanner);
+                var safeErr = AiDiagnosticSanitizer.SanitizeText(ex.Message, "AI 请求处理异常，请重试。");
+                _logger.LogError("AiAssistant", "INTERNAL_ERROR", $"Unhandled exception in SendAiPromptFromUiAsync: {safeErr}");
+                AppendAiSystemNotice($"AI 处理失败：{safeErr}", isError: true);
                 return null;
             }
             finally
             {
                 _isAiRequestInFlight = false;
-                if (AiSendBtn != null) AiSendBtn.IsEnabled = true;
+                UpdateAiSendAvailabilityUi();
                 AiChatScrollViewer?.ScrollToEnd();
+            }
+        }
+
+        internal bool IsAiSendEnabledForTest => AiSendBtn?.IsEnabled == true;
+
+        private void UpdateAiSendAvailabilityUi()
+        {
+            var probing = _isAiConnectionProbing;
+            var verified = !probing && _aiSettings.IsConnectionVerified;
+
+            if (AiSendBtn != null)
+            {
+                AiSendBtn.IsEnabled = verified && !_isAiRequestInFlight;
+            }
+
+            if (AiConnectionGateBanner != null)
+            {
+                AiConnectionGateBanner.Visibility = verified ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            if (AiRetryProbeBtn != null)
+            {
+                AiRetryProbeBtn.Visibility = !probing && _aiSettings.IsConfigured ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (AiConnectionGateText != null)
+            {
+                if (probing)
+                {
+                    AiConnectionGateText.Text = $"正在检测 AI 接口连通性（{_aiSettings.Model}）...";
+                }
+                else if (!string.IsNullOrWhiteSpace(_lastAiProbeError))
+                {
+                    AiConnectionGateText.Text = $"连通检测失败：{_lastAiProbeError}";
+                }
+                else if (_aiSettings.IsConfigured)
+                {
+                    AiConnectionGateText.Text = "AI 接口尚未测试通过，请点击「重测」或在设置中完成「测试连接」后使用发送功能。";
+                }
+                else
+                {
+                    AiConnectionGateText.Text = "AI 接口尚未配置，请点击「去配置」完成接口设置与连通测试。";
+                }
+            }
+
+            if (AiConnectionStatusPill != null && AiConnectionStatusText != null)
+            {
+                if (probing)
+                {
+                    AiConnectionStatusPill.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#EFF6FF"));
+                    AiConnectionStatusPill.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#93C5FD"));
+                    AiConnectionStatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0055AA"));
+                    AiConnectionStatusText.Text = "● 检测连通性...";
+                }
+                else if (verified)
+                {
+                    AiConnectionStatusPill.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DCFCE7"));
+                    AiConnectionStatusPill.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86EFAC"));
+                    AiConnectionStatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#166534"));
+                    AiConnectionStatusText.Text = $"● {_aiSettings.Model} · 已连通";
+                }
+                else
+                {
+                    AiConnectionStatusPill.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FEF2F2"));
+                    AiConnectionStatusPill.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FECACA"));
+                    AiConnectionStatusText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#991B1B"));
+                    AiConnectionStatusText.Text = !string.IsNullOrWhiteSpace(_lastAiProbeError)
+                        ? "● 连通失败"
+                        : (_aiSettings.IsConfigured ? "● 未测试通过" : "● 未配置");
+                }
             }
         }
 
@@ -761,21 +1598,52 @@ namespace AutoLabel.Desktop
             CancelPendingPlacement(updateStatus: false);
 
             // Single-step undo snapshot capturing both Template and Assets (REQ-AI-02 / TC-AI-04).
+            var backupTemplate = TemplateEditingHelper.CloneTemplate(_currentLoaded.Template);
+            var backupAssets = TemplateEditingHelper.CloneAssets(_currentLoaded.Assets);
             _undoRedo.PushSnapshot(_currentLoaded.Template, _currentLoaded.Assets);
 
-            _currentLoaded.Template = TemplateEditingHelper.CloneTemplate(proposal.CandidateTemplate);
-            _currentLoaded.Assets.Clear();
-            foreach (var kv in proposal.CandidateAssets)
+            try
             {
-                _currentLoaded.Assets[kv.Key] = (byte[])kv.Value.Clone();
+                _currentLoaded.Template = TemplateEditingHelper.CloneTemplate(proposal.CandidateTemplate);
+                _currentLoaded.Assets.Clear();
+                foreach (var kv in proposal.CandidateAssets)
+                {
+                    _currentLoaded.Assets[kv.Key] = (byte[])kv.Value.Clone();
+                }
+
+                BindLoadedTemplateToUi();
+                UpdateUndoRedoButtonStates();
+                RefreshTemplateTabsBar();
+                RefreshAiContextSummary();
+            }
+            catch (Exception ex)
+            {
+                // Rollback to pre-apply snapshot so a malformed AI proposal never corrupts or crashes the designer.
+                binding.IsApplied = false;
+                _currentLoaded.Template = backupTemplate;
+                _currentLoaded.Assets.Clear();
+                foreach (var kv in backupAssets)
+                {
+                    _currentLoaded.Assets[kv.Key] = kv.Value;
+                }
+                try { BindLoadedTemplateToUi(); } catch { }
+                ReportAiUnexpectedErrorToDialog("应用 AI 方案到画布", ex);
+                return false;
             }
 
-            BindLoadedTemplateToUi();
-            UpdateUndoRedoButtonStates();
-            RefreshTemplateTabsBar();
-            RefreshAiContextSummary();
+            if (proposal.PrimaryReferenceUnderlayPng != null && proposal.PrimaryReferenceUnderlayPng.Length > 0)
+            {
+                SetActiveTabReferenceUnderlay(proposal.PrimaryReferenceUnderlayPng, showImmediately: false);
+            }
 
-            StatusBarText.Text = "已将 AI 变更应用到画布（尚未写盘保存，按 Ctrl+Z 可一键回退）。";
+            var refineParts = new List<string>();
+            if (proposal.VisualRefinementApplied) refineParts.Add("双图视觉精修");
+            if (proposal.PixelAlignedElementCount > 0) refineParts.Add($"自动像素吸附对齐 {proposal.PixelAlignedElementCount} 项");
+            var refineTag = refineParts.Count > 0 ? $"（已完成 {string.Join(" + ", refineParts)}）" : string.Empty;
+            var underlayHint = proposal.PrimaryReferenceUnderlayPng != null && proposal.PrimaryReferenceUnderlayPng.Length > 0
+                ? " · 已关联参考底图，可点工具栏「参考底图」对照核验"
+                : string.Empty;
+            StatusBarText.Text = $"已将 AI 变更应用到画布{refineTag}（尚未写盘保存，按 Ctrl+Z 可一键回退{underlayHint}）。";
             return true;
         }
 
@@ -845,12 +1713,79 @@ namespace AutoLabel.Desktop
             }
         }
 
+        internal int CreateTemplateTabsFromAiProposal(AiEditProposal? proposal, AiCandidateTemplateItem? singleItem = null)
+        {
+            if (!_isDesignMode || proposal == null || proposal.ActionKind != AiProposedActionKind.MultiTemplates)
+            {
+                return 0;
+            }
+
+            var targets = singleItem != null
+                ? (singleItem.CanCreate ? new List<AiCandidateTemplateItem> { singleItem } : new List<AiCandidateTemplateItem>())
+                : proposal.CandidateTemplates.Where(t => t.CanCreate).ToList();
+
+            if (targets.Count == 0)
+            {
+                return 0;
+            }
+
+            var createdCount = 0;
+            var firstNewIndex = -1;
+            foreach (var item in targets)
+            {
+                if (item.CandidateTemplate == null) continue;
+                var idxBefore = _openTabs.Count;
+                if (OpenTemplateInNewTabFromAi(item.CandidateTemplate, item.CandidateAssets, activateTab: false))
+                {
+                    if (firstNewIndex < 0) firstNewIndex = idxBefore;
+                    createdCount++;
+                }
+            }
+
+            if (firstNewIndex >= 0 && firstNewIndex < _openTabs.Count)
+            {
+                SwitchToTab(firstNewIndex);
+            }
+
+            StatusBarText.Text = $"已新建 {createdCount} 个 AI 标签页（均为内存草稿，按 Ctrl+S 各自保存）。";
+            return createdCount;
+        }
+
+        private void AddAiVisualToSession(AiTabSessionState session, UIElement? visual)
+        {
+            if (visual == null) return;
+            if (ReferenceEquals(session, _currentAiSession) && AiChatMessagesPanel != null)
+            {
+                AiChatMessagesPanel.Children.Add(visual);
+                AiChatScrollViewer?.ScrollToEnd();
+            }
+            else
+            {
+                session.MessageVisuals.Add(visual);
+            }
+        }
+
+        private void RemoveAiVisualFromSession(AiTabSessionState session, UIElement? visual)
+        {
+            if (visual == null) return;
+            if (ReferenceEquals(session, _currentAiSession) && AiChatMessagesPanel != null)
+            {
+                AiChatMessagesPanel.Children.Remove(visual);
+            }
+            else
+            {
+                session.MessageVisuals.Remove(visual);
+            }
+        }
+
         private void RenderAiWelcomeCard()
         {
             if (AiChatMessagesPanel == null)
             {
                 return;
             }
+
+            _currentAiSession.HasInitializedWelcome = true;
 
             AiChatMessagesPanel.Children.Clear();
             var card = new Border
@@ -902,6 +1837,37 @@ namespace AutoLabel.Desktop
             var stack = new StackPanel();
             foreach (var att in attachments)
             {
+                if ((att.Kind == AiAttachmentKind.ReferenceImage || att.Kind == AiAttachmentKind.EmbeddedImageAsset)
+                    && att.ImageBytes != null && att.ImageBytes.Length > 0)
+                {
+                    var imgCard = new Border
+                    {
+                        Background = Brushes.White,
+                        BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1")),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(6),
+                        Margin = new Thickness(0, 0, 0, 6),
+                        HorizontalAlignment = HorizontalAlignment.Left
+                    };
+                    var imgStack = new StackPanel();
+                    var thumb = CreateImageThumbnailVisual(att.ImageBytes, att.FileName, maxWidth: 220, maxHeight: 140);
+                    if (thumb != null)
+                    {
+                        thumb.Margin = new Thickness(0, 0, 0, 4);
+                        imgStack.Children.Add(thumb);
+                    }
+                    imgStack.Children.Add(new TextBlock
+                    {
+                        Text = att.DisplayBadgeText + "（点击查看大图）",
+                        FontSize = 10.5,
+                        Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#475569"))
+                    });
+                    imgCard.Child = imgStack;
+                    stack.Children.Add(imgCard);
+                    continue;
+                }
+
                 var badge = new Border
                 {
                     Background = Brushes.White,
@@ -962,10 +1928,92 @@ namespace AutoLabel.Desktop
             return banner;
         }
 
-        private void AppendAiProposalBubble(AiEditProposal proposal)
+        private Border? CreateImageThumbnailVisual(byte[] imageBytes, string title, double maxWidth, double maxHeight)
         {
-            if (AiChatMessagesPanel == null) return;
+            try
+            {
+                var bmp = new BitmapImage();
+                using (var ms = new MemoryStream(imageBytes))
+                {
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.StreamSource = ms;
+                    bmp.EndInit();
+                }
+                bmp.Freeze();
 
+                var img = new Image
+                {
+                    Source = bmp,
+                    Stretch = Stretch.Uniform,
+                    MaxWidth = maxWidth,
+                    MaxHeight = maxHeight
+                };
+                System.Windows.Media.RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+                var frame = new Border
+                {
+                    Child = img,
+                    CornerRadius = new CornerRadius(4),
+                    BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DCE3EC")),
+                    BorderThickness = new Thickness(1),
+                    Background = Brushes.White,
+                    ClipToBounds = true,
+                    Cursor = Cursors.Hand,
+                    ToolTip = $"{title} — 点击查看大图"
+                };
+                frame.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    ShowImageLightboxDialog(bmp, title);
+                };
+                return frame;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void ShowImageLightboxDialog(BitmapSource image, string title)
+        {
+            if (_suppressModalDialogs) return;
+
+            var viewer = new Window
+            {
+                Title = string.IsNullOrWhiteSpace(title) ? "图片预览" : $"图片预览 — {title}",
+                Owner = this,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Width = Math.Min(920, Math.Max(420, image.PixelWidth + 60)),
+                Height = Math.Min(680, Math.Max(320, image.PixelHeight + 90)),
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"))
+            };
+
+            var imgControl = new Image
+            {
+                Source = image,
+                Stretch = Stretch.Uniform,
+                Margin = new Thickness(16)
+            };
+            System.Windows.Media.RenderOptions.SetBitmapScalingMode(imgControl, BitmapScalingMode.HighQuality);
+            viewer.Content = new ScrollViewer
+            {
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                Content = imgControl
+            };
+            viewer.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Escape)
+                {
+                    viewer.Close();
+                }
+            };
+            viewer.ShowDialog();
+        }
+
+        private UIElement BuildAiProposalBubble(AiEditProposal proposal, bool autoApplied = false, int autoCreatedCount = 0)
+        {
             var bubble = new Border
             {
                 Background = Brushes.White,
@@ -982,14 +2030,171 @@ namespace AutoLabel.Desktop
                 ? proposal.AssistantMessage
                 : (proposal.Succeeded ? "已生成候选标签方案。" : proposal.ErrorMessage);
 
-            stack.Children.Add(new TextBlock
+            var renderedIntro = Services.MarkdownMessageRenderer.CreateMessageView(introText);
+            if (renderedIntro is FrameworkElement fe)
             {
-                Text = introText,
-                FontSize = 12,
-                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A")),
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 8)
-            });
+                fe.Margin = new Thickness(0, 0, 0, 8);
+            }
+            stack.Children.Add(renderedIntro);
+
+            // Multi-label batch card (mode = multi_templates)
+            if (proposal.ActionKind == AiProposedActionKind.MultiTemplates && proposal.CandidateTemplates.Count > 0)
+            {
+                var card = new Border
+                {
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC")),
+                    BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(10, 8, 10, 8)
+                };
+                var cardStack = new StackPanel();
+                var validCount = proposal.CandidateTemplates.Count(t => t.CanCreate);
+                var totalCount = proposal.CandidateTemplates.Count;
+
+                var headerDock = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
+                var statusBadge = new Border
+                {
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(validCount == totalCount ? "#DCFCE7" : (validCount > 0 ? "#FFFBEB" : "#FEE2E2"))),
+                    BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(validCount == totalCount ? "#86EFAC" : (validCount > 0 ? "#FCD34D" : "#FCA5A5"))),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(10),
+                    Padding = new Thickness(7, 2, 7, 2)
+                };
+                DockPanel.SetDock(statusBadge, Dock.Right);
+                statusBadge.Child = new TextBlock
+                {
+                    Text = $"✓ {validCount}/{totalCount} 校验通过",
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(validCount == totalCount ? "#166534" : (validCount > 0 ? "#92400E" : "#991B1B")))
+                };
+                headerDock.Children.Add(statusBadge);
+                headerDock.Children.Add(new TextBlock
+                {
+                    Text = $"多标签方案（{totalCount} 张）",
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A")),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                cardStack.Children.Add(headerDock);
+
+                foreach (var item in proposal.CandidateTemplates)
+                {
+                    var capturedItem = item;
+                    var rowBorder = new Border
+                    {
+                        Background = Brushes.White,
+                        BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0")),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(5),
+                        Padding = new Thickness(8, 6, 8, 6),
+                        Margin = new Thickness(0, 0, 0, 5)
+                    };
+                    var rowDock = new DockPanel();
+                    var singleBtn = new Button
+                    {
+                        Content = "新建标签页",
+                        Height = 24,
+                        Padding = new Thickness(8, 0, 8, 0),
+                        FontSize = 11,
+                        IsEnabled = capturedItem.CanCreate,
+                        Margin = new Thickness(8, 0, 0, 0),
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    singleBtn.Click += (_, _) =>
+                    {
+                        if (CreateTemplateTabsFromAiProposal(proposal, capturedItem) > 0)
+                        {
+                            singleBtn.Content = "已新建";
+                        }
+                    };
+                    DockPanel.SetDock(singleBtn, Dock.Right);
+                    rowDock.Children.Add(singleBtn);
+
+                    var infoStack = new StackPanel();
+                    infoStack.Children.Add(new TextBlock
+                    {
+                        Text = capturedItem.TemplateName + (capturedItem.CanCreate ? "  ✓" : "  ✕"),
+                        FontSize = 11.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(capturedItem.CanCreate ? "#0F172A" : "#991B1B")),
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+                    infoStack.Children.Add(new TextBlock
+                    {
+                        Text = capturedItem.Summary,
+                        FontSize = 10.5,
+                        Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#64748B")),
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+                    rowDock.Children.Add(infoStack);
+                    rowBorder.Child = rowDock;
+                    cardStack.Children.Add(rowBorder);
+                }
+
+                var detailBox = new TextBox
+                {
+                    Text = string.IsNullOrWhiteSpace(proposal.RawChangeJson) ? "（无结构化变更明细）" : proposal.RawChangeJson,
+                    IsReadOnly = true,
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxHeight = 140,
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    FontFamily = new FontFamily("Consolas, Courier New"),
+                    FontSize = 10.5,
+                    Background = Brushes.White,
+                    Margin = new Thickness(0, 6, 0, 0),
+                    Visibility = Visibility.Collapsed
+                };
+
+                var btnRow = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+                btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                btnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var createAllBtn = new Button
+                {
+                    Content = autoCreatedCount > 0 ? $"✓ 已自动新建 {autoCreatedCount} 个标签页" : $"全部新建为标签页 ({validCount})",
+                    Height = 30,
+                    IsEnabled = validCount > 0 && autoCreatedCount == 0,
+                    Margin = new Thickness(0, 0, 6, 0)
+                };
+                if (TryFindResource("PrimaryButtonStyle") is Style primaryStyleMulti)
+                {
+                    createAllBtn.Style = primaryStyleMulti;
+                }
+                createAllBtn.Click += (_, _) =>
+                {
+                    var created = CreateTemplateTabsFromAiProposal(proposal, singleItem: null);
+                    if (created > 0)
+                    {
+                        createAllBtn.Content = $"已全部新建 ({created} 张)";
+                    }
+                };
+                Grid.SetColumn(createAllBtn, 0);
+                btnRow.Children.Add(createAllBtn);
+
+                var detailBtnMulti = new Button
+                {
+                    Content = "查看详情",
+                    Height = 30,
+                    Padding = new Thickness(10, 0, 10, 0)
+                };
+                detailBtnMulti.Click += (_, _) =>
+                {
+                    detailBox.Visibility = detailBox.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                    detailBtnMulti.Content = detailBox.Visibility == Visibility.Visible ? "收起详情" : "查看详情";
+                };
+                Grid.SetColumn(detailBtnMulti, 1);
+                btnRow.Children.Add(detailBtnMulti);
+
+                cardStack.Children.Add(btnRow);
+                cardStack.Children.Add(detailBox);
+                card.Child = cardStack;
+                stack.Children.Add(card);
+                bubble.Child = stack;
+                return bubble;
+            }
 
             // Change summary & validation card (when there is a template/patch attempt or validation failure)
             if (proposal.ActionKind != AiProposedActionKind.MessageOnly || !proposal.Succeeded)
@@ -1116,21 +2321,31 @@ namespace AutoLabel.Desktop
 
                 var applyBtn = new Button
                 {
-                    Content = "应用到画布",
+                    Content = autoApplied ? "撤销本次修改 (Ctrl+Z)" : "应用到画布",
                     Height = 30,
-                    IsEnabled = proposal.CanApply,
+                    IsEnabled = autoApplied || proposal.CanApply,
                     Margin = new Thickness(0, 0, 6, 0)
                 };
-                if (TryFindResource("PrimaryButtonStyle") is Style primaryStyle)
+                if (!autoApplied && TryFindResource("PrimaryButtonStyle") is Style primaryStyle)
                 {
                     applyBtn.Style = primaryStyle;
                 }
+                var isUndoMode = autoApplied;
                 applyBtn.Click += (_, _) =>
                 {
-                    if (TryApplyAiProposal(proposal))
+                    if (isUndoMode)
                     {
-                        applyBtn.Content = "已应用（Ctrl+Z 撤销）";
-                        applyBtn.IsEnabled = false;
+                        if (_undoRedo.CanUndo)
+                        {
+                            OnUndoClick(this, new RoutedEventArgs());
+                            applyBtn.Content = "已撤销本次修改";
+                            applyBtn.IsEnabled = false;
+                        }
+                    }
+                    else if (TryApplyAiProposal(proposal))
+                    {
+                        isUndoMode = true;
+                        applyBtn.Content = "撤销本次修改 (Ctrl+Z)";
                     }
                 };
                 Grid.SetColumn(applyBtn, 0);
@@ -1158,8 +2373,7 @@ namespace AutoLabel.Desktop
             }
 
             bubble.Child = stack;
-            AiChatMessagesPanel.Children.Add(bubble);
-            AiChatScrollViewer?.ScrollToEnd();
+            return bubble;
         }
 
         private static byte[] EncodeBitmapSourceToPng(BitmapSource source)
@@ -1169,6 +2383,203 @@ namespace AutoLabel.Desktop
             using var ms = new MemoryStream();
             encoder.Save(ms);
             return ms.ToArray();
+        }
+
+        // ===== Scheme 4: Design Canvas Semi-Transparent Reference Underlay (Memory-Only, Never Saved/Printed) =====
+
+        private OpenTemplateTab? GetActiveOpenTemplateTab() =>
+            _activeTabIndex >= 0 && _activeTabIndex < _openTabs.Count ? _openTabs[_activeTabIndex] : null;
+
+        internal void SetActiveTabReferenceUnderlay(byte[]? pngBytes, bool showImmediately)
+        {
+            var tab = GetActiveOpenTemplateTab();
+            if (tab == null) return;
+
+            if (pngBytes == null || pngBytes.Length == 0)
+            {
+                tab.ReferenceUnderlayPngBytes = null;
+                tab.ReferenceUnderlayBitmapCache = null;
+                tab.ShowReferenceUnderlay = false;
+            }
+            else
+            {
+                tab.ReferenceUnderlayPngBytes = (byte[])pngBytes.Clone();
+                tab.ReferenceUnderlayBitmapCache = null;
+                tab.ShowReferenceUnderlay = showImmediately;
+            }
+
+            RefreshReferenceUnderlayUi();
+        }
+
+        internal void RefreshReferenceUnderlayUi()
+        {
+            if (DesignerReferenceUnderlayImage == null) return;
+
+            var tab = GetActiveOpenTemplateTab();
+            var hasUnderlay = tab?.ReferenceUnderlayPngBytes != null && tab.ReferenceUnderlayPngBytes.Length > 0;
+            var show = _isDesignMode && _currentLoaded != null && hasUnderlay && tab!.ShowReferenceUnderlay;
+
+            if (ShowReferenceUnderlayCheck != null)
+            {
+                ShowReferenceUnderlayCheck.IsChecked = show;
+                ShowReferenceUnderlayCheck.ToolTip = hasUnderlay
+                    ? "已关联裁正参考底图（仅内存辅助，绝不保存或打印）：点击一键显示/隐藏半透明淡影用于 0.1mm 级对齐微调"
+                    : "叠加半透明参考图用于 0.1mm 对齐微调（仅内存辅助，绝不保存或打印；当前无底图，点击可选择本地图片）";
+            }
+
+            if (ClearReferenceUnderlayBtn != null)
+            {
+                ClearReferenceUnderlayBtn.Visibility = _isDesignMode && hasUnderlay ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (!show)
+            {
+                DesignerReferenceUnderlayImage.Visibility = Visibility.Collapsed;
+                DesignerReferenceUnderlayImage.Source = null;
+                return;
+            }
+
+            try
+            {
+                if (tab!.ReferenceUnderlayBitmapCache == null)
+                {
+                    var bi = new BitmapImage();
+                    bi.BeginInit();
+                    bi.CacheOption = BitmapCacheOption.OnLoad;
+                    bi.StreamSource = new MemoryStream(tab.ReferenceUnderlayPngBytes!);
+                    bi.EndInit();
+                    bi.Freeze();
+                    tab.ReferenceUnderlayBitmapCache = bi;
+                }
+
+                DesignerReferenceUnderlayImage.Source = tab.ReferenceUnderlayBitmapCache;
+                DesignerReferenceUnderlayImage.Opacity = Math.Clamp(tab.ReferenceUnderlayOpacity, 0.1, 0.6);
+                DesignerReferenceUnderlayImage.Visibility = Visibility.Visible;
+            }
+            catch
+            {
+                DesignerReferenceUnderlayImage.Visibility = Visibility.Collapsed;
+                DesignerReferenceUnderlayImage.Source = null;
+            }
+        }
+
+        private void OnReferenceUnderlayToggleClick(object sender, RoutedEventArgs e)
+        {
+            if (!_isDesignMode)
+            {
+                RefreshReferenceUnderlayUi();
+                return;
+            }
+
+            var tab = GetActiveOpenTemplateTab();
+            if (tab == null) return;
+
+            var hasUnderlay = tab.ReferenceUnderlayPngBytes != null && tab.ReferenceUnderlayPngBytes.Length > 0;
+            if (hasUnderlay)
+            {
+                tab.ShowReferenceUnderlay = ShowReferenceUnderlayCheck?.IsChecked == true;
+                RefreshReferenceUnderlayUi();
+                StatusBarText.Text = tab.ShowReferenceUnderlay
+                    ? "已开启半透明参考底图（仅画布对照，绝不写入 .albl 或打印）。"
+                    : "已隐藏参考底图。";
+                return;
+            }
+
+            // No underlay attached yet: prompt user to pick a local reference image
+            if (_suppressModalDialogs)
+            {
+                if (ShowReferenceUnderlayCheck != null) ShowReferenceUnderlayCheck.IsChecked = false;
+                return;
+            }
+
+            var dlg = new OpenFileDialog
+            {
+                Title = "选择画布对照参考底图（仅内存显示，不保存不打印）",
+                Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp|所有文件 (*.*)|*.*"
+            };
+            if (dlg.ShowDialog(this) == true && File.Exists(dlg.FileName))
+            {
+                try
+                {
+                    var rawBytes = File.ReadAllBytes(dlg.FileName);
+                    var analysis = ReferenceImageLayoutAnalyzer.AnalyzeBytes(rawBytes);
+                    var cleanPng = analysis.CroppedPngBytes ?? rawBytes;
+                    SetActiveTabReferenceUnderlay(cleanPng, showImmediately: true);
+                    StatusBarText.Text = analysis.WasAutoCropped
+                        ? "已载入并自动裁正参考底图（28% 透明度，绝不写入 .albl 或打印）。"
+                        : "已载入参考底图（28% 透明度，绝不写入 .albl 或打印）。";
+                }
+                catch (Exception ex)
+                {
+                    if (ShowReferenceUnderlayCheck != null) ShowReferenceUnderlayCheck.IsChecked = false;
+                    StatusBarText.Text = $"载入参考底图失败：{AiDiagnosticSanitizer.SanitizeText(ex.Message, "图片无法读取")}";
+                }
+            }
+            else
+            {
+                if (ShowReferenceUnderlayCheck != null) ShowReferenceUnderlayCheck.IsChecked = false;
+            }
+        }
+
+        private void OnClearReferenceUnderlayClick(object sender, RoutedEventArgs e)
+        {
+            SetActiveTabReferenceUnderlay(null, showImmediately: false);
+            StatusBarText.Text = "已清除当前标签页的参考底图。";
+        }
+
+        internal void ReportAiUnexpectedErrorToDialog(string operationName, Exception ex)
+        {
+            var safeDetail = AiDiagnosticSanitizer.SanitizeText(
+                ex?.Message,
+                "发生未预期的内部异常，请查看诊断日志或重试。",
+                maxLength: 360);
+            var typeTag = ex?.GetType().Name ?? "Exception";
+            _logger.LogError("AiAssistant", "AI_UI_GUARD", $"{operationName} failed ({typeTag}): {safeDetail}", ex);
+
+            var userMsg = $"[异常已拦截 · {operationName}] {safeDetail}（{typeTag}）\n程序已自动保护当前画布未受影响，可调整指令后重试。";
+            try
+            {
+                _isAiRequestInFlight = false;
+                UpdateAiSendAvailabilityUi();
+                AppendAiSystemNotice(userMsg, isError: true);
+                if (StatusBarText != null)
+                {
+                    StatusBarText.Text = $"AI {operationName}异常已拦截，详情见右侧对话区。";
+                }
+            }
+            catch
+            {
+                // Never throw from error reporter.
+            }
+        }
+
+        internal void HandleGlobalUiException(Exception ex)
+        {
+            if (ex == null) return;
+            var safeDetail = AiDiagnosticSanitizer.SanitizeText(ex.Message, "发生未预期的界面异常。", maxLength: 360);
+            var typeTag = ex.GetType().Name;
+            _logger.LogError("Desktop", "GLOBAL_UI_GUARD", $"Unhandled UI exception ({typeTag}): {safeDetail}", ex);
+
+            var isAiRelated = _isAiPanelExpanded ||
+                              (ex.StackTrace?.Contains("AutoLabel.Ai", StringComparison.OrdinalIgnoreCase) == true) ||
+                              (ex.StackTrace?.Contains("AiAssistant", StringComparison.OrdinalIgnoreCase) == true) ||
+                              (ex.StackTrace?.Contains("MarkdownMessageRenderer", StringComparison.OrdinalIgnoreCase) == true);
+
+            try
+            {
+                if (isAiRelated && _isDesignMode)
+                {
+                    ReportAiUnexpectedErrorToDialog("AI 助手运行", ex);
+                }
+                else if (StatusBarText != null)
+                {
+                    StatusBarText.Text = $"操作出现异常已拦截：{safeDetail}（{typeTag}），当前画布已保留。";
+                }
+            }
+            catch
+            {
+                // Never re-throw inside global exception guard.
+            }
         }
     }
 }

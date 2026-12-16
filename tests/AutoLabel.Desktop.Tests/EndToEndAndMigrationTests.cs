@@ -187,19 +187,16 @@ namespace AutoLabel.Desktop.Tests
                     Assert.Equal(Visibility.Visible, RequireControl<Button>(window, "MigrationWizardBtn").Visibility);
 
                     var dlg = window.CreateMigrationWizardDialogForTest();
-                    var confirmCheck = RequireControl<CheckBox>(dlg, "ConfirmRisksAndSerialCheck");
+                    var saveBesideCheck = RequireControl<CheckBox>(dlg, "SaveBesideSourceCheck");
+                    var includeSerialCheck = RequireControl<CheckBox>(dlg, "IncludeSerialCheck");
 
                     // 1) Binary .btw without BarTender explicitly flags BinaryBtwRequiresBarTender & leaves file untouched
                     Assert.True(dlg.LoadAndAnalyzeSourceForTest(btwCopyPath));
                     Assert.Contains(dlg.CurrentReport!.DraftResult.Risks, r => r.RiskType == "BinaryBtwRequiresBarTender");
                     Assert.Equal(btwHashBefore, ComputeSha256(btwCopyPath));
 
-                    // Check confirmation, then switch source -> confirmation MUST reset to false
-                    confirmCheck.IsChecked = true;
-
-                    // 2) Analyze BTXML copy -> resets confirmation, lists extracted data sources/objects, flags VBScript & MultiSegment
+                    // 2) Analyze BTXML copy -> lists extracted data sources/objects, flags VBScript & MultiSegment
                     Assert.True(dlg.LoadAndAnalyzeSourceForTest(btxmlPath));
-                    Assert.False(confirmCheck.IsChecked == true);
                     Assert.Equal(1, dlg.CurrentReport!.DraftResult.TextObjectCount);
                     Assert.Equal(1, dlg.CurrentReport.DraftResult.BarcodeObjectCount);
                     Assert.Contains("PN", dlg.CurrentReport.DraftResult.ExtractedNamedDataSources);
@@ -210,43 +207,47 @@ namespace AutoLabel.Desktop.Tests
                     Assert.Contains(dlg.CurrentReport.DraftResult.Risks, r => r.RiskType == "VBScript");
                     Assert.Contains(dlg.CurrentReport.DraftResult.Risks, r => r.RiskType == "MultiSegment");
 
-                    // 3) Unconfirmed generation MUST be blocked (no .albl created)
-                    RequireControl<TextBox>(dlg, "SerialStartBox").Text = "500";
-                    Assert.False(dlg.TryGenerateAndSaveDraftForTestAsync(draftOutPath).GetAwaiter().GetResult());
-                    Assert.False(File.Exists(draftOutPath));
+                    // 3) Without checking SaveBesideSourceCheck: directly builds draft in memory (no confirmation checkbox required) and opens in editor
+                    saveBesideCheck.IsChecked = false;
+                    includeSerialCheck.IsChecked = false;
+                    Assert.True(dlg.CompleteMigrationToEditorForTestAsync().GetAwaiter().GetResult());
+                    Assert.Null(dlg.GeneratedOutputPath);
+                    Assert.NotNull(dlg.GeneratedDraft);
+                    window.OpenMigratedDraftInNewTabForTest(dlg.GeneratedDraft!);
+                    Assert.Equal(2, window.CurrentTemplateForTest!.Elements.Count);
+                    Assert.Contains(window.CurrentTemplateForTest.Fields, f => string.Equals(f.DisplayName, "PN", StringComparison.OrdinalIgnoreCase));
 
-                    // Editing key parameter after checking confirmation MUST reset confirmation
-                    confirmCheck.IsChecked = true;
-                    RequireControl<TextBox>(dlg, "WidthBox").Text = "75";
-                    Assert.False(confirmCheck.IsChecked == true);
+                    // 4) Checking SaveBesideSourceCheck auto-saves a new .albl file beside the source file without touching the source
+                    saveBesideCheck.IsChecked = true;
+                    Assert.True(dlg.CompleteMigrationToEditorForTestAsync().GetAwaiter().GetResult());
+                    Assert.False(string.IsNullOrWhiteSpace(dlg.GeneratedOutputPath));
+                    Assert.Equal(dir, Path.GetDirectoryName(dlg.GeneratedOutputPath));
+                    Assert.True(File.Exists(dlg.GeneratedOutputPath));
+                    Assert.Equal(btxmlHashBefore, ComputeSha256(btxmlPath));
 
-                    // 4) Invalid dimensions, digits, and serial start overflow MUST be rejected even when checked
+                    // 5) Invalid dimensions, digits, and serial start overflow MUST still be rejected
+                    includeSerialCheck.IsChecked = true;
                     RequireControl<TextBox>(dlg, "WidthBox").Text = "-5";
-                    confirmCheck.IsChecked = true;
                     Assert.False(dlg.TryGenerateAndSaveDraftForTestAsync(draftOutPath).GetAwaiter().GetResult());
                     Assert.False(File.Exists(draftOutPath));
 
                     RequireControl<TextBox>(dlg, "WidthBox").Text = "75";
                     RequireControl<TextBox>(dlg, "SerialDigitsBox").Text = "19";
-                    confirmCheck.IsChecked = true;
                     Assert.False(dlg.TryGenerateAndSaveDraftForTestAsync(draftOutPath).GetAwaiter().GetResult());
                     Assert.False(File.Exists(draftOutPath));
 
                     RequireControl<TextBox>(dlg, "SerialDigitsBox").Text = "4";
                     RequireControl<TextBox>(dlg, "SerialStartBox").Text = "10000";
-                    confirmCheck.IsChecked = true;
                     Assert.False(dlg.TryGenerateAndSaveDraftForTestAsync(draftOutPath).GetAwaiter().GetResult());
                     Assert.False(File.Exists(draftOutPath));
 
-                    // 5) Overwriting source path is forbidden
+                    // 6) Overwriting source path is forbidden
                     RequireControl<TextBox>(dlg, "SerialStartBox").Text = "500";
-                    confirmCheck.IsChecked = true;
                     Assert.False(dlg.TryGenerateAndSaveDraftForTestAsync(btxmlPath).GetAwaiter().GetResult());
                     Assert.Equal(btxmlHashBefore, ComputeSha256(btxmlPath));
 
-                    // 6) Confirmed generation acquires cross-process lock, saves to new .albl path, and reopens with full fields & elements
+                    // 7) Explicit save acquires cross-process lock, saves to new .albl path, and reopens with full fields & elements
                     RequireControl<TextBox>(dlg, "HeightBox").Text = "45";
-                    confirmCheck.IsChecked = true;
                     Assert.True(dlg.TryGenerateAndSaveDraftForTestAsync(draftOutPath).GetAwaiter().GetResult());
                     Assert.True(File.Exists(draftOutPath));
                     Assert.Contains(lockProvider.AcquiredPaths, p => string.Equals(p, draftOutPath, StringComparison.OrdinalIgnoreCase));
@@ -414,6 +415,36 @@ namespace AutoLabel.Desktop.Tests
             Assert.NotNull(build.Draft);
             Assert.True(build.Draft!.Template.Elements.Count > 0);
             Assert.NotEmpty(build.Draft.RuntimeState.LastManualValues);
+        }
+
+        [Fact]
+        public void MigrationWizardDialog_ShowsBlankTemplateWarningWhenFallbackUnparsedBtwLoaded()
+        {
+            var dir = CreateTempDir();
+            try
+            {
+                var fakeBtw = Path.Combine(dir, "unparsed_sample.btw");
+                File.WriteAllBytes(fakeBtw, Encoding.ASCII.GetBytes("NOT_A_VALID_BARTENDER_BINARY"));
+
+                RunOnSta(() =>
+                {
+                    var repo = new AlblTemplateRepository();
+                    var locks = new CrossProcessTemplateLockProvider();
+                    var dlg = new MigrationWizardDialog(repo, locks, suppressModalDialogs: true);
+                    var ok = dlg.LoadAndAnalyzeSourceForTest(fakeBtw);
+                    Assert.True(ok);
+
+                    var warningBanner = RequireControl<Border>(dlg, "WarningBanner");
+                    var loadingBanner = RequireControl<Border>(dlg, "LoadingBanner");
+                    Assert.Equal(Visibility.Visible, warningBanner.Visibility);
+                    Assert.Equal(Visibility.Collapsed, loadingBanner.Visibility);
+                    Assert.Contains("空白模板", dlg.LastWarningMessage);
+                });
+            }
+            finally
+            {
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
         }
     }
 }

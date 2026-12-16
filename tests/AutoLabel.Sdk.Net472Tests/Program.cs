@@ -934,9 +934,65 @@ namespace AutoLabel.Sdk.Net472Tests
                         Assert(!rBad.Submitted && rBad.ErrorCode == AutoLabelErrorCode.TemplateCorrupted,
                             $"TC-BC-20 (net472-{arch}) 2D BWR > 0 must return TemplateCorrupted, got {rBad.ErrorCode}");
                     }
+
+                    // TC-HW-04d (T4.2): Verify ZPL full-fidelity RLE, P/Invoke PRINTER_INFO_2 alignment and AutoRoutingPrintBackend under net472 x86/x64
+                    var fullFidelityBytes = zplGen.GenerateFullFidelityJob(
+                        new PrintJobContext
+                        {
+                            Template = bcP2Reopened.Template,
+                            TargetDpi = 300,
+                            Rows = new[] { zplJob.Rows[0], zplJob.Rows[0], zplJob.Rows[0] }
+                        },
+                        300,
+                        useRleCompression: true);
+                    var fullFidelityZpl = System.Text.Encoding.UTF8.GetString(fullFidelityBytes);
+                    Assert(fullFidelityZpl.Contains("^PW") && fullFidelityZpl.Contains("^LL") && fullFidelityZpl.Contains("^PQ3,0,1,Y"),
+                        $"TC-HW-04d (net472-{arch}) full-fidelity ZPL missing ^PW/^LL/^PQ3");
+                    Assert(fullFidelityZpl.Contains("^GFA,"), $"TC-HW-04d (net472-{arch}) full-fidelity ZPL missing ^GFA");
+
+                    // Probe real winspool.drv GetPrinterW Level 2 on installed printers (if any) to verify x86/x64 struct layout
+                    var realRawTransport = new WinspoolRawPrinterTransport();
+                    var missingRawInfo = realRawTransport.QueryPrinterInfo("__AutoLabel_NonExistent_Printer__");
+                    Assert(!missingRawInfo.IsAvailable, $"TC-HW-04d (net472-{arch}) missing printer must report IsAvailable=false");
+                    foreach (string installedPrinter in System.Drawing.Printing.PrinterSettings.InstalledPrinters)
+                    {
+                        var probed = realRawTransport.QueryPrinterInfo(installedPrinter);
+                        Assert(probed != null, $"TC-HW-04d (net472-{arch}) QueryPrinterInfo returned null");
+                        break;
+                    }
+
+                    // Verify AutoRoutingPrintBackend with mock RAW transport routes Zebra ZPL without falling back to GDI
+                    var mockRaw = new SimpleMockRawTransport("Zebra_Net472_300", "ZDesigner ZT410-300dpi ZPL");
+                    var mockGdi = new FakePrintBackend();
+                    var autoBackend = new AutoRoutingPrintBackend(null, logger, expander, mockRaw, mockGdi);
+                    var autoSubmit = await autoBackend.SubmitAsync(new PrintJobContext
+                    {
+                        PrinterName = "Zebra_Net472_300",
+                        DocumentName = "Net472ZplTest",
+                        Template = bcP2Reopened.Template,
+                        Rows = new[] { zplJob.Rows[0], zplJob.Rows[0] },
+                        TargetDpi = 300
+                    });
+                    Assert(autoSubmit.Submitted && autoSubmit.RowsSubmitted == 2 && mockRaw.SentCount == 1 && mockGdi.SubmitCalls == 0,
+                        $"TC-HW-04d (net472-{arch}) AutoRoutingPrintBackend must route Zebra ZPL directly via RAW");
+
+                    // TC-HW-04f/04h (T4.2-P2): Verify TSPL2 RAW command generation & TSC auto-routing under net472 x86/x64
+                    var mockTscRaw = new SimpleMockRawTransport("TSC_Net472", "TSC TE244");
+                    var mockTscGdi = new FakePrintBackend();
+                    var autoTscBackend = new AutoRoutingPrintBackend(null, logger, expander, mockTscRaw, mockTscGdi, profileProvider: _ => null);
+                    var tsplSubmit = await autoTscBackend.SubmitAsync(new PrintJobContext
+                    {
+                        PrinterName = "TSC_Net472",
+                        DocumentName = "Net472TsplTest",
+                        Template = bcP2Reopened.Template,
+                        Rows = new[] { zplJob.Rows[0], zplJob.Rows[0] },
+                        TargetDpi = 203
+                    });
+                    Assert(tsplSubmit.Submitted && tsplSubmit.RowsSubmitted == 2 && mockTscRaw.SentCount == 1 && mockTscGdi.SubmitCalls == 0,
+                        $"TC-HW-04f/04h (net472-{arch}) AutoRoutingPrintBackend must route TSC directly via TSPL RAW");
                 }
 
-                Console.WriteLine($"[NET472-{arch}] Verified 21/21 SDK & Pipeline assertions (incl. TC-SDK-13~16, TC-BC-08, TC-BC-12, TC-BC-20, TC-SHP-08, TC-DS-26).");
+                Console.WriteLine($"[NET472-{arch}] Verified 23/23 SDK & Pipeline assertions (incl. TC-SDK-13~16, TC-BC-08, TC-BC-12, TC-BC-20, TC-SHP-08, TC-DS-26, TC-HW-04d/f/h).");
             }
             finally
             {
@@ -1001,6 +1057,40 @@ namespace AutoLabel.Sdk.Net472Tests
                     }
                 }
             };
+        }
+
+        private sealed class SimpleMockRawTransport : IRawPrinterTransport
+        {
+            private readonly string _printerName;
+            private readonly string _driverName;
+            public int SentCount { get; private set; }
+
+            public SimpleMockRawTransport(string printerName, string driverName)
+            {
+                _printerName = printerName;
+                _driverName = driverName;
+            }
+
+            public RawPrinterInfo QueryPrinterInfo(string printerName)
+            {
+                if (string.Equals(printerName, _printerName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return new RawPrinterInfo
+                    {
+                        IsAvailable = true,
+                        PrinterName = _printerName,
+                        DriverName = _driverName,
+                        PortName = "USB001"
+                    };
+                }
+                return new RawPrinterInfo { IsAvailable = false, PrinterName = printerName };
+            }
+
+            public RawWriteResult SendRawBytes(string printerName, string documentName, byte[] payload, CancellationToken ct = default)
+            {
+                SentCount++;
+                return new RawWriteResult { Succeeded = true, BytesWritten = payload.Length, FailedStage = RawWriteStage.None };
+            }
         }
 
         private static void Assert(bool condition, string message)

@@ -42,8 +42,8 @@
                     <TextBox x:Name="ModelNameBox" Height="32" Margin="0,0,0,10" ToolTip="示例：qwen2.5-vl:7b / gpt-4o"/>
 
                     <DockPanel Margin="0,0,0,4">
-                        <TextBlock x:Name="StoredKeyHintText" DockPanel.Dock="Right" FontSize="11" Foreground="#15803D" VerticalAlignment="Center"/>
-                        <TextBlock Text="API Key（可选，使用 Windows DPAPI CurrentUser 加密存储）" FontSize="12" Foreground="#475569" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="StoredKeyHintText" DockPanel.Dock="Right" FontSize="11" Foreground="#15803D" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                        <TextBlock Text="API Key（可选，本机 DPAPI 加密）" FontSize="12" Foreground="#475569" VerticalAlignment="Center"/>
                     </DockPanel>
                     <PasswordBox x:Name="ApiKeyPasswordBox" Height="32" Padding="6,5" Margin="0,0,0,6"/>
                     <CheckBox x:Name="ClearApiKeyCheck" Content="清除已保存的 API Key（本地 Ollama 无需密钥时勾选）" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>

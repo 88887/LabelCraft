@@ -20,7 +20,10 @@ namespace AutoLabel.Ai.Models
         DataSampleFile = 2,
 
         /// <summary>BarTender 存量模板：.btw 或 BTXML .xml，强制先走本地只读确定性解析再交给 AI 精修。</summary>
-        BarTenderTemplate = 3
+        BarTenderTemplate = 3,
+
+        /// <summary>办公文档：.pdf / .docx / .xlsx，本地纯内存受限提取文本与表格内容供 AI 解读或生成标签。</summary>
+        DocumentFile = 4
     }
 
     public sealed class AiAttachmentItem
@@ -55,14 +58,54 @@ namespace AutoLabel.Ai.Models
         /// <summary>BarTender 草稿渲染的 PNG 预览图（可选）。</summary>
         public byte[]? BarTenderDraftPreviewPng { get; set; }
 
+        /// <summary>本地 ZXing 预扫描识别出的条码/二维码事实清单（适用于参考图及 PDF/Word 内嵌图）。</summary>
+        public List<DetectedBarcodeHint> DetectedBarcodes { get; set; } = new List<DetectedBarcodeHint>();
+
+        /// <summary>自动去阴影/去外围背景裁切后的净图 PNG 字节（用于精准量尺、双图视觉自检与画布参考底图）。</summary>
+        public byte[]? CroppedReferencePngBytes { get; set; }
+
+        /// <summary>是否触发了自动裁切外围背景/阴影。</summary>
+        public bool WasAutoCropped { get; set; }
+
+        /// <summary>裁切后净图宽度（像素）。</summary>
+        public int CroppedWidthPx { get; set; }
+
+        /// <summary>裁切后净图高度（像素）。</summary>
+        public int CroppedHeightPx { get; set; }
+
+        /// <summary>本地 SkiaSharp 像素量尺提取出的主要非条码文字/内容块位置清单（百分比坐标）。</summary>
+        public List<ReferenceLayoutBlockHint> DetectedLayoutBlocks { get; set; } = new List<ReferenceLayoutBlockHint>();
+
         public string DisplayBadgeText => Kind switch
         {
             AiAttachmentKind.ReferenceImage => $"{FileName} · 参考仿制",
             AiAttachmentKind.EmbeddedImageAsset => $"{FileName} · 插入Logo ({RegisteredAssetFileName})",
             AiAttachmentKind.DataSampleFile => $"{FileName} · 样本参考",
             AiAttachmentKind.BarTenderTemplate => $"{FileName} · 只读解析 ({BarTenderAnalysis?.ParseMode ?? "unknown"})",
+            AiAttachmentKind.DocumentFile => $"{FileName} · 文档解读",
             _ => FileName
         };
+    }
+
+    public sealed class DetectedBarcodeHint
+    {
+        public string Symbology { get; set; } = string.Empty;
+        public string DecodedText { get; set; } = string.Empty;
+        public double XPercent { get; set; }
+        public double YPercent { get; set; }
+        public double WidthPercent { get; set; }
+        public double HeightPercent { get; set; }
+        /// <summary>标记边界框是否已经过真实墨水外边缘恢复与可信度校验；为 false 时仅可信其码制与内容，不得直接覆盖元素尺寸。</summary>
+        public bool HasReliableBounds { get; set; } = true;
+    }
+
+    public sealed class ReferenceLayoutBlockHint
+    {
+        public string Kind { get; set; } = "TextBlock";
+        public double XPercent { get; set; }
+        public double YPercent { get; set; }
+        public double WidthPercent { get; set; }
+        public double HeightPercent { get; set; }
     }
 
     public sealed class SelectedElementSummary
@@ -94,7 +137,18 @@ namespace AutoLabel.Ai.Models
     {
         MessageOnly = 0,
         Patch = 1,
-        ReplaceTemplate = 2
+        ReplaceTemplate = 2,
+        MultiTemplates = 3
+    }
+
+    public sealed class AiCandidateTemplateItem
+    {
+        public string TemplateName { get; set; } = string.Empty;
+        public LabelTemplate? CandidateTemplate { get; set; }
+        public Dictionary<string, byte[]> CandidateAssets { get; set; } = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        public ValidationResult Validation { get; set; } = new ValidationResult();
+        public string Summary { get; set; } = string.Empty;
+        public bool CanCreate => CandidateTemplate != null && Validation.IsValid;
     }
 
     public sealed class AiEditProposal
@@ -106,10 +160,17 @@ namespace AutoLabel.Ai.Models
         public AiProposedActionKind ActionKind { get; set; } = AiProposedActionKind.MessageOnly;
         public LabelTemplate? CandidateTemplate { get; set; }
         public Dictionary<string, byte[]> CandidateAssets { get; set; } = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        public List<AiCandidateTemplateItem> CandidateTemplates { get; set; } = new List<AiCandidateTemplateItem>();
         public TemplateDiffSummary? DiffSummary { get; set; }
         public ValidationResult Validation { get; set; } = new ValidationResult();
-        public bool CanApply => Succeeded && CandidateTemplate != null && Validation.IsValid && ActionKind != AiProposedActionKind.MessageOnly;
+        public bool CanApply =>
+            ActionKind == AiProposedActionKind.MultiTemplates
+                ? CandidateTemplates.Exists(t => t.CanCreate)
+                : (Succeeded && CandidateTemplate != null && Validation.IsValid && ActionKind != AiProposedActionKind.MessageOnly);
         public int AutoCorrectionRoundsUsed { get; set; }
+        public bool VisualRefinementApplied { get; set; }
+        public int PixelAlignedElementCount { get; set; }
+        public byte[]? PrimaryReferenceUnderlayPng { get; set; }
         public List<string> MigrationRisks { get; set; } = new List<string>();
         public string? BarTenderParseMode { get; set; }
         public string? BarTenderSourceSha256 { get; set; }
