@@ -38,3 +38,9 @@
   ```
 - **日志与并发边界**：stdio 模式下 stdout 严格仅用于 JSON-RPC 2.0 通信；两种形态诊断日志均滚动写入 `%LocalAppData%\AutoLabel\logs\`。与桌面端或 SDK 并发访问同一 `.albl` 时共用跨进程锁与原子替换协议，且所有文件操作在获锁后二次校验路径链（防重解析点/硬链接 TOCTOU）。
 - **MCP BarTender 转换边界（`T3.8` 草稿，待冷机与实打对照验证）**：`analyze_bartender_template` 与 `convert_bartender_template` 共用 `AutoLabel.Core` 只读迁移核心，严格只读句柄打开白名单内的 `.btw` / `.xml` 副本（禁用写/删共享），绝不修改或覆盖源文件；本机已安装 BarTender 2016 Automation SDK 时仅在工作区外的隔离临时目录（句柄防联接替换锁定，完成或超时强杀等待退出后清理）创建只读探针副本，未安装 BarTender 时诚实降级为 `fallback_unparsed` 且明确标记 `dimensionsExtracted: false`，绝不伪造提取结果。
+
+## 5. 桌面端 AI 标签编辑助手部署与安全边界（T2.10 草稿，待实网与冷机验证）
+
+- **网络与离线策略**：`AutoLabel.Ai` 仅由 `AutoLabel.Desktop` 引用（`AutoLabel.Sdk` 零依赖，保持 `net472` x86/x64 与 `net10.0` 无 UI 兼容）。支持内网自建 OpenAI-Compatible 服务（Ollama / vLLM / 私有网关）或公网 API；纯离线内网环境不配置 AI 时自动降级，不影响既有设计、MCP、SDK 与打印功能。
+- **配置与密钥安全**：AI 连接参数保存于 `%LocalAppData%\AutoLabel\config.json` 的可选 `ai` 节点（`endpointUrl`、`model`、`protectedApiKey`、`timeoutSeconds`、`includeCanvasSnapshotDefault`），向下兼容历史 `config.json` 且不写入 `.albl`。`API Key` 使用 Windows DPAPI（`ProtectedData`，`DataProtectionScope.CurrentUser`）加密为 `dpapi:v1:` 密文落盘；若在另一 Windows 用户会话下无法解密或密文损坏则 fail-closed 提示重新配置。
+- **日志脱敏与数据边界**：诊断日志滚动写入 `%LocalAppData%\AutoLabel\logs\`，严格剥离 API Key、`Authorization` 头、本地绝对路径、堆栈与附件原文；向 AI 自动修正回传的校验反馈亦仅包含脱敏的 `AutoLabelErrorCode` 与错误摘要。 `.btw` / BTXML 混合解析仍完全遵守只读源文件与隔离临时副本清理约束。

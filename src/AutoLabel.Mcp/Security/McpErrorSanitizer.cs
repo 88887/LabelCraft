@@ -19,31 +19,8 @@ namespace AutoLabel.Mcp.Security
             @"\b(at|在)\s+[\w\.<>`]+\([^\)]*\)",
             RegexOptions.Compiled);
 
-        public static string ToErrorCodeString(AutoLabelErrorCode code)
-        {
-            var name = code.ToString();
-            if (string.IsNullOrEmpty(name))
-            {
-                return "INTERNAL_ERROR";
-            }
-
-            var sb = new StringBuilder(name.Length + 8);
-            for (var i = 0; i < name.Length; i++)
-            {
-                var c = name[i];
-                if (char.IsUpper(c) && i > 0)
-                {
-                    var prev = name[i - 1];
-                    var nextIsLower = i + 1 < name.Length && char.IsLower(name[i + 1]);
-                    if (char.IsLower(prev) || char.IsDigit(prev) || nextIsLower)
-                    {
-                        sb.Append('_');
-                    }
-                }
-                sb.Append(char.ToUpperInvariant(c));
-            }
-            return sb.ToString();
-        }
+        public static string ToErrorCodeString(AutoLabelErrorCode code) =>
+            AutoLabel.Core.Editing.TemplateEditingHelper.ToErrorCodeString(code);
 
         public static string SanitizeMessage(string? message, string fallback = "请求处理失败。")
         {

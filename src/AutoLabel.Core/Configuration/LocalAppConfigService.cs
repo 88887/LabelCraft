@@ -28,11 +28,58 @@ namespace AutoLabel.Core.Configuration
         };
     }
 
+    public sealed class AiAssistantSettings
+    {
+        public const int DefaultTimeoutSeconds = 60;
+        public const int MinTimeoutSeconds = 5;
+        public const int MaxTimeoutSeconds = 300;
+
+        public string EndpointUrl { get; set; } = string.Empty;
+        public string Model { get; set; } = string.Empty;
+        public string ProtectedApiKey { get; set; } = string.Empty;
+        public int TimeoutSeconds { get; set; } = DefaultTimeoutSeconds;
+        public bool IncludeCanvasSnapshotDefault { get; set; } = true;
+
+        public static bool IsValidTimeoutSeconds(int seconds) =>
+            seconds >= MinTimeoutSeconds && seconds <= MaxTimeoutSeconds;
+
+        public static bool IsValidEndpointUrl(string? url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+            {
+                return true;
+            }
+
+            if (!Uri.TryCreate(url!.Trim(), UriKind.Absolute, out var uri))
+            {
+                return false;
+            }
+
+            return string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public bool IsConfigured =>
+            !string.IsNullOrWhiteSpace(EndpointUrl) &&
+            !string.IsNullOrWhiteSpace(Model) &&
+            IsValidEndpointUrl(EndpointUrl);
+
+        public AiAssistantSettings Clone() => new AiAssistantSettings
+        {
+            EndpointUrl = EndpointUrl ?? string.Empty,
+            Model = Model ?? string.Empty,
+            ProtectedApiKey = ProtectedApiKey ?? string.Empty,
+            TimeoutSeconds = TimeoutSeconds,
+            IncludeCanvasSnapshotDefault = IncludeCanvasSnapshotDefault
+        };
+    }
+
     public sealed class LocalAppConfig
     {
         public Dictionary<string, string> TemplatePrinterBindings { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public List<string> RecentTemplates { get; set; } = new List<string>();
         public McpServerSettings Mcp { get; set; } = new McpServerSettings();
+        public AiAssistantSettings Ai { get; set; } = new AiAssistantSettings();
     }
 
     public sealed class LocalAppConfigService
@@ -86,6 +133,17 @@ namespace AutoLabel.Core.Configuration
                 if (cfg.Mcp.WorkspaceRoot == null)
                 {
                     cfg.Mcp.WorkspaceRoot = string.Empty;
+                }
+                if (cfg.Ai == null)
+                {
+                    cfg.Ai = new AiAssistantSettings();
+                }
+                cfg.Ai.EndpointUrl ??= string.Empty;
+                cfg.Ai.Model ??= string.Empty;
+                cfg.Ai.ProtectedApiKey ??= string.Empty;
+                if (!AiAssistantSettings.IsValidTimeoutSeconds(cfg.Ai.TimeoutSeconds))
+                {
+                    cfg.Ai.TimeoutSeconds = AiAssistantSettings.DefaultTimeoutSeconds;
                 }
                 return cfg;
             }
@@ -198,6 +256,34 @@ namespace AutoLabel.Core.Configuration
                 AutoStart = settings.AutoStart,
                 Port = settings.Port,
                 WorkspaceRoot = (settings.WorkspaceRoot ?? string.Empty).Trim()
+            };
+            Save(cfg);
+        }
+
+        public void SaveAiSettings(AiAssistantSettings settings)
+        {
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
+            if (!AiAssistantSettings.IsValidTimeoutSeconds(settings.TimeoutSeconds))
+            {
+                throw new Errors.AutoLabelException(
+                    Errors.AutoLabelErrorCode.InvalidArgument,
+                    $"AI 请求超时必须在 {AiAssistantSettings.MinTimeoutSeconds} 到 {AiAssistantSettings.MaxTimeoutSeconds} 秒之间。");
+            }
+            if (!AiAssistantSettings.IsValidEndpointUrl(settings.EndpointUrl))
+            {
+                throw new Errors.AutoLabelException(
+                    Errors.AutoLabelErrorCode.InvalidArgument,
+                    "AI 接口地址必须为有效的 http:// 或 https:// URL。");
+            }
+
+            var cfg = Load();
+            cfg.Ai = new AiAssistantSettings
+            {
+                EndpointUrl = (settings.EndpointUrl ?? string.Empty).Trim(),
+                Model = (settings.Model ?? string.Empty).Trim(),
+                ProtectedApiKey = (settings.ProtectedApiKey ?? string.Empty).Trim(),
+                TimeoutSeconds = settings.TimeoutSeconds,
+                IncludeCanvasSnapshotDefault = settings.IncludeCanvasSnapshotDefault
             };
             Save(cfg);
         }

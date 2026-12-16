@@ -12,6 +12,7 @@
     <ProjectReference Include="..\AutoLabel.Rendering\AutoLabel.Rendering.csproj" />
     <ProjectReference Include="..\AutoLabel.Printing\AutoLabel.Printing.csproj" />
     <ProjectReference Include="..\AutoLabel.Mcp\AutoLabel.Mcp.csproj" />
+    <ProjectReference Include="..\AutoLabel.Ai\AutoLabel.Ai.csproj" />
   </ItemGroup>
 
   <ItemGroup>

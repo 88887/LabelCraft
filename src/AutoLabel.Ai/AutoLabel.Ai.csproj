@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>AutoLabel.Ai</RootNamespace>
+    <AssemblyName>AutoLabel.Ai</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AutoLabel.Core\AutoLabel.Core.csproj" />
+    <ProjectReference Include="..\AutoLabel.Rendering\AutoLabel.Rendering.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AutoLabel.Ai.Tests" />
+    <InternalsVisibleTo Include="AutoLabel.Desktop.Tests" />
+  </ItemGroup>
+</Project>

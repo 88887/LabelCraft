@@ -231,6 +231,7 @@ namespace AutoLabel.Desktop
             LoadDefaultDemoTemplateInMemory();
             EnsureInitialTabRegistered();
             RefreshTemplateTabsBar();
+            InitializeAiAssistant();
             SetDesignMode(true);
             StateChanged += (_, _) => Dispatcher.BeginInvoke(
                 System.Windows.Threading.DispatcherPriority.Loaded,
@@ -961,6 +962,7 @@ namespace AutoLabel.Desktop
             _isSyncingInspector = true;
             try
             {
+                RefreshAiContextSummary();
                 if (_currentLoaded == null || ElementsTreeList.SelectedIndex < 0 || ElementsTreeList.SelectedIndex >= _currentLoaded.Template.Elements.Count)
                 {
                     PropXBox.Text = string.Empty;
@@ -2840,6 +2842,7 @@ namespace AutoLabel.Desktop
 
         protected override void OnClosed(EventArgs e)
         {
+            DisposeAiAssistant();
             _mcpHostController.StatusChanged -= OnMcpHostStatusChanged;
             _mcpHostController.Dispose();
             base.OnClosed(e);
@@ -2914,6 +2917,7 @@ namespace AutoLabel.Desktop
             if (DesignerPreviewBtn != null) DesignerPreviewBtn.Visibility = vis;
             if (DesignerPrintBtn != null) DesignerPrintBtn.Visibility = vis;
             if (NewTabQuickBtn != null) NewTabQuickBtn.Visibility = vis;
+            UpdateAiPanelVisibilityForCurrentMode();
 
             ModeBadgeText.Text = designMode ? "模板设计模式" : "日常打印模式";
             ToggleModeBtn.Content = designMode ? "返回日常打印" : "进入设计模式";
@@ -6485,11 +6489,20 @@ namespace AutoLabel.Desktop
         {
             if (!_isDesignMode || _currentLoaded == null) return;
             CancelPendingPlacement(updateStatus: false);
-            var prev = _undoRedo.Undo(_currentLoaded.Template);
+            var prev = _undoRedo.UndoWithAssets(_currentLoaded.Template, _currentLoaded.Assets);
             if (prev != null)
             {
-                _currentLoaded.Template = prev;
+                _currentLoaded.Template = prev.Template;
+                if (prev.Assets != null)
+                {
+                    _currentLoaded.Assets.Clear();
+                    foreach (var kv in prev.Assets)
+                    {
+                        _currentLoaded.Assets[kv.Key] = kv.Value;
+                    }
+                }
                 BindLoadedTemplateToUi();
+                RefreshAiContextSummary();
             }
         }
 
@@ -6497,11 +6510,20 @@ namespace AutoLabel.Desktop
         {
             if (!_isDesignMode || _currentLoaded == null) return;
             CancelPendingPlacement(updateStatus: false);
-            var next = _undoRedo.Redo(_currentLoaded.Template);
+            var next = _undoRedo.RedoWithAssets(_currentLoaded.Template, _currentLoaded.Assets);
             if (next != null)
             {
-                _currentLoaded.Template = next;
+                _currentLoaded.Template = next.Template;
+                if (next.Assets != null)
+                {
+                    _currentLoaded.Assets.Clear();
+                    foreach (var kv in next.Assets)
+                    {
+                        _currentLoaded.Assets[kv.Key] = kv.Value;
+                    }
+                }
                 BindLoadedTemplateToUi();
+                RefreshAiContextSummary();
             }
         }
 

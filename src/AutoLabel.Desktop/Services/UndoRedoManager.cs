@@ -1,10 +1,18 @@
+using System;
 using System.Collections.Generic;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using AutoLabel.Core.Editing;
 using AutoLabel.Core.Models;
 
 namespace AutoLabel.Desktop.Services
 {
+    public sealed class UndoRedoSnapshot
+    {
+        public LabelTemplate Template { get; set; } = new LabelTemplate();
+        public Dictionary<string, byte[]>? Assets { get; set; }
+    }
+
     public sealed class UndoRedoManager
     {
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
@@ -13,8 +21,14 @@ namespace AutoLabel.Desktop.Services
             Converters = { new JsonStringEnumConverter() }
         };
 
-        private readonly Stack<string> _undoStack = new Stack<string>();
-        private readonly Stack<string> _redoStack = new Stack<string>();
+        private sealed class UndoEntry
+        {
+            public string TemplateJson { get; set; } = string.Empty;
+            public Dictionary<string, byte[]>? Assets { get; set; }
+        }
+
+        private readonly Stack<UndoEntry> _undoStack = new Stack<UndoEntry>();
+        private readonly Stack<UndoEntry> _redoStack = new Stack<UndoEntry>();
         private readonly int _maxDepth;
 
         public UndoRedoManager(int maxDepth = 50)
@@ -38,17 +52,26 @@ namespace AutoLabel.Desktop.Services
 
         public void PushSnapshot(LabelTemplate current)
         {
-            PushCapturedSnapshot(CaptureSnapshot(current));
+            PushCapturedSnapshot(CaptureSnapshot(current), assets: null);
+        }
+
+        public void PushSnapshot(LabelTemplate current, IReadOnlyDictionary<string, byte[]>? assets)
+        {
+            PushCapturedSnapshot(CaptureSnapshot(current), assets != null ? TemplateEditingHelper.CloneAssets(assets) : null);
         }
 
         public void PushCapturedSnapshot(string snapshotJson)
         {
+            PushCapturedSnapshot(snapshotJson, assets: null);
+        }
+
+        private void PushCapturedSnapshot(string snapshotJson, Dictionary<string, byte[]>? assets)
+        {
             if (string.IsNullOrEmpty(snapshotJson)) return;
-            _undoStack.Push(snapshotJson);
+            _undoStack.Push(new UndoEntry { TemplateJson = snapshotJson, Assets = assets });
             _redoStack.Clear();
             while (_undoStack.Count > _maxDepth)
             {
-                // Trim oldest if needed (rare for interactive sessions)
                 var items = _undoStack.ToArray();
                 _undoStack.Clear();
                 for (var i = items.Length - 2; i >= 0; i--)
@@ -60,18 +83,52 @@ namespace AutoLabel.Desktop.Services
 
         public LabelTemplate? Undo(LabelTemplate current)
         {
+            return UndoWithAssets(current, currentAssets: null)?.Template;
+        }
+
+        public UndoRedoSnapshot? UndoWithAssets(
+            LabelTemplate current,
+            IReadOnlyDictionary<string, byte[]>? currentAssets)
+        {
             if (!CanUndo) return null;
-            _redoStack.Push(JsonSerializer.Serialize(current, JsonOptions));
-            var prevJson = _undoStack.Pop();
-            return JsonSerializer.Deserialize<LabelTemplate>(prevJson, JsonOptions);
+            _redoStack.Push(new UndoEntry
+            {
+                TemplateJson = JsonSerializer.Serialize(current, JsonOptions),
+                Assets = currentAssets != null ? TemplateEditingHelper.CloneAssets(currentAssets) : null
+            });
+            var prev = _undoStack.Pop();
+            var tpl = JsonSerializer.Deserialize<LabelTemplate>(prev.TemplateJson, JsonOptions);
+            if (tpl == null) return null;
+            return new UndoRedoSnapshot
+            {
+                Template = tpl,
+                Assets = prev.Assets != null ? TemplateEditingHelper.CloneAssets(prev.Assets) : null
+            };
         }
 
         public LabelTemplate? Redo(LabelTemplate current)
         {
+            return RedoWithAssets(current, currentAssets: null)?.Template;
+        }
+
+        public UndoRedoSnapshot? RedoWithAssets(
+            LabelTemplate current,
+            IReadOnlyDictionary<string, byte[]>? currentAssets)
+        {
             if (!CanRedo) return null;
-            _undoStack.Push(JsonSerializer.Serialize(current, JsonOptions));
-            var nextJson = _redoStack.Pop();
-            return JsonSerializer.Deserialize<LabelTemplate>(nextJson, JsonOptions);
+            _undoStack.Push(new UndoEntry
+            {
+                TemplateJson = JsonSerializer.Serialize(current, JsonOptions),
+                Assets = currentAssets != null ? TemplateEditingHelper.CloneAssets(currentAssets) : null
+            });
+            var next = _redoStack.Pop();
+            var tpl = JsonSerializer.Deserialize<LabelTemplate>(next.TemplateJson, JsonOptions);
+            if (tpl == null) return null;
+            return new UndoRedoSnapshot
+            {
+                Template = tpl,
+                Assets = next.Assets != null ? TemplateEditingHelper.CloneAssets(next.Assets) : null
+            };
         }
 
         public void Clear()

@@ -339,3 +339,31 @@ L3。用户选 A 并追加「每个子任务也统计出来」。本次由主线
 - **保留边界**：不修改 `Directory.Build.props`、`src/AutoLabel.Core/Configuration/AppVersionInfo.cs`、`src/AutoLabel.Mcp/` 及工作区既有未提交文档改动；不改变 `TC-UI-01a/02a` 双模式切换及 MCP 状态徽章布局。
 - **验收标准**：`AutoLabel.Desktop.Tests` 与 `AutoLabel.Mcp.Tests` 全量通过，`scripts/check-docs.ps1` 通过，独立复核（Codex 6.1 Terra Medium）0 阻断通过；Windows 10/11 交互实窗核对与独立整体 `TC-E2E-01/02` 按实际环境单独记为待验证。
 - **文档同步评估**：任务计划、测试案例（`TC-UI-01b`）、双向追溯、`ui-coverage.md`（说明与既有 `UI-01`/`UI-02` Stitch 原图对齐）、执行记录及状态三件套同步；PRD、架构、ADR、SDK 手册、部署迁移、用户手册（无版本界面章节）、术语及只读样本无影响。
+
+<a id="t2-10"></a>
+## T2.10 桌面端右侧 AI 标签编辑助手（L3，已实现与 R6 独立复核通过，待验证）
+
+2026-12-16 用户明确确认三栏 UI-10、应用策略 A、三类输入与共享核心/DPAPI 方案；跨模块、配置及迁移流程属 L3。需求 REQ-AI-01 至 REQ-AI-05；设计见 [ADR-0007](../design/adr/ADR-0007-ai-label-editor.md)。本节为待实施计划，非验收通过。依赖现有设计器、撤销、校验、MCP Patch/Schema、迁移服务与配置；UI 实施依赖 Stitch UI-10 及覆盖清单由主线同步。
+
+| 子项 | 阶段与依赖 | 范围及验收 | 案例与回归 |
+| --- | --- | --- | --- |
+| T2.10-a | 基础；现有 Core/MCP | 下沉 Patch 合并与标签 Schema，netstandard2.0 兼容，MCP 行为及持久化安全不变 | TC-AI-08；TC-MCP-01、TC-MCP-02、TC-MCP-03、TC-MCP-12，SDK 双目标 |
+| T2.10-b | 基础；配置服务 | AI HTTP 客户端、可选配置、DPAPI 与脱敏、离线降级；SDK 无依赖 | TC-AI-07、TC-AI-08；TC-MCP-10、TC-SDK-12 |
+| T2.10-c | 集成；a、b、Stitch UI-10 | 设计模式三栏、开关、上下文、摘要校验与手动应用、单步撤销及两轮修正；日常只读 | TC-AI-01、TC-AI-02、TC-AI-03；TC-UI-01a、TC-UI-02a、TC-UI-10、TC-UI-12 |
+| T2.10-d | 输入；a、b、c | 上传/拖拽/粘贴，视觉参考与本地图片资源区分，受限样本及无效文件处理 | TC-AI-04、TC-AI-05；TC-FILE-04、TC-FILE-08 |
+| T2.10-e | 集成及验收；a 至 d、迁移服务 | `.btw`/BTXML 本地只读解析与风险、草稿、预览交 AI 精修；执行跨模块回归、独立复核与整体测试 | TC-AI-06、TC-AI-08；TC-MCP-13、TC-MCP-15、TC-E2E-01、TC-E2E-02 |
+
+回归须覆盖旧模板打开、保存重开与按需升版、损坏/高版本拒绝、运行态及流水进度、MCP stdio/HTTP、SDK net472 x86/x64 与 net10.0、原生 DPI/1bpp 打印；Windows 10/11 实窗、真实服务与离线、BarTender 有/无环境、物理设备、跨会话/两机和独立整体测试按实际条件记录，不能以模拟代替。完成实施后独立复核意见逐项闭环并复验。
+
+### 文档同步评估矩阵
+
+| 项目 | 状态 | 范围、理由或恢复条件 |
+| --- | --- | --- |
+| AGENTS.md / workflow、reference、CONTEXT | 无影响 | 协作制度、原始资料及既有术语未改变 |
+| PRD、architecture、ADR | 已同步 | REQ-AI-01 至 REQ-AI-05、架构及 ADR-0007 为待实现基线 |
+| task-plan、test-cases、traceability | 已同步 | T2.10-a 至 e、TC-AI-01 至 08 及双向映射；均待执行 |
+| ui-coverage / Stitch | 已同步 | 已生成并归档 UI-10 Stitch 原图（[UI-10-ai-assistant.png](../design/ui/UI-10-ai-assistant.png)）及页面覆盖清单 |
+| executions | 已同步 | 已归档 [exec-2026-12-16-t2-10.md](../testing/executions/exec-2026-12-16-t2-10.md)（含全部自动化回归、R1～R6 复核闭环及实环境待验项） |
+| user-manual、deployment-and-migration | 已同步 | 已同步 T2.10 草稿（`user-manual.md` §6、`deployment-and-migration.md` §5），明确标注待实窗/实网验证范围 |
+| sdk-guide | 无影响 | 不改变 SDK 契约；已实测 net472 x64/x86 各 19/19 通过且 SDK 零依赖 `AutoLabel.Ai` |
+| status-now、task-status、changelog | 已同步 | 主线按固定顺序完成串行回写 |

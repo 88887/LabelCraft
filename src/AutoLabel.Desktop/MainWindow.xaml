@@ -105,6 +105,12 @@
                             <TextBlock x:Name="McpStatusBadgeText" Text="MCP 已关闭" Foreground="#475569" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                    <Button x:Name="AiAssistantToggleBtn" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" Padding="10,4" Margin="0,0,8,0" Visibility="Collapsed" ToolTip="展开或折叠右侧 AI 标签助手面板（仅模板设计模式可用）" Click="OnToggleAiAssistantClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="M 8,1 L 9.8,6.2 L 15,8 L 9.8,9.8 L 8,15 L 6.2,9.8 L 1,8 L 6.2,6.2 Z" Fill="#0066CC" Width="12" Height="12" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AiAssistantToggleText" Text="AI 助手" Foreground="#0066CC" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="ToggleModeBtn" Content="返回日常打印" Padding="12,5" Click="OnToggleModeClick"/>
                 </StackPanel>
             </DockPanel>
@@ -448,11 +454,13 @@
                 </WrapPanel>
             </Border>
 
-            <!-- Main 2-Pane Designer Workspace (Left Tree · Full-Width Tabs+Canvas; Properties open in BarTender-style dialog) -->
-            <Grid Grid.Row="2">
+            <!-- Main 3-Pane Designer Workspace (Left Tree 252px · Center Adaptive Canvas · Right Collapsible/Resizable AI Assistant UI-10; Legacy Inspector kept collapsed) -->
+            <Grid x:Name="DesignerWorkspaceGrid" Grid.Row="2">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="252"/>
                     <ColumnDefinition Width="*"/>
+                    <ColumnDefinition x:Name="AiAssistantSplitterCol" Width="0"/>
+                    <ColumnDefinition x:Name="AiAssistantPanelCol" Width="0" MinWidth="0" MaxWidth="480"/>
                     <ColumnDefinition Width="0"/>
                 </Grid.ColumnDefinitions>
 
@@ -658,8 +666,106 @@
                     </Border>
                 </DockPanel>
 
+                <!-- Draggable Vertical Splitter between Center Canvas and Right AI Assistant Panel -->
+                <GridSplitter x:Name="AiAssistantSplitter"
+                              Grid.Column="2"
+                              Width="5"
+                              HorizontalAlignment="Stretch"
+                              VerticalAlignment="Stretch"
+                              ResizeDirection="Columns"
+                              ResizeBehavior="PreviousAndNext"
+                              ShowsPreview="False"
+                              Cursor="SizeWE"
+                              Background="Transparent"
+                              Visibility="Collapsed"
+                              ToolTip="左右拖动调整 AI 标签助手面板宽度（280–480 px）"/>
+
+                <!-- Right Dock: Collapsible & Resizable AI Label Assistant Panel (UI-10, Design Mode Only) -->
+                <Border x:Name="AiAssistantPanel"
+                        Grid.Column="3"
+                        Visibility="Collapsed"
+                        Background="#F8FAFC"
+                        BorderBrush="#DDE2E8"
+                        BorderThickness="1,0,0,0"
+                        AllowDrop="True"
+                        DragOver="OnAiPanelDragOver"
+                        Drop="OnAiPanelDrop">
+                    <DockPanel>
+                        <!-- AI Panel Header -->
+                        <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,9">
+                            <DockPanel>
+                                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                    <Button x:Name="AiNewChatBtn" Style="{StaticResource IconToolbarButtonStyle}" Width="26" Height="26" Margin="0,0,3,0" ToolTip="新建对话会话" Click="OnAiNewChatClick">
+                                        <Path Data="M 8,3 V 13 M 3,8 H 13" Stroke="#334155" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="12" Height="12" Stretch="Uniform"/>
+                                    </Button>
+                                    <Button x:Name="AiSettingsBtn" Style="{StaticResource IconToolbarButtonStyle}" Width="26" Height="26" Margin="0,0,3,0" ToolTip="AI 模型与连接设置" Click="OnOpenAiSettingsClick">
+                                        <Path Data="M 8,5 A 3,3 0 1 0 8,11 A 3,3 0 1 0 8,5 Z M 8,1 V 3 M 8,13 V 15 M 1,8 H 3 M 13,8 H 15 M 3.1,3.1 L 4.5,4.5 M 11.5,11.5 L 12.9,12.9 M 12.9,3.1 L 11.5,4.5 M 4.5,11.5 L 3.1,12.9" Stroke="#334155" StrokeThickness="1.4" StrokeStartLineCap="Round" Width="13" Height="13" Stretch="Uniform"/>
+                                    </Button>
+                                    <Button x:Name="AiCollapsePanelBtn" Style="{StaticResource IconToolbarButtonStyle}" Width="26" Height="26" ToolTip="折叠 AI 助手面板" Click="OnToggleAiAssistantClick">
+                                        <Path Data="M 5,3 L 10,8 L 5,13" Stroke="#334155" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="11" Height="11" Stretch="Uniform"/>
+                                    </Button>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="M 8,1 L 9.8,6.2 L 15,8 L 9.8,9.8 L 8,15 L 6.2,9.8 L 1,8 L 6.2,6.2 Z" Fill="#0066CC" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="AI 标签助手" FontWeight="SemiBold" FontSize="13" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Context Chips Strip -->
+                        <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,8">
+                            <StackPanel>
+                                <Border Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="5" Padding="8,3" Margin="0,0,0,5" HorizontalAlignment="Left">
+                                    <TextBlock x:Name="AiContextTemplateText" Text="当前模板：未打开" FontSize="11" Foreground="#334155" TextTrimming="CharacterEllipsis"/>
+                                </Border>
+                                <Border x:Name="AiContextSelectionBorder" Visibility="Collapsed" Background="#EFF6FF" BorderBrush="#93C5FD" BorderThickness="1" CornerRadius="5" Padding="8,3" Margin="0,0,0,5" HorizontalAlignment="Left">
+                                    <TextBlock x:Name="AiContextSelectionText" Text="已选中：无" FontSize="11" Foreground="#0055AA" FontWeight="Medium" TextTrimming="CharacterEllipsis"/>
+                                </Border>
+                                <CheckBox x:Name="AiIncludeSnapshotCheck" Content="附带画布截图" IsChecked="True" FontSize="11.5" Foreground="#334155" Margin="0,2,0,0" ToolTip="勾选后将当前画布渲染为 PNG 一并发送给多模态模型"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Bottom Input & Attachment Composer -->
+                        <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="10,9">
+                            <StackPanel>
+                                <!-- Pending Attachments Chip List -->
+                                <WrapPanel x:Name="AiPendingAttachmentsPanel" Margin="0,0,0,6" Visibility="Collapsed"/>
+
+                                <!-- Prompt Input Box -->
+                                <TextBox x:Name="AiPromptInputBox"
+                                         Height="68"
+                                         AcceptsReturn="True"
+                                         TextWrapping="Wrap"
+                                         VerticalScrollBarVisibility="Auto"
+                                         Padding="8,6"
+                                         FontSize="12"
+                                         AllowDrop="True"
+                                         PreviewDragOver="OnAiPanelDragOver"
+                                         PreviewDrop="OnAiPanelDrop"
+                                         PreviewKeyDown="OnAiPromptInputPreviewKeyDown"
+                                         ToolTip="输入修改指令（Ctrl+Enter 发送），支持拖拽或 Ctrl+V 粘贴图片 / .csv / .json / .albl / .btw"/>
+
+                                <!-- Attachment & Send Toolbar -->
+                                <DockPanel Margin="0,7,0,0">
+                                    <Button x:Name="AiSendBtn" DockPanel.Dock="Right" Content="发送" Style="{StaticResource PrimaryButtonStyle}" Height="28" MinWidth="64" Padding="12,0" FontSize="12" Click="OnAiSendClick"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button x:Name="AiAttachRefImageBtn" Content="参考图" Style="{StaticResource CompactToolbarButtonStyle}" Height="26" Padding="7,0" Margin="0,0,4,0" FontSize="11" ToolTip="添加视觉参考图（用于版面仿制/对照修改）" Click="OnAiAttachRefImageClick"/>
+                                        <Button x:Name="AiAttachLogoBtn" Content="插入Logo" Style="{StaticResource CompactToolbarButtonStyle}" Height="26" Padding="7,0" Margin="0,0,4,0" FontSize="11" ToolTip="选择图片注册为本地内嵌 Logo（不传 base64）" Click="OnAiAttachLogoClick"/>
+                                        <Button x:Name="AiAttachFileBtn" Content="文件/.btw" Style="{StaticResource CompactToolbarButtonStyle}" Height="26" Padding="7,0" FontSize="11" ToolTip="添加 .csv/.txt/.json/.albl 样本或 BarTender .btw/.xml 模板（只读解析）" Click="OnAiAttachFileClick"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Scrollable Conversation Stream -->
+                        <ScrollViewer x:Name="AiChatScrollViewer" VerticalScrollBarVisibility="Auto" Padding="10,10,10,6">
+                            <StackPanel x:Name="AiChatMessagesPanel"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+
                 <!-- Right Dock: Collapsed in UI (replaced by BarTender-style ElementPropertiesDialog; kept collapsed for test compatibility) -->
-                <Border Grid.Column="2" Visibility="Collapsed" Background="#F8FAFC" BorderBrush="#DDE2E8" BorderThickness="1,0,0,0">
+                <Border Grid.Column="4" Visibility="Collapsed" Background="#F8FAFC" BorderBrush="#DDE2E8" BorderThickness="1,0,0,0">
                     <DockPanel>
                         <!-- Inspector Header -->
                         <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="14,10">

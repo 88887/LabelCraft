@@ -276,3 +276,11 @@ public interface IAutoLabelClient : IDisposable
 1. **向后兼容模型扩展**：直接扩展 `RectElement`（保留 JSON `"$type": "rect"` 与 `StrokeThicknessMm`/`CornerRadiusMm`），新增 `ShapeKind`（18 个正交几何类型，配合等宽高「正方形」「圆形」预设形成 5 分类 20 项常用形状）、`ShapeDashStyle`（`Solid`/`Dash`/`Dot`/`DashDot`）、`IsFilled`（1bpp 纯黑实心填充）及可空几何参数（`InnerRatio`、`AdjustRatio1`、`AdjustRatio2`、`Sides`、`ArcStartAngleDeg`、`ArcSweepAngleDeg`、`ArcClosure`、`IsDoubleArrow`）；默认缺省不序列化。`TemplateManifest.MaxSupportedSchemaVersion` 升为 `4`，仅当 `RectElement.UsesExtendedShapeFeatures` 为 `true` 时按需写入 `schemaVersion=4`，`v5+` fail-closed 拒绝。
 2. **统一 1bpp 渲染、校验与 ZPL 通道**：`AutoLabel.Rendering` 新增 `ShapeGeometryBuilder` 构建全部 18 种 `SKPath`（`Ring`/`Prohibition` 用 `EvenOdd` 保证中空留白，开放图形禁用填充），由 `SkiaLabelRenderer` 关闭抗锯齿按设备 DPI 对齐线宽与虚线间隔并二值化输出，确保桌面预览、打印与 SDK（`net472` x86/x64 & `net10.0`）一致；`LabelValidator` 校验线宽与几何参数范围，非法时 fail-closed 返回 `TemplateCorrupted`；`ZplCommandGenerator` 对实线矩形/圆角/椭圆输出 `^GB`/`^GC`/`^GE`，其余复杂图形或虚线按 1bpp 光栅化输出标准 `^GFA`。
 3. **设计器交互与属性窗（`UI-02` / `UI-08`）**：工具栏原「边框」升级为「形状 ▾」分类下拉（保留 `AddRectElementBtn` 主按钮与 `T2.4-RC8` 定点放置体验），`ElementPropertiesDialog`「形状属性」页与右侧快速检查器按 `ShapeKind` 动态展示几何参数、线宽/线型与填充开关，支持实时预览、单步撤销重做与日常模式只读守卫。
+
+### T2.10 桌面 AI 标签编辑助手（已确认，待实现）
+
+- 将 `AutoLabel.Mcp.Services.TemplateMergeHelper` 中标签 Patch 合并能力及 `McpToolSchemas.BuildLabelSchemaDocument` 的标签 Schema 描述能力下沉至 `AutoLabel.Core` 共享，保留 MCP 协议行为；实现须兼容 Core 的 netstandard2.0，避免直接搬入不兼容 API。MCP 入口仍使用原有锁、指纹和保存语义，AI 只处理内存副本。
+- 新增独立轻量 `AutoLabel.Ai`（或桌面/共享层），使用原生 `HttpClient` 和 `System.Text.Json` 实现 OpenAI-Compatible 接口，支持内网 Ollama/vLLM 与公网服务；不引入 `AutoLabel.Sdk` 依赖。`LocalAppConfigService` 的 `LocalAppConfig` 可选 `ai` 节点保存配置，旧配置无节点可加载；API Key 使用 Windows DPAPI `ProtectedData` CurrentUser 密文存储，错误和日志不得泄漏密钥、敏感路径或堆栈。
+- Desktop UI-02 集成 UI-10 停靠面板及开关，布局与只读边界遵循 REQ-AI-01；具体 Stitch 设计和页面覆盖由主线同步，未完成前不得视为设计验收通过。
+- 客户端构造模板、选中项、字体和可选画布图上下文，区分视觉参考和本地 `ImageAsset`；样本提取受限。BarTender 走 `BarTenderTemplateMigrationService` 的本地只读确定性解析、隔离副本与风险报告，再将报告、草稿、风险及预览交 AI 精修，不伪造解析。候选 Patch 在副本合并、`LabelValidator` 校验并显示摘要；失败只回传脱敏错误，最多两轮修正。明确点击且通过校验后才将候选写入内存并生成单步撤销快照；保存、打印和流水号继续走既有路径，AI 本身不操作它们。
+- 未配置、网络异常及不可解析输入均需安全降级；历史 `.albl`、损坏/高版本拒绝、SDK 双目标与架构、MCP 双入口及打印保真按原契约回归。设计取舍和验收见 [ADR-0007](adr/ADR-0007-ai-label-editor.md)。

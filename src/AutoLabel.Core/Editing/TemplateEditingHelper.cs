@@ -1,0 +1,867 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using AutoLabel.Core.Errors;
+using AutoLabel.Core.Models;
+using AutoLabel.Core.Storage;
+
+namespace AutoLabel.Core.Editing
+{
+    public sealed class TemplateDiffSummary
+    {
+        public int AddedElements { get; set; }
+        public int UpdatedElements { get; set; }
+        public int RemovedElements { get; set; }
+        public int AddedFields { get; set; }
+        public int UpdatedFields { get; set; }
+        public int RemovedFields { get; set; }
+        public bool PageChanged { get; set; }
+        public bool NameChanged { get; set; }
+        public List<string> Items { get; set; } = new List<string>();
+    }
+
+    public static class TemplateEditingHelper
+    {
+        public static readonly JsonSerializerOptions ModelJsonOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNameCaseInsensitive = true,
+            WriteIndented = false,
+            Converters = { new JsonStringEnumConverter() }
+        };
+
+        public static readonly JsonSerializerOptions InputJsonOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            PropertyNameCaseInsensitive = true,
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            Converters = { new JsonStringEnumConverter() }
+        };
+
+        private static readonly HashSet<string> PatchAllowedProperties = new HashSet<string>(
+            new[] { "name", "page", "calibrationOffset", "upsertFields", "removeFieldIds", "upsertElements", "patchElements", "removeElementIds" },
+            StringComparer.Ordinal);
+
+        private static readonly HashSet<string> PatchPageAllowedProperties = new HashSet<string>(
+            new[] { "labelWidthMm", "labelHeightMm", "columns", "columnGapMm", "rowGapMm" },
+            StringComparer.Ordinal);
+
+        private static readonly HashSet<string> PatchCalibrationOffsetAllowedProperties = new HashSet<string>(
+            new[] { "offsetXMm", "offsetYMm" },
+            StringComparer.Ordinal);
+
+        private static readonly HashSet<string> CommonElementPatchProperties = new HashSet<string>(
+            new[] { "id", "name", "xMm", "yMm", "widthMm", "heightMm", "zIndex", "rotation" },
+            StringComparer.Ordinal);
+
+        private static readonly HashSet<string> TextElementPatchProperties = new HashSet<string>(
+            CommonElementPatchProperties.Concat(new[] { "fontFamily", "fontSizePt", "isBold", "isItalic", "alignment", "lineSpacing", "wordWrap", "text", "segments" }),
+            StringComparer.Ordinal);
+
+        private static readonly HashSet<string> BarcodeElementPatchProperties = new HashSet<string>(
+            CommonElementPatchProperties.Concat(new[] { "symbology", "showHumanReadableText", "hriPosition", "hriFontSizePt", "hriFontFamily", "xDimensionMm", "wideToNarrowRatio", "qrErrorCorrection", "textEncoding", "text", "segments" }),
+            StringComparer.Ordinal);
+
+        private static readonly HashSet<string> LineElementPatchProperties = new HashSet<string>(
+            CommonElementPatchProperties.Concat(new[] { "strokeThicknessMm", "isHorizontal" }),
+            StringComparer.Ordinal);
+
+        private static readonly HashSet<string> RectElementPatchProperties = new HashSet<string>(
+            CommonElementPatchProperties.Concat(new[] { "strokeThicknessMm", "cornerRadiusMm", "shapeKind", "dashStyle", "isFilled", "innerRatio", "adjustRatio1", "adjustRatio2", "sides", "arcStartAngleDeg", "arcSweepAngleDeg", "arcClosure", "isDoubleArrow" }),
+            StringComparer.Ordinal);
+
+        private static readonly HashSet<string> ImageElementPatchProperties = new HashSet<string>(
+            CommonElementPatchProperties.Concat(new[] { "keepAspectRatio", "assetFileName" }),
+            StringComparer.Ordinal);
+
+        public static string ToErrorCodeString(AutoLabelErrorCode code)
+        {
+            var name = code.ToString();
+            if (string.IsNullOrEmpty(name))
+            {
+                return "INTERNAL_ERROR";
+            }
+
+            var sb = new StringBuilder(name.Length + 8);
+            for (var i = 0; i < name.Length; i++)
+            {
+                var c = name[i];
+                if (char.IsUpper(c) && i > 0)
+                {
+                    var prev = name[i - 1];
+                    var nextIsLower = i + 1 < name.Length && char.IsLower(name[i + 1]);
+                    if (char.IsLower(prev) || char.IsDigit(prev) || nextIsLower)
+                    {
+                        sb.Append('_');
+                    }
+                }
+                sb.Append(char.ToUpperInvariant(c));
+            }
+            return sb.ToString();
+        }
+
+        public static string ComputeDesignFingerprint(
+            LabelTemplate template,
+            IReadOnlyDictionary<string, byte[]>? assets)
+        {
+            if (template == null) throw new ArgumentNullException(nameof(template));
+
+            var templateJson = JsonSerializer.Serialize(template, ModelJsonOptions);
+            using var sha = SHA256.Create();
+            using var ms = new MemoryStream();
+
+            var tplBytes = Encoding.UTF8.GetBytes(templateJson);
+            ms.Write(tplBytes, 0, tplBytes.Length);
+
+            if (assets != null && assets.Count > 0)
+            {
+                foreach (var kv in assets.OrderBy(k => k.Key, StringComparer.OrdinalIgnoreCase))
+                {
+                    var nameBytes = Encoding.UTF8.GetBytes("\nASSET:" + kv.Key.ToLowerInvariant() + ":");
+                    ms.Write(nameBytes, 0, nameBytes.Length);
+                    var content = kv.Value ?? Array.Empty<byte>();
+                    var contentHash = sha.ComputeHash(content);
+                    ms.Write(contentHash, 0, contentHash.Length);
+                }
+            }
+
+            var finalHash = sha.ComputeHash(ms.ToArray());
+            return BitConverter.ToString(finalHash).Replace("-", string.Empty);
+        }
+
+        public static Guid ResolveTemplateId(LoadedTemplate loaded)
+        {
+            if (loaded.Manifest.TemplateId != Guid.Empty)
+            {
+                return loaded.Manifest.TemplateId;
+            }
+
+            return loaded.Template.TemplateId;
+        }
+
+        public static LabelTemplate CloneTemplate(LabelTemplate source)
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            var json = JsonSerializer.Serialize(source, ModelJsonOptions);
+            return JsonSerializer.Deserialize<LabelTemplate>(json, ModelJsonOptions)
+                ?? throw new InvalidOperationException("Failed to clone template.");
+        }
+
+        public static Dictionary<string, byte[]> CloneAssets(IReadOnlyDictionary<string, byte[]>? source)
+        {
+            var cloned = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            if (source == null)
+            {
+                return cloned;
+            }
+
+            foreach (var kv in source)
+            {
+                cloned[kv.Key] = kv.Value != null ? (byte[])kv.Value.Clone() : Array.Empty<byte>();
+            }
+            return cloned;
+        }
+
+        /// <summary>
+        /// Prunes and preserves authoritative disk runtime state against the updated template fields,
+        /// matching architecture.md §2.2 and DesignerTemplateSaveService.ReconcileRuntimeState.
+        /// </summary>
+        public static TemplateRuntimeState ReconcileRuntimeState(
+            LabelTemplate targetTemplate,
+            TemplateRuntimeState? authoritativeState)
+        {
+            var merged = new TemplateRuntimeState();
+            if (targetTemplate == null || authoritativeState == null)
+            {
+                return merged;
+            }
+
+            var manualFieldIds = new HashSet<string>(
+                targetTemplate.Fields
+                    .Where(f => f != null && f.SourceType == FieldSourceType.ManualInput && !string.IsNullOrEmpty(f.Id))
+                    .Select(f => f.Id),
+                StringComparer.Ordinal);
+
+            foreach (var kv in authoritativeState.LastManualValues)
+            {
+                if (manualFieldIds.Contains(kv.Key))
+                {
+                    merged.LastManualValues[kv.Key] = kv.Value ?? string.Empty;
+                }
+            }
+
+            var serialFieldIds = new HashSet<string>(
+                targetTemplate.Fields
+                    .Where(f => f != null && f.SourceType == FieldSourceType.SerialNumber && f.SerialRule != null && !string.IsNullOrEmpty(f.Id))
+                    .Select(f => f.Id),
+                StringComparer.Ordinal);
+
+            foreach (var kv in authoritativeState.SerialProgressMap)
+            {
+                if (serialFieldIds.Contains(kv.Key) && kv.Value != null)
+                {
+                    merged.SerialProgressMap[kv.Key] = new SerialProgress
+                    {
+                        LastUsedNumber = kv.Value.LastUsedNumber,
+                        RulePrefixSnapshot = kv.Value.RulePrefixSnapshot ?? string.Empty,
+                        RuleSuffixSnapshot = kv.Value.RuleSuffixSnapshot ?? string.Empty,
+                        RuleDigitLengthSnapshot = kv.Value.RuleDigitLengthSnapshot,
+                        RequiresManualConfirmation = kv.Value.RequiresManualConfirmation,
+                        LastUsedDateLocal = kv.Value.LastUsedDateLocal
+                    };
+                }
+            }
+
+            return merged;
+        }
+
+        public static void NormalizeIdsAndFieldNames(LabelTemplate template)
+        {
+            if (template == null) throw new ArgumentNullException(nameof(template));
+
+            var usedFieldIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var field in template.Fields)
+            {
+                if (string.IsNullOrWhiteSpace(field.Id) || !usedFieldIds.Add(field.Id))
+                {
+                    field.Id = Guid.NewGuid().ToString("N");
+                    usedFieldIds.Add(field.Id);
+                }
+
+                if (field.SourceType == FieldSourceType.ManualInput &&
+                    string.IsNullOrWhiteSpace(field.SdkFieldName) &&
+                    !string.IsNullOrWhiteSpace(field.DisplayName))
+                {
+                    field.SdkFieldName = field.DisplayName;
+                }
+            }
+
+            var usedElementIds = new HashSet<string>(StringComparer.Ordinal);
+            var usedNames = new HashSet<string>(
+                template.Elements
+                    .Where(e => !string.IsNullOrWhiteSpace(e.Name))
+                    .Select(e => e.Name!),
+                StringComparer.OrdinalIgnoreCase);
+
+            foreach (var el in template.Elements)
+            {
+                if (string.IsNullOrWhiteSpace(el.Id) || !usedElementIds.Add(el.Id))
+                {
+                    el.Id = Guid.NewGuid().ToString("N");
+                    usedElementIds.Add(el.Id);
+                }
+
+                if (string.IsNullOrWhiteSpace(el.Name))
+                {
+                    var prefix = el switch
+                    {
+                        TextElement => "文本",
+                        BarcodeElement => "条码",
+                        ImageElement => "图片",
+                        LineElement => "分隔线",
+                        RectElement => "形状",
+                        _ => "对象"
+                    };
+
+                    var idx = 1;
+                    while (usedNames.Contains($"{prefix} {idx}"))
+                    {
+                        idx++;
+                    }
+                    el.Name = $"{prefix} {idx}";
+                    usedNames.Add(el.Name);
+                }
+            }
+        }
+
+        public static void ApplyPatch(LabelTemplate target, JsonElement patch)
+        {
+            if (target == null) throw new ArgumentNullException(nameof(target));
+            if (patch.ValueKind != JsonValueKind.Object)
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch 必须为 JSON 对象。");
+            }
+
+            ValidateAllowedProperties(patch, PatchAllowedProperties, "patch");
+            var touched = false;
+
+            if (TryGetPropertyCaseInsensitive(patch, "name", out var nameProp))
+            {
+                if (nameProp.ValueKind != JsonValueKind.String)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.name 必须为字符串。");
+                }
+                target.Name = nameProp.GetString() ?? string.Empty;
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "page", out var pageProp))
+            {
+                if (pageProp.ValueKind != JsonValueKind.Object)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.page 必须为对象。");
+                }
+                ValidateAllowedProperties(pageProp, PatchPageAllowedProperties, "patch.page");
+                if (TryGetDouble(pageProp, "labelWidthMm", out var lw)) target.Page.LabelWidthMm = lw;
+                if (TryGetDouble(pageProp, "labelHeightMm", out var lh)) target.Page.LabelHeightMm = lh;
+                if (TryGetInt(pageProp, "columns", out var cols)) target.Page.Columns = cols;
+                if (TryGetDouble(pageProp, "columnGapMm", out var cg)) target.Page.ColumnGapMm = cg;
+                if (TryGetDouble(pageProp, "rowGapMm", out var rg)) target.Page.RowGapMm = rg;
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "calibrationOffset", out var offProp))
+            {
+                if (offProp.ValueKind != JsonValueKind.Object)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.calibrationOffset 必须为对象。");
+                }
+                ValidateAllowedProperties(offProp, PatchCalibrationOffsetAllowedProperties, "patch.calibrationOffset");
+                if (TryGetDouble(offProp, "offsetXMm", out var ox)) target.CalibrationOffset.OffsetXMm = ox;
+                if (TryGetDouble(offProp, "offsetYMm", out var oy)) target.CalibrationOffset.OffsetYMm = oy;
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "removeFieldIds", out var remFieldsProp))
+            {
+                var ids = DeserializeStringList(remFieldsProp, "patch.removeFieldIds");
+                var idSet = new HashSet<string>(ids, StringComparer.Ordinal);
+                target.Fields.RemoveAll(f => idSet.Contains(f.Id));
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "upsertFields", out var upsertFieldsProp))
+            {
+                if (upsertFieldsProp.ValueKind != JsonValueKind.Array)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.upsertFields 必须为数组。");
+                }
+                List<TemplateField>? fields;
+                try
+                {
+                    fields = JsonSerializer.Deserialize<List<TemplateField>>(upsertFieldsProp.GetRawText(), InputJsonOptions);
+                }
+                catch (JsonException)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.upsertFields 包含未知属性或非法字段类型。");
+                }
+                if (fields == null)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "无法解析 patch.upsertFields。");
+                }
+
+                foreach (var field in fields)
+                {
+                    if (field == null)
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "patch.upsertFields 包含空项。");
+                    }
+                    var idx = string.IsNullOrWhiteSpace(field.Id)
+                        ? -1
+                        : target.Fields.FindIndex(f => string.Equals(f.Id, field.Id, StringComparison.Ordinal));
+                    if (idx >= 0)
+                    {
+                        target.Fields[idx] = field;
+                    }
+                    else
+                    {
+                        target.Fields.Add(field);
+                    }
+                }
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "removeElementIds", out var remElProp))
+            {
+                var ids = DeserializeStringList(remElProp, "patch.removeElementIds");
+                var idSet = new HashSet<string>(ids, StringComparer.Ordinal);
+                target.Elements.RemoveAll(e => idSet.Contains(e.Id));
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "upsertElements", out var upsertElProp))
+            {
+                if (upsertElProp.ValueKind != JsonValueKind.Array)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.upsertElements 必须为数组。");
+                }
+                List<LabelElement>? elements;
+                try
+                {
+                    elements = JsonSerializer.Deserialize<List<LabelElement>>(upsertElProp.GetRawText(), InputJsonOptions);
+                }
+                catch (JsonException)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.upsertElements 包含未知属性或非法字段类型。");
+                }
+                if (elements == null || elements.Any(e => e == null))
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "patch.upsertElements 包含空项。");
+                }
+
+                foreach (var el in elements)
+                {
+                    var idx = string.IsNullOrWhiteSpace(el.Id)
+                        ? -1
+                        : target.Elements.FindIndex(e => string.Equals(e.Id, el.Id, StringComparison.Ordinal));
+                    if (idx >= 0)
+                    {
+                        target.Elements[idx] = el;
+                    }
+                    else
+                    {
+                        target.Elements.Add(el);
+                    }
+                }
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "patchElements", out var patchElProp))
+            {
+                if (patchElProp.ValueKind != JsonValueKind.Array)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.patchElements 必须为数组。");
+                }
+
+                foreach (var item in patchElProp.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.patchElements 的每一项必须为对象。");
+                    }
+
+                    if (!TryGetPropertyCaseInsensitive(item, "id", out var idProp) ||
+                        idProp.ValueKind != JsonValueKind.String ||
+                        string.IsNullOrWhiteSpace(idProp.GetString()))
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.patchElements 的每一项必须包含非空 id。");
+                    }
+
+                    var id = idProp.GetString()!;
+                    var existing = target.Elements.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.Ordinal));
+                    if (existing == null)
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"未找到要修改的画布元素：{id}。", elementId: id);
+                    }
+
+                    ApplyElementPatch(existing, item);
+                }
+                touched = true;
+            }
+
+            if (!touched)
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch 未包含任何可识别的增量修改项。");
+            }
+        }
+
+        public static TemplateDiffSummary BuildTemplateDiffSummary(LabelTemplate? before, LabelTemplate after)
+        {
+            if (after == null) throw new ArgumentNullException(nameof(after));
+
+            var summary = new TemplateDiffSummary();
+            if (before == null)
+            {
+                summary.NameChanged = !string.IsNullOrWhiteSpace(after.Name);
+                summary.PageChanged = true;
+                summary.AddedFields = after.Fields.Count;
+                summary.AddedElements = after.Elements.Count;
+                summary.Items.Add($"新建模板「{after.Name}」（{after.Page.LabelWidthMm:0.##}×{after.Page.LabelHeightMm:0.##} mm）");
+                foreach (var field in after.Fields)
+                {
+                    summary.Items.Add($"新增数据源：{field.DisplayName}（{field.SourceType}）");
+                }
+                foreach (var el in after.Elements)
+                {
+                    summary.Items.Add($"新增元素：{DescribeElement(el)}");
+                }
+                return summary;
+            }
+
+            if (!string.Equals(before.Name, after.Name, StringComparison.Ordinal))
+            {
+                summary.NameChanged = true;
+                summary.Items.Add($"模板名称：{before.Name} → {after.Name}");
+            }
+
+            if (Math.Abs(before.Page.LabelWidthMm - after.Page.LabelWidthMm) > 0.001 ||
+                Math.Abs(before.Page.LabelHeightMm - after.Page.LabelHeightMm) > 0.001 ||
+                before.Page.Columns != after.Page.Columns)
+            {
+                summary.PageChanged = true;
+                summary.Items.Add($"页面规格：{before.Page.LabelWidthMm:0.##}×{before.Page.LabelHeightMm:0.##} mm（{before.Page.Columns}列）→ {after.Page.LabelWidthMm:0.##}×{after.Page.LabelHeightMm:0.##} mm（{after.Page.Columns}列）");
+            }
+
+            var beforeFields = before.Fields.ToDictionary(f => f.Id, StringComparer.Ordinal);
+            var afterFields = after.Fields.ToDictionary(f => f.Id, StringComparer.Ordinal);
+
+            foreach (var kv in afterFields)
+            {
+                if (!beforeFields.TryGetValue(kv.Key, out var oldField))
+                {
+                    summary.AddedFields++;
+                    summary.Items.Add($"新增数据源：{kv.Value.DisplayName}（{kv.Value.SourceType}）");
+                }
+                else
+                {
+                    var oldJson = JsonSerializer.Serialize(oldField, ModelJsonOptions);
+                    var newJson = JsonSerializer.Serialize(kv.Value, ModelJsonOptions);
+                    if (!string.Equals(oldJson, newJson, StringComparison.Ordinal))
+                    {
+                        summary.UpdatedFields++;
+                        summary.Items.Add($"修改数据源：{kv.Value.DisplayName}");
+                    }
+                }
+            }
+
+            foreach (var kv in beforeFields)
+            {
+                if (!afterFields.ContainsKey(kv.Key))
+                {
+                    summary.RemovedFields++;
+                    summary.Items.Add($"删除数据源：{kv.Value.DisplayName}");
+                }
+            }
+
+            var beforeElements = before.Elements.ToDictionary(e => e.Id, StringComparer.Ordinal);
+            var afterElements = after.Elements.ToDictionary(e => e.Id, StringComparer.Ordinal);
+
+            foreach (var kv in afterElements)
+            {
+                if (!beforeElements.TryGetValue(kv.Key, out var oldEl))
+                {
+                    summary.AddedElements++;
+                    summary.Items.Add($"新增元素：{DescribeElement(kv.Value)}");
+                }
+                else
+                {
+                    var oldJson = JsonSerializer.Serialize(oldEl, ModelJsonOptions);
+                    var newJson = JsonSerializer.Serialize(kv.Value, ModelJsonOptions);
+                    if (!string.Equals(oldJson, newJson, StringComparison.Ordinal))
+                    {
+                        summary.UpdatedElements++;
+                        summary.Items.Add($"修改元素：{DescribeElement(kv.Value)}");
+                    }
+                }
+            }
+
+            foreach (var kv in beforeElements)
+            {
+                if (!afterElements.ContainsKey(kv.Key))
+                {
+                    summary.RemovedElements++;
+                    summary.Items.Add($"删除元素：{DescribeElement(kv.Value)}");
+                }
+            }
+
+            if (summary.Items.Count == 0)
+            {
+                summary.Items.Add("未检测到结构变更。");
+            }
+
+            return summary;
+        }
+
+        private static string DescribeElement(LabelElement el)
+        {
+            var typeLabel = el switch
+            {
+                TextElement => "文本",
+                BarcodeElement bc => $"条码({bc.Symbology})",
+                ImageElement => "图片",
+                LineElement => "分隔线",
+                RectElement rect => $"形状({rect.ShapeKind})",
+                _ => "对象"
+            };
+            var name = string.IsNullOrWhiteSpace(el.Name) ? el.Id : el.Name;
+            return $"{name} [{typeLabel}]";
+        }
+
+        private static void ApplyElementPatch(LabelElement el, JsonElement patch)
+        {
+            var allowed = el switch
+            {
+                TextElement => TextElementPatchProperties,
+                BarcodeElement => BarcodeElementPatchProperties,
+                LineElement => LineElementPatchProperties,
+                RectElement => RectElementPatchProperties,
+                ImageElement => ImageElementPatchProperties,
+                _ => CommonElementPatchProperties
+            };
+            ValidateAllowedProperties(patch, allowed, $"patch.patchElements[{el.Id}]");
+
+            if (TryGetString(patch, "name", out var name)) el.Name = name;
+            if (TryGetDouble(patch, "xMm", out var x)) el.XMm = x;
+            if (TryGetDouble(patch, "yMm", out var y)) el.YMm = y;
+            if (TryGetDouble(patch, "widthMm", out var w)) el.WidthMm = w;
+            if (TryGetDouble(patch, "heightMm", out var h)) el.HeightMm = h;
+            if (TryGetInt(patch, "zIndex", out var z)) el.ZIndex = z;
+            if (TryGetEnum<RotationDegrees>(patch, "rotation", out var rot)) el.Rotation = rot;
+
+            switch (el)
+            {
+                case TextElement textEl:
+                    if (TryGetString(patch, "fontFamily", out var ff)) textEl.FontFamily = ff;
+                    if (TryGetDouble(patch, "fontSizePt", out var fs)) textEl.FontSizePt = fs;
+                    if (TryGetBool(patch, "isBold", out var bold)) textEl.IsBold = bold;
+                    if (TryGetBool(patch, "isItalic", out var italic)) textEl.IsItalic = italic;
+                    if (TryGetEnum<TextAlignment>(patch, "alignment", out var align)) textEl.Alignment = align;
+                    if (TryGetDouble(patch, "lineSpacing", out var ls)) textEl.LineSpacing = ls;
+                    if (TryGetBool(patch, "wordWrap", out var wrap)) textEl.WordWrap = wrap;
+                    if (TryGetString(patch, "text", out var literalText))
+                    {
+                        textEl.Segments = new List<DataSegment> { DataSegment.Fixed(literalText) };
+                    }
+                    if (TryGetPropertyCaseInsensitive(patch, "segments", out var textSegs))
+                    {
+                        textEl.Segments = DeserializeSegments(textSegs);
+                    }
+                    break;
+
+                case BarcodeElement bcEl:
+                    if (TryGetEnum<BarcodeSymbology>(patch, "symbology", out var sym)) bcEl.Symbology = sym;
+                    if (TryGetBool(patch, "showHumanReadableText", out var showHri)) bcEl.ShowHumanReadableText = showHri;
+                    if (TryGetEnum<HriPosition>(patch, "hriPosition", out var hriPos)) bcEl.HriPosition = hriPos;
+                    if (TryGetDouble(patch, "hriFontSizePt", out var hriFs)) bcEl.HriFontSizePt = hriFs;
+                    if (TryGetString(patch, "hriFontFamily", out var hriFf)) bcEl.HriFontFamily = hriFf;
+                    if (TryGetNullableDouble(patch, "xDimensionMm", out var xDim)) bcEl.XDimensionMm = xDim;
+                    if (TryGetNullableDouble(patch, "wideToNarrowRatio", out var ratio)) bcEl.WideToNarrowRatio = ratio;
+                    if (TryGetEnum<QrErrorCorrectionLevel>(patch, "qrErrorCorrection", out var qrEc)) bcEl.QrErrorCorrection = qrEc;
+                    if (TryGetEnum<BarcodeTextEncoding>(patch, "textEncoding", out var enc)) bcEl.TextEncoding = enc;
+                    if (TryGetString(patch, "text", out var bcLiteral))
+                    {
+                        bcEl.Segments = new List<DataSegment> { DataSegment.Fixed(bcLiteral) };
+                    }
+                    if (TryGetPropertyCaseInsensitive(patch, "segments", out var bcSegs))
+                    {
+                        bcEl.Segments = DeserializeSegments(bcSegs);
+                    }
+                    break;
+
+                case LineElement lineEl:
+                    if (TryGetDouble(patch, "strokeThicknessMm", out var lStroke)) lineEl.StrokeThicknessMm = lStroke;
+                    if (TryGetBool(patch, "isHorizontal", out var isHoriz)) lineEl.IsHorizontal = isHoriz;
+                    break;
+
+                case RectElement rectEl:
+                    if (TryGetDouble(patch, "strokeThicknessMm", out var rStroke)) rectEl.StrokeThicknessMm = rStroke;
+                    if (TryGetDouble(patch, "cornerRadiusMm", out var radius)) rectEl.CornerRadiusMm = radius;
+                    if (TryGetEnum<ShapeKind>(patch, "shapeKind", out var kind)) rectEl.ShapeKind = kind;
+                    if (TryGetEnum<ShapeDashStyle>(patch, "dashStyle", out var dash)) rectEl.DashStyle = dash;
+                    if (TryGetBool(patch, "isFilled", out var filled)) rectEl.IsFilled = filled;
+                    if (TryGetNullableDouble(patch, "innerRatio", out var inner)) rectEl.InnerRatio = inner;
+                    if (TryGetNullableDouble(patch, "adjustRatio1", out var adj1)) rectEl.AdjustRatio1 = adj1;
+                    if (TryGetNullableDouble(patch, "adjustRatio2", out var adj2)) rectEl.AdjustRatio2 = adj2;
+                    if (TryGetNullableInt(patch, "sides", out var sides)) rectEl.Sides = sides;
+                    if (TryGetNullableDouble(patch, "arcStartAngleDeg", out var arcStart)) rectEl.ArcStartAngleDeg = arcStart;
+                    if (TryGetNullableDouble(patch, "arcSweepAngleDeg", out var arcSweep)) rectEl.ArcSweepAngleDeg = arcSweep;
+                    if (TryGetEnum<ShapeArcClosure>(patch, "arcClosure", out var closure)) rectEl.ArcClosure = closure;
+                    if (TryGetBool(patch, "isDoubleArrow", out var dblArrow)) rectEl.IsDoubleArrow = dblArrow;
+                    break;
+
+                case ImageElement imgEl:
+                    if (TryGetBool(patch, "keepAspectRatio", out var keepAspect)) imgEl.KeepAspectRatio = keepAspect;
+                    if (TryGetString(patch, "assetFileName", out var assetFileName)) imgEl.AssetFileName = assetFileName;
+                    break;
+            }
+        }
+
+        private static List<DataSegment> DeserializeSegments(JsonElement segProp)
+        {
+            if (segProp.ValueKind != JsonValueKind.Array)
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "segments 必须为数组。");
+            }
+            var segments = JsonSerializer.Deserialize<List<DataSegment>>(segProp.GetRawText(), InputJsonOptions);
+            if (segments == null || segments.Any(s => s == null))
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "segments 包含无效空项。");
+            }
+            return segments;
+        }
+
+        private static List<string> DeserializeStringList(JsonElement prop, string context)
+        {
+            if (prop.ValueKind != JsonValueKind.Array)
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"{context} 必须为字符串数组。");
+            }
+
+            var list = new List<string>();
+            foreach (var item in prop.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.String)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"{context} 的每一项必须为字符串。");
+                }
+                var val = item.GetString();
+                if (!string.IsNullOrWhiteSpace(val))
+                {
+                    list.Add(val!);
+                }
+            }
+            return list;
+        }
+
+        private static void ValidateAllowedProperties(JsonElement obj, HashSet<string> allowedProperties, string context)
+        {
+            if (obj.ValueKind != JsonValueKind.Object)
+            {
+                return;
+            }
+
+            foreach (var prop in obj.EnumerateObject())
+            {
+                if (!allowedProperties.Contains(prop.Name))
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        $"参数 {context} 包含未声明的未知属性：{prop.Name}。");
+                }
+            }
+        }
+
+        private static bool TryGetPropertyCaseInsensitive(JsonElement obj, string name, out JsonElement value)
+        {
+            if (obj.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in obj.EnumerateObject())
+                {
+                    if (string.Equals(prop.Name, name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        value = prop.Value;
+                        return true;
+                    }
+                }
+            }
+
+            value = default;
+            return false;
+        }
+
+        private static bool TryGetString(JsonElement obj, string name, out string value)
+        {
+            if (TryGetPropertyCaseInsensitive(obj, name, out var prop))
+            {
+                if (prop.ValueKind != JsonValueKind.String)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"字段 {name} 必须为字符串。");
+                }
+                value = prop.GetString() ?? string.Empty;
+                return true;
+            }
+            value = string.Empty;
+            return false;
+        }
+
+        private static bool TryGetBool(JsonElement obj, string name, out bool value)
+        {
+            if (TryGetPropertyCaseInsensitive(obj, name, out var prop))
+            {
+                if (prop.ValueKind != JsonValueKind.True && prop.ValueKind != JsonValueKind.False)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"字段 {name} 必须为布尔值。");
+                }
+                value = prop.GetBoolean();
+                return true;
+            }
+            value = false;
+            return false;
+        }
+
+        private static bool TryGetInt(JsonElement obj, string name, out int value)
+        {
+            if (TryGetPropertyCaseInsensitive(obj, name, out var prop))
+            {
+                if (prop.ValueKind != JsonValueKind.Number || !prop.TryGetInt32(out value))
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"字段 {name} 必须为整数。");
+                }
+                return true;
+            }
+            value = 0;
+            return false;
+        }
+
+        private static bool TryGetNullableInt(JsonElement obj, string name, out int? value)
+        {
+            if (TryGetPropertyCaseInsensitive(obj, name, out var prop))
+            {
+                if (prop.ValueKind == JsonValueKind.Null)
+                {
+                    value = null;
+                    return true;
+                }
+                if (prop.ValueKind != JsonValueKind.Number || !prop.TryGetInt32(out var v))
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"字段 {name} 必须为整数或 null。");
+                }
+                value = v;
+                return true;
+            }
+            value = null;
+            return false;
+        }
+
+        private static bool TryGetDouble(JsonElement obj, string name, out double value)
+        {
+            if (TryGetPropertyCaseInsensitive(obj, name, out var prop))
+            {
+                if (prop.ValueKind != JsonValueKind.Number || !prop.TryGetDouble(out value))
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"字段 {name} 必须为数值。");
+                }
+                return true;
+            }
+            value = 0;
+            return false;
+        }
+
+        private static bool TryGetNullableDouble(JsonElement obj, string name, out double? value)
+        {
+            if (TryGetPropertyCaseInsensitive(obj, name, out var prop))
+            {
+                if (prop.ValueKind == JsonValueKind.Null)
+                {
+                    value = null;
+                    return true;
+                }
+                if (prop.ValueKind != JsonValueKind.Number || !prop.TryGetDouble(out var v))
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"字段 {name} 必须为数值或 null。");
+                }
+                value = v;
+                return true;
+            }
+            value = null;
+            return false;
+        }
+
+        private static bool TryGetEnum<TEnum>(JsonElement obj, string name, out TEnum value) where TEnum : struct, Enum
+        {
+            if (TryGetPropertyCaseInsensitive(obj, name, out var prop))
+            {
+                if (prop.ValueKind == JsonValueKind.String &&
+                    Enum.TryParse<TEnum>(prop.GetString(), ignoreCase: true, out value))
+                {
+                    return true;
+                }
+                if (prop.ValueKind == JsonValueKind.Number &&
+                    prop.TryGetInt32(out var intVal) &&
+                    Enum.IsDefined(typeof(TEnum), intVal))
+                {
+                    value = (TEnum)Enum.ToObject(typeof(TEnum), intVal);
+                    return true;
+                }
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"字段 {name} 包含不支持的枚举值。");
+            }
+            value = default;
+            return false;
+        }
+    }
+}
