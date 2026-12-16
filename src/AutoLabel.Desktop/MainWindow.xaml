@@ -1,13 +1,22 @@
 <Window x:Class="AutoLabel.Desktop.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="AutoLabel — 内部标签条码软件" Width="1380" Height="840" MinWidth="1120" MinHeight="680"
+        Title="空白模板 · 模板设计" Width="1380" Height="840" MinWidth="1120" MinHeight="680"
         WindowStartupLocation="CenterScreen"
         Background="#F3F5F8"
         FontFamily="Microsoft YaHei UI, Segoe UI"
         TextOptions.TextFormattingMode="Display"
         KeyDown="OnWindowKeyDown"
-        Deactivated="OnWindowDeactivated">
+        Activated="OnWindowActivated"
+        Deactivated="OnWindowDeactivated"
+        StateChanged="OnWindowStateChanged">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="40"
+                      CornerRadius="0"
+                      GlassFrameThickness="0"
+                      ResizeBorderThickness="6"
+                      UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -16,98 +25,297 @@
         </ResourceDictionary>
     </Window.Resources>
 
-    <Grid>
+    <Grid x:Name="RootLayoutGrid">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Primary Header Bar (Windows 11 Fluent Light, aligned with Stitch UI-01 / UI-02) -->
-        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="14,7">
-            <DockPanel>
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                    <!-- Compact Brand Icon (mode status is displayed in Window Title Bar) -->
-                    <Border x:Name="AppBrandIcon" Background="#0066CC" CornerRadius="6" Width="26" Height="26" Margin="0,0,8,0">
-                        <Path Data="M 4,4 H 10 V 10 H 4 Z M 12,4 H 18 V 10 H 12 Z M 4,12 H 10 V 18 H 4 Z M 13,13 H 15 V 15 H 13 Z M 16,13 H 18 V 18 H 16 Z M 13,16 H 15 V 18 H 13 Z"
-                              Fill="White" Stretch="Uniform" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <!-- Hidden legacy badge kept for test compatibility; live mode is displayed in Window.Title -->
+        <!-- Merged Single-Row WindowChrome Title & Command Bar (40px, aligned with PRD T2.11 & Stitch UI-01 / UI-02) -->
+        <Border x:Name="MergedTitleBar" Grid.Row="0" Height="40" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="10,0,0,0">
+            <Grid x:Name="TitleBarGrid">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*" MinWidth="80"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Brand Icon + Mode-Scoped Primary Commands -->
+                <StackPanel x:Name="TitleBarLeftPanel" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Static Brand Icon (T2.10 brand asset, non-interactive, no version dialog) -->
+                    <Image x:Name="TitleBarBrandIcon"
+                           Source="pack://application:,,,/AutoLabel.Desktop;component/Assets/Brand/AutoLabel.ico"
+                           Width="22" Height="22"
+                           Margin="0,0,8,0"
+                           VerticalAlignment="Center"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           IsHitTestVisible="False"/>
+                    <!-- Hidden legacy badge kept for test compatibility; live mode is displayed in Window.Title / MergedTitleText -->
                     <Border x:Name="ModeBadge" Visibility="Collapsed">
                         <TextBlock x:Name="ModeBadgeText" Text="模板设计模式"/>
                     </Border>
 
-                    <Border Style="{StaticResource ToolbarDividerStyle}"/>
-
-                    <!-- File Actions -->
-                    <Button Style="{StaticResource ToolbarButtonStyle}" FontWeight="SemiBold" Margin="0,0,2,0" ToolTip="打开 .albl 模板文件 (Ctrl+O)" Click="OnOpenTemplateClick">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M 2,4 H 8 L 10,6 H 18 V 16 H 2 Z" Stroke="#0066CC" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <!-- Daily Mode Only: Divider + Open Template -->
+                    <Border x:Name="TitleBarDividerDaily" Style="{StaticResource ToolbarDividerStyle}" Margin="0,0,8,0" Visibility="Collapsed"/>
+                    <Button x:Name="DailyOpenTemplateBtn"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Height="28" Padding="10,0" FontSize="11.5"
+                            Visibility="Collapsed"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="打开 .albl 模板文件 (Ctrl+O)"
+                            Click="OnOpenTemplateClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="M 2,4 H 8 L 10,6 H 18 V 16 H 2 Z" Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
                             <TextBlock Text="打开模板" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="NewTemplateBtn" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="新建空白标签模板 (Ctrl+N)" Click="OnNewTemplateClick">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 9.5,9 V 14 M 7,11.5 H 12" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="14" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="新建" VerticalAlignment="Center"/>
-                        </StackPanel>
+
+                    <!-- Design Mode Only: File Dropdown + Quick Save + Print + Preview + Undo/Redo + PageSetup + DataSource -->
+                    <StackPanel x:Name="FileMenuHost" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="FileMenuBtn"
+                                Style="{StaticResource TitleBarButtonStyle}"
+                                FontWeight="SemiBold"
+                                Margin="0,0,2,0"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                ToolTip="文件菜单（打开、新建、保存、另存为、迁移）"
+                                Click="OnFileMenuButtonClick">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="文件" VerticalAlignment="Center"/>
+                                <TextBlock Text="▾" FontSize="10" Foreground="#475569" Margin="4,1,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Popup x:Name="FileMenuPopup"
+                               PlacementTarget="{Binding ElementName=FileMenuBtn}"
+                               Placement="Bottom"
+                               VerticalOffset="4"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               PopupAnimation="Fade"
+                               PreviewKeyDown="OnFileMenuPopupPreviewKeyDown"
+                               Closed="OnFileMenuPopupClosed">
+                            <Border x:Name="FileMenuPopupContent"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="5"
+                                    MinWidth="216"
+                                    PreviewKeyDown="OnFileMenuPopupPreviewKeyDown">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#0F172A" BlurRadius="14" ShadowDepth="4" Opacity="0.14"/>
+                                </Border.Effect>
+                                <StackPanel>
+                                    <Button x:Name="OpenTemplateMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="打开 .albl 模板文件 (Ctrl+O)" Click="OnFileMenuOpenTemplateClick">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="Ctrl+O" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path Data="M 2,4 H 8 L 10,6 H 18 V 16 H 2 Z" Stroke="#0066CC" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="打开模板" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
+                                    <Button x:Name="NewTemplateBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="新建空白标签模板 (Ctrl+N)" Click="OnFileMenuNewTemplateClick">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="Ctrl+N" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 9.5,9 V 14 M 7,11.5 H 12" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="新建" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
+                                    <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
+                                    <Button x:Name="SaveTemplateMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="覆盖保存当前模板 (Ctrl+S)" Click="OnFileMenuSaveTemplateClick">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="Ctrl+S" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path Data="M 3,2 H 14 L 17,5 V 17 H 3 Z M 6,2 V 7 H 13 V 2 M 6,17 V 11 H 14 V 17" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="保存" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
+                                    <Button x:Name="SaveAsBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="另存为新 .albl 模板 (Ctrl+Shift+S)" Click="OnFileMenuSaveAsTemplateClick">
+                                        <DockPanel>
+                                            <TextBlock DockPanel.Dock="Right" Text="Ctrl+Shift+S" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="16,0,0,0"/>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path Data="M 3,2 H 14 L 17,5 V 17 H 3 Z M 6,2 V 7 H 13 V 2 M 7,13 H 13 M 10,10 V 16" Stroke="#334155" StrokeThickness="1.35" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="另存为" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </DockPanel>
+                                    </Button>
+                                    <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
+                                    <Button x:Name="MigrationWizardBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="BarTender 2016 存量模板只读迁移向导" Click="OnFileMenuMigrationWizardClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 2,8 H 14 M 10,4 L 14,8 L 10,12 M 4,3 H 2 V 13 H 4" Stroke="#334155" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="迁移 (.btw)" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </StackPanel>
+
+                    <!-- Quick Save Icon Button -->
+                    <Button x:Name="SaveTemplateBtn"
+                            Style="{StaticResource IconToolbarButtonStyle}"
+                            Margin="0,0,4,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="保存当前模板 (Ctrl+S)"
+                            Click="OnSaveTemplateClick">
+                        <Path Data="M 3,2 H 14 L 17,5 V 17 H 3 Z M 6,2 V 7 H 13 V 2 M 6,17 V 11 H 14 V 17" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform"/>
                     </Button>
-                    <Button x:Name="SaveTemplateBtn" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="覆盖保存当前模板 (Ctrl+S)" Click="OnSaveTemplateClick">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M 3,2 H 14 L 17,5 V 17 H 3 Z M 6,2 V 7 H 13 V 2 M 6,17 V 11 H 14 V 17" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="保存" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button x:Name="SaveAsBtn" Content="另存为" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,4,0" Visibility="Collapsed" ToolTip="另存为新 .albl 模板 (Ctrl+Shift+S)" Click="OnSaveAsTemplateClick"/>
 
                     <!-- Print & Preview in Design Mode -->
-                    <Button x:Name="DesignerPrintBtn" Style="{StaticResource PrimaryButtonStyle}" Padding="12,5" Margin="2,0,4,0" Visibility="Collapsed" ToolTip="打印当前模板 (Ctrl+P / F9)" Click="OnPrintClick">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M 5,6 V 2 H 15 V 6 M 4,14 H 2 V 8 A 2,2 0 0 1 4,6 H 16 A 2,2 0 0 1 18,8 V 14 H 16 M 5,11 H 15 V 18 H 5 Z" Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <Button x:Name="DesignerPrintBtn"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,4,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="打印当前模板 (Ctrl+P / F9)"
+                            Click="OnPrintClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="M 5,6 V 2 H 15 V 6 M 4,14 H 2 V 8 A 2,2 0 0 1 4,6 H 16 A 2,2 0 0 1 18,8 V 14 H 16 M 5,11 H 15 V 18 H 5 Z" Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
                             <TextBlock Text="打印 (F9)" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="DesignerPreviewBtn" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="打开逐号打印预览窗口 (F5)" Click="OnPreviewClick">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M 1,9 C 4,4 14,4 17,9 C 14,14 4,14 1,9 Z M 9,6.5 A 2.5,2.5 0 1 0 9,11.5 A 2.5,2.5 0 1 0 9,6.5 Z" Stroke="#334155" StrokeThickness="1.4" Width="14" Height="14" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                    <Button x:Name="DesignerPreviewBtn"
+                            Style="{StaticResource TitleBarButtonStyle}"
+                            Margin="0,0,2,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="打开逐号打印预览窗口 (F5)"
+                            Click="OnPreviewClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="M 1,9 C 4,4 14,4 17,9 C 14,14 4,14 1,9 Z M 9,6.5 A 2.5,2.5 0 1 0 9,11.5 A 2.5,2.5 0 1 0 9,6.5 Z" Stroke="#334155" StrokeThickness="1.4" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
                             <TextBlock Text="预览 (F5)" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
-                    <!-- Undo / Redo -->
-                    <Button x:Name="UndoBtn" Style="{StaticResource ToolbarButtonStyle}" Margin="2,0,1,0" Visibility="Collapsed" ToolTip="撤销 (Ctrl+Z)" Click="OnUndoClick">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M 6,5 L 2,9 L 6,13 M 2,9 H 12 A 4,4 0 0 1 12,17 H 9" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="撤销" VerticalAlignment="Center"/>
-                        </StackPanel>
+                    <Border x:Name="TitleBarDividerUndo" Style="{StaticResource ToolbarDividerStyle}" Margin="4,0"/>
+
+                    <!-- Pure Icon Undo / Redo -->
+                    <Button x:Name="UndoBtn"
+                            Style="{StaticResource IconToolbarButtonStyle}"
+                            Margin="0,0,1,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="撤销 (Ctrl+Z)"
+                            Click="OnUndoClick">
+                        <Path Data="M 6,5 L 2,9 L 6,13 M 2,9 H 12 A 4,4 0 0 1 12,17 H 9" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform"/>
                     </Button>
-                    <Button x:Name="RedoBtn" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="重做 (Ctrl+Y / Ctrl+Shift+Z)" Click="OnRedoClick">
-                        <StackPanel Orientation="Horizontal">
-                            <Path Data="M 12,5 L 16,9 L 12,13 M 16,9 H 6 A 4,4 0 0 0 6,17 H 9" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="重做" VerticalAlignment="Center"/>
-                        </StackPanel>
+                    <Button x:Name="RedoBtn"
+                            Style="{StaticResource IconToolbarButtonStyle}"
+                            Margin="0,0,1,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="重做 (Ctrl+Y / Ctrl+Shift+Z)"
+                            Click="OnRedoClick">
+                        <Path Data="M 12,5 L 16,9 L 12,13 M 16,9 H 6 A 4,4 0 0 0 6,17 H 9" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform"/>
                     </Button>
+
+                    <Border x:Name="TitleBarDividerConfig" Style="{StaticResource ToolbarDividerStyle}" Margin="4,0"/>
 
                     <!-- Template Configuration Dialogs -->
-                    <Button x:Name="PageSetupBtn" Content="页面与偏移" Style="{StaticResource ToolbarButtonStyle}" Margin="2,0,2,0" Visibility="Collapsed" ToolTip="设置标签尺寸、多列排布与整体打印偏移" Click="OnPageSetupClick"/>
-                    <Button x:Name="FieldManagerBtn" Content="数据源管理" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="管理共享数据源、日期/时间与流水号规则" Click="OnOpenFieldManagerClick"/>
-                    <Button x:Name="MigrationWizardBtn" Content="迁移 (.btw)" Style="{StaticResource ToolbarButtonStyle}" Margin="0,0,2,0" Visibility="Collapsed" ToolTip="BarTender 2016 存量模板只读迁移向导" Click="OnOpenMigrationWizardClick"/>
+                    <Button x:Name="PageSetupBtn"
+                            Content="页面与偏移"
+                            Style="{StaticResource TitleBarPageSetupButtonStyle}"
+                            Margin="0,0,2,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="设置标签尺寸、多列排布与整体打印偏移"
+                            Click="OnPageSetupClick"/>
+                    <Button x:Name="FieldManagerBtn"
+                            Content="数据源管理"
+                            Style="{StaticResource TitleBarDataSourceButtonStyle}"
+                            Margin="0,0,2,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="管理共享数据源、日期/时间与流水号规则"
+                            Click="OnOpenFieldManagerClick"/>
                 </StackPanel>
 
-                <!-- Right Header Status & Mode Toggle -->
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <Border Background="#F8FAFC" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="6" Padding="10,4" Margin="0,0,8,0">
-                        <TextBlock x:Name="PageSpecText" Text="未打开模板" Foreground="#334155" FontSize="11.5" FontWeight="Medium"/>
-                    </Border>
-                    <Button x:Name="McpStatusBadgeBtn" Background="#F8FAFC" BorderBrush="#CBD5E1" BorderThickness="1" Padding="10,4" Margin="0,0,8,0" ToolTip="本机 MCP 服务状态 — 点击打开 MCP 服务设置" Click="OnOpenMcpSettingsClick">
+                <!-- Center: Draggable Caption Area with Centered Compact Title (auto-ellipsis) -->
+                <Grid x:Name="TitleBarCenterHost" Grid.Column="1" Background="Transparent" Margin="8,0">
+                    <TextBlock x:Name="MergedTitleText"
+                               Text="空白模板 · 模板设计"
+                               Foreground="#475569"
+                               FontSize="12"
+                               FontWeight="Medium"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               TextWrapping="NoWrap"
+                               IsHitTestVisible="False"/>
+                </Grid>
+
+                <!-- Right: MCP Status Pill + Mode Switch + Custom Win11 Caption Buttons -->
+                <StackPanel x:Name="TitleBarRightPanel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="McpStatusBadgeBtn"
+                            Height="26"
+                            Background="#F8FAFC"
+                            BorderBrush="#CBD5E1"
+                            BorderThickness="1"
+                            Padding="9,0"
+                            Margin="0,0,6,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="本机 MCP 服务状态 — 点击打开 MCP 服务设置"
+                            Click="OnOpenMcpSettingsClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Ellipse x:Name="McpStatusDot" Width="8" Height="8" Fill="#94A3B8" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="McpStatusBadgeText" Text="MCP 已关闭" Foreground="#475569" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Ellipse x:Name="McpStatusDot" Width="7" Height="7" Fill="#94A3B8" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="McpStatusBadgeText" Text="MCP 已关闭" Foreground="#475569" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <Button x:Name="ToggleModeBtn" Content="返回日常打印" Padding="12,5" Click="OnToggleModeClick"/>
+                    <Button x:Name="ToggleModeBtn"
+                            Content="返回日常打印"
+                            Height="26"
+                            Padding="10,0"
+                            FontSize="11.5"
+                            Margin="0,0,6,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            Click="OnToggleModeClick"/>
+
+                    <!-- Windows 11 Standard Window Control Buttons -->
+                    <StackPanel x:Name="WindowCaptionButtonsPanel" Orientation="Horizontal" VerticalAlignment="Stretch">
+                        <Button x:Name="MinimizeWindowBtn"
+                                Style="{StaticResource WindowCaptionButtonStyle}"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                ToolTip="最小化"
+                                Click="OnMinimizeWindowClick">
+                            <Path Data="M 0,5 H 10"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1"
+                                  Width="10" Height="10"
+                                  SnapsToDevicePixels="True"/>
+                        </Button>
+                        <Button x:Name="MaximizeRestoreWindowBtn"
+                                Style="{StaticResource WindowCaptionButtonStyle}"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                ToolTip="最大化"
+                                Click="OnMaximizeRestoreWindowClick">
+                            <Grid Width="10" Height="10">
+                                <Path x:Name="MaximizeWindowIcon"
+                                      Data="M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1"
+                                      Fill="Transparent"
+                                      SnapsToDevicePixels="True"/>
+                                <Path x:Name="RestoreWindowIcon"
+                                      Data="M 2.5,0.5 H 9.5 V 7.5 M 0.5,2.5 H 7.5 V 9.5 H 0.5 Z"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1"
+                                      Fill="Transparent"
+                                      Visibility="Collapsed"
+                                      SnapsToDevicePixels="True"/>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="CloseWindowBtn"
+                                Style="{StaticResource WindowCloseButtonStyle}"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                ToolTip="关闭"
+                                Click="OnCloseWindowClick">
+                            <Path Data="M 0.5,0.5 L 9.5,9.5 M 9.5,0.5 L 0.5,9.5"
+                                  Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1"
+                                  Width="10" Height="10"
+                                  SnapsToDevicePixels="True"/>
+                        </Button>
+                    </StackPanel>
                 </StackPanel>
-            </DockPanel>
+            </Grid>
         </Border>
 
         <!-- DAILY PRINT WORKSPACE (UI-01, aligned with Stitch UI-01-daily-print.png) -->
@@ -193,12 +401,12 @@
                                         <Border x:Name="SerialRuleConfirmBanner" Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="5" Padding="9,7" Margin="0,0,0,8" Visibility="Collapsed">
                                             <StackPanel>
                                                 <TextBlock x:Name="SerialRuleConfirmText" Text="流水号规则已变更，打印前请人工核实本次起始号。" FontSize="11" Foreground="#92400E" TextWrapping="Wrap" Margin="0,0,0,5"/>
-                                                <CheckBox x:Name="SerialRuleConfirmedCheck" Content="我已人工核实本次起始号" FontSize="11.5" FontWeight="SemiBold" Foreground="#92400E"/>
+                                                <CheckBox x:Name="SerialRuleConfirmedCheck" Content="我已人工核实本次起始号" FontSize="11.5" FontWeight="SemiBold" Foreground="#92400E" Checked="OnSerialRuleConfirmChanged" Unchecked="OnSerialRuleConfirmChanged"/>
                                             </StackPanel>
                                         </Border>
                                         <UniformGrid Columns="3">
                                             <StackPanel Margin="0,0,6,0">
-                                                <TextBlock Text="本次起始号" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <TextBlock x:Name="SerialStartLabel" Text="本次起始号" FontSize="11" Foreground="#475569" Margin="0,0,0,3" TextTrimming="CharacterEllipsis"/>
                                                 <TextBox x:Name="SerialStartBox" Text="1" Height="30" TextChanged="OnPrintQuantityInputChanged"/>
                                             </StackPanel>
                                             <StackPanel Margin="0,0,6,0">
@@ -210,6 +418,7 @@
                                                 <TextBox x:Name="CopiesPerSerialBox" Text="1" Height="30" TextChanged="OnPrintQuantityInputChanged"/>
                                             </StackPanel>
                                         </UniformGrid>
+                                        <StackPanel x:Name="AdditionalSerialFieldsPanel" Margin="0,8,0,0" Visibility="Collapsed"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
@@ -893,10 +1102,24 @@
         </Grid>
 
         <!-- Bottom Status Bar -->
-        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="14,5">
+        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="14,4">
             <DockPanel>
-                <TextBlock DockPanel.Dock="Right" Text="Ctrl+S 保存 · Ctrl+P 打印 · Ctrl+N/O/W 标签页 · Ctrl+C/X/V/A · Del 删除 · 方向键微调" Foreground="#64748B" FontSize="11" VerticalAlignment="Center"/>
-                <TextBlock x:Name="StatusBarText" Text="就绪 — 请打开或新建 .albl 标签模板" Foreground="#334155" FontSize="11.5" VerticalAlignment="Center"/>
+                <TextBlock DockPanel.Dock="Right" Text="Ctrl+S 保存 · Ctrl+P 打印 · Ctrl+N/O/W 标签页 · Ctrl+C/X/V/A · Del 删除 · 方向键微调" Foreground="#64748B" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="StatusBarText" Text="就绪 — 请打开或新建 .albl 标签模板" Foreground="#334155" FontSize="11.5" VerticalAlignment="Center"/>
+                    <Button x:Name="StatusPageSpecBtn"
+                            Style="{StaticResource StatusBarPillButtonStyle}"
+                            Margin="10,0,0,0"
+                            ToolTip="点击打开页面与偏移设置"
+                            Click="OnStatusPageSpecClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="M 2,3 H 14 V 11 H 2 Z M 5,3 V 6 M 8,3 V 5 M 11,3 V 6"
+                                  Stroke="#64748B" StrokeThickness="1.2" Width="12" Height="10" Stretch="Uniform"
+                                  Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PageSpecText" Text="未打开模板" Foreground="#334155" FontSize="11" FontWeight="Medium" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </DockPanel>
         </Border>
     </Grid>

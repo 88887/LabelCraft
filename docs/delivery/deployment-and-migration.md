@@ -38,3 +38,10 @@
   ```
 - **日志与并发边界**：stdio 模式下 stdout 严格仅用于 JSON-RPC 2.0 通信；两种形态诊断日志均滚动写入 `%LocalAppData%\AutoLabel\logs\`。与桌面端或 SDK 并发访问同一 `.albl` 时共用跨进程锁与原子替换协议，且所有文件操作在获锁后二次校验路径链（防重解析点/硬链接 TOCTOU）。
 - **MCP BarTender 转换边界（`T3.8` 草稿，待冷机与实打对照验证）**：`analyze_bartender_template` 与 `convert_bartender_template` 共用 `AutoLabel.Core` 只读迁移核心，严格只读句柄打开白名单内的 `.btw` / `.xml` 副本（禁用写/删共享），绝不修改或覆盖源文件；本机已安装 BarTender 2016 Automation SDK 时仅在工作区外的隔离临时目录（句柄防联接替换锁定，完成或超时强杀等待退出后清理）创建只读探针副本，未安装 BarTender 时诚实降级为 `fallback_unparsed` 且明确标记 `dimensionsExtracted: false`，绝不伪造提取结果。
+
+
+## 6. `.albl` v5 格式升级与兼容边界（`T2.7-P2` 草稿，待旧版实机验证）
+
+- **按需升版与旧版隔离**：自 `T2.7-P2` 起，`AutoLabel` 最高支持 `.albl` `schemaVersion=5`。仅当模板启用任一 P2 数据源转换或序列化特性时才按需升版至 `v5`；未启用 P2 特性的历史 `v1`～`v4` 模板保存重开仍保持原版本与语义。
+- **升级与回退注意**：旧版软件（仅支持至 `v4`）打开 `v5` 模板将按 fail-closed 规则拒绝加载（返回 `TemplateVersionUnsupported`）且不损坏原文件；现场启用 `v5` 特性前建议统一升级同产线客户端与 SDK，并在必要时提前备份原模板文件，严禁使用旧版软件覆盖保存含 P2 特性的模板。
+- **待验证范围**：真实旧版安装包打开 `v5` 文件的跨版本实机验证尚未执行。

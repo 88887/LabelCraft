@@ -756,9 +756,187 @@ namespace AutoLabel.Sdk.Net472Tests
 
                     var afterPreviewBytes = File.ReadAllBytes(previewPath);
                     Assert(beforePreviewBytes.SequenceEqual(afterPreviewBytes), $"TC-SDK-16 (net472-{arch}) preview must not modify template file bytes");
+
+                    // 20. TC-DS-26 (net472 x86/x64): T2.7-P2 v5 template valid & invalid consistency without UI or progress mutation
+                    var p2Path = Path.Combine(scratch, "sdk_p2_v5.albl");
+                    var p2CodeField = new TemplateField { Id = "f_p2_code", DisplayName = "Code", SdkFieldName = "Code", SourceType = FieldSourceType.ManualInput, DefaultValue = "12-AB-P" };
+                    var p2DaysField = new TemplateField { Id = "f_p2_days", DisplayName = "Days", SdkFieldName = "Days", SourceType = FieldSourceType.ManualInput, DefaultValue = "5" };
+                    var p2SnField = new TemplateField
+                    {
+                        Id = "f_p2_sn",
+                        DisplayName = "SN",
+                        SourceType = FieldSourceType.SerialNumber,
+                        SerialRule = new SerialRule { DigitLength = 2, InitialStart = 18, Radix = 34, CopiesPerNumber = 3 } // 18 -> 0J
+                    };
+                    var p2Loaded = new LoadedTemplate
+                    {
+                        Template = new LabelTemplate
+                        {
+                            Name = "SDK_P2_V5",
+                            Page = new PageSetup { LabelWidthMm = 70, LabelHeightMm = 40, Columns = 1 },
+                            Fields = new List<TemplateField> { p2CodeField, p2DaysField, p2SnField },
+                            Elements = new List<LabelElement>
+                            {
+                                new TextElement
+                                {
+                                    Id = "el_p2",
+                                    XMm = 3, YMm = 3, WidthMm = 64, HeightMm = 12,
+                                    FontFamily = "Arial", FontSizePt = 9,
+                                    Segments = new List<DataSegment>
+                                    {
+                                        new DataSegment
+                                        {
+                                            IsFieldReference = true,
+                                            Value = p2CodeField.Id,
+                                            DataType = new SegmentDataType { InputMask = "99-AA-X", CustomCharacterSet = "PQ" },
+                                            Transform = new SegmentTransform
+                                            {
+                                                SearchReplace = new List<SearchReplaceRule> { new SearchReplaceRule { Find = "-", Replace = "", IsRegex = true } },
+                                                PositionEdits = new List<PositionEditRule> { new PositionEditRule { Kind = PositionEditKind.Insert, Index = 0, Text = "[" } },
+                                                ConditionalSuppression = new ConditionalSuppressionRule { Operator = ConditionalSuppressionOperator.Equal, Operand = "SKIP" }
+                                            }
+                                        },
+                                        DataSegment.Fixed("] "),
+                                        new DataSegment
+                                        {
+                                            IsFieldReference = false,
+                                            Value = "",
+                                            DataType = new SegmentDataType { ValueType = SegmentValueType.Date, DateTimeSource = DateTimeSourceMode.SystemClock, DateTimeFormat = "yyyyMMdd" },
+                                            Transform = new SegmentTransform { DateTimeOffsetFieldId = p2DaysField.Id, DateTimeOffsetUnit = DateTimeOffsetUnit.Days }
+                                        },
+                                        DataSegment.Fixed(" "),
+                                        DataSegment.Field(p2SnField.Id)
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    await repo.SaveTemplateAsync(p2Path, p2Loaded);
+                    var p2Reopened = await repo.LoadAsync(p2Path);
+                    Assert(p2Reopened.Manifest.SchemaVersion == 5, $"TC-DS-26 (net472-{arch}) P2 template must save as schema v5");
+                    var p2BytesBefore = File.ReadAllBytes(p2Path);
+
+                    var p2Backend = new FakePrintBackend();
+                    var p2Callback = new List<PrintedLabelValues>();
+                    using (var p2Client = new AutoLabelClient(repository: repo, backend: p2Backend, clock: new StepClock()))
+                    {
+                        var rP2Ok = await p2Client.PrintAsync(new SdkPrintRequest
+                        {
+                            TemplatePath = p2Path,
+                            PrinterName = "Zebra_Test",
+                            Quantity = 1,
+                            FieldValues = new Dictionary<string, string> { ["Code"] = "34-CD-Q", ["Days"] = "5" }
+                        }, batch => p2Callback.AddRange(batch));
+                        Assert(rP2Ok.Submitted && rP2Ok.TotalLabelsSubmitted == 1, $"TC-DS-26 (net472-{arch}) valid P2 print failed: {rP2Ok.ErrorCode} {rP2Ok.ErrorMessage}");
+                        Assert(p2Callback.Count == 1 && p2Callback[0].FieldValues[p2CodeField.Id] == "34-CD-Q", $"TC-DS-26 (net472-{arch}) SDK must return raw field value");
+
+                        var rP2Bad = await p2Client.PrintAsync(new SdkPrintRequest
+                        {
+                            TemplatePath = p2Path,
+                            PrinterName = "Zebra_Test",
+                            Quantity = 1,
+                            FieldValues = new Dictionary<string, string> { ["Code"] = "INVALID", ["Days"] = "5" }
+                        });
+                        Assert(!rP2Bad.Submitted && rP2Bad.ErrorCode == AutoLabelErrorCode.DataTypeMismatch, $"TC-DS-26 (net472-{arch}) invalid mask must return DataTypeMismatch");
+                    }
+                    Assert(p2BytesBefore.SequenceEqual(File.ReadAllBytes(p2Path)), $"TC-DS-26 (net472-{arch}) SDK print must not mutate template file or serial progress");
                 }
 
-                Console.WriteLine($"[NET472-{arch}] Verified 19/19 SDK & Pipeline assertions (incl. TC-SDK-13~16, TC-BC-08, TC-BC-12, TC-SHP-08).");
+                // TC-BC-20 (net472 x86/x64): T2.8-P2 barcode v5 (segmented HRI + invert + BWR + border + print method) + ZPL ^GFA fallback
+                {
+                    var bcP2Path = Path.Combine(scratch, "sdk_t28_p2_v5.albl");
+                    var bcP2El = new BarcodeElement
+                    {
+                        Id = "bc_p2_net472",
+                        XMm = 4, YMm = 4, WidthMm = 68, HeightMm = 28,
+                        Symbology = BarcodeSymbology.Code128,
+                        XDimensionMm = 0.35,
+                        ShowHumanReadableText = true,
+                        InvertColors = true,
+                        BarWidthReductionDots = 1,
+                        BorderEnabled = true,
+                        BorderWidthMm = 0.4,
+                        BorderDashStyle = ShapeDashStyle.Dash,
+                        BorderCornerRadiusMm = 1.5,
+                        BorderPaddingMm = 1.5,
+                        PrintMethod = BarcodePrintMethod.Native,
+                        Segments = new List<DataSegment>
+                        {
+                            new DataSegment { Value = "PRE-", HriVisible = false },
+                            new DataSegment { Value = "NET472", HriVisible = true }
+                        }
+                    };
+                    var bcP2Loaded = new LoadedTemplate
+                    {
+                        Template = new LabelTemplate
+                        {
+                            Name = "SDK_T28_P2_V5",
+                            Page = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 40, Columns = 1 },
+                            Elements = new List<LabelElement> { bcP2El }
+                        }
+                    };
+                    await repo.SaveTemplateAsync(bcP2Path, bcP2Loaded);
+                    var bcP2Reopened = await repo.LoadAsync(bcP2Path);
+                    Assert(bcP2Reopened.Manifest.SchemaVersion == 5, $"TC-BC-20 (net472-{arch}) expected schemaVersion=5, got {bcP2Reopened.Manifest.SchemaVersion}");
+
+                    var bcP2Backend = new FakePrintBackend();
+                    using (var bcP2Client = new AutoLabelClient(repository: repo, backend: bcP2Backend, clock: new StepClock()))
+                    {
+                        var rPrev = await bcP2Client.RenderPreviewAsync(new SdkPreviewRequest { TemplatePath = bcP2Path, Dpi = 203 });
+                        Assert(rPrev.Succeeded && rPrev.PngBytes != null && rPrev.PngBytes.Length > 0, $"TC-BC-20 (net472-{arch}) preview failed: {rPrev.ErrorCode} {rPrev.ErrorMessage}");
+
+                        var rPrint = await bcP2Client.PrintAsync(new SdkPrintRequest
+                        {
+                            TemplatePath = bcP2Path,
+                            PrinterName = "Zebra_Test",
+                            Quantity = 1
+                        });
+                        Assert(rPrint.Submitted && rPrint.TotalLabelsSubmitted == 1, $"TC-BC-20 (net472-{arch}) print failed: {rPrint.ErrorCode} {rPrint.ErrorMessage}");
+                    }
+
+                    // Verify ZPL fallback emits whole-object ^GFA for Native with P2 features
+                    var expander = new BatchDataExpander();
+                    var expandedLabels = expander.Expand(bcP2Reopened.Template, bcP2Reopened.RuntimeState, new PrintExecutionPlan { Mode = PrintMode.FixedContent, FixedQuantity = 1 }, new StepClock()).ToList();
+                    var zplJob = new PrintJobContext
+                    {
+                        Template = bcP2Reopened.Template,
+                        TargetDpi = 203,
+                        Rows = expander.PackIntoRows(expandedLabels, 1).ToList()
+                    };
+                    var zplGen = new ZplCommandGenerator();
+                    var zplBytes = zplGen.GenerateJob(zplJob, new PrinterCapability { Dpi = 203 });
+                    var zplText = System.Text.Encoding.UTF8.GetString(zplBytes);
+                    Assert(zplText.Contains("^GFA,"), $"TC-BC-20 (net472-{arch}) ZPL must fallback to ^GFA for P2 features");
+                    Assert(!zplText.Contains("^BC"), $"TC-BC-20 (net472-{arch}) ZPL must not emit native ^BC when P2 features require fallback");
+
+                    // Verify 2D + BWR > 0 is rejected fail-closed
+                    var bad2dBwrPath = Path.Combine(scratch, "sdk_t28_p2_bad_2d_bwr.albl");
+                    await repo.SaveTemplateAsync(bad2dBwrPath, new LoadedTemplate
+                    {
+                        Template = new LabelTemplate
+                        {
+                            Name = "Bad2DBwr",
+                            Page = new PageSetup { LabelWidthMm = 40, LabelHeightMm = 40, Columns = 1 },
+                            Elements = new List<LabelElement>
+                            {
+                                new BarcodeElement
+                                {
+                                    Id = "qr_bad_bwr", XMm = 4, YMm = 4, WidthMm = 20, HeightMm = 20,
+                                    Symbology = BarcodeSymbology.QrCode, BarWidthReductionDots = 1,
+                                    Segments = new List<DataSegment> { DataSegment.Fixed("TEST") }
+                                }
+                            }
+                        }
+                    });
+                    using (var bcBadClient = new AutoLabelClient(repository: repo, backend: new FakePrintBackend(), clock: new StepClock()))
+                    {
+                        var rBad = await bcBadClient.PrintAsync(new SdkPrintRequest { TemplatePath = bad2dBwrPath, PrinterName = "Zebra_Test", Quantity = 1 });
+                        Assert(!rBad.Submitted && rBad.ErrorCode == AutoLabelErrorCode.TemplateCorrupted,
+                            $"TC-BC-20 (net472-{arch}) 2D BWR > 0 must return TemplateCorrupted, got {rBad.ErrorCode}");
+                    }
+                }
+
+                Console.WriteLine($"[NET472-{arch}] Verified 21/21 SDK & Pipeline assertions (incl. TC-SDK-13~16, TC-BC-08, TC-BC-12, TC-BC-20, TC-SHP-08, TC-DS-26).");
             }
             finally
             {

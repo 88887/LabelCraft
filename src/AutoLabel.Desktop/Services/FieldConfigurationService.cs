@@ -142,14 +142,17 @@ namespace AutoLabel.Desktop.Services
                 return new FieldValidationResult(false, "流水号数字位数必须为 1 到 18 之间的整数。");
             }
 
-            var maxVal = BatchDataExpander.ComputeMaxSerialValue(digitLength);
+            var radix = existingRule != null && BatchDataExpander.IsSupportedRadix(existingRule.EffectiveRadix)
+                ? existingRule.EffectiveRadix
+                : 10;
+            var maxVal = BatchDataExpander.ComputeMaxSerialValue(digitLength, radix);
             var trimmedStart = (initialStartText ?? string.Empty).Trim();
             if (!long.TryParse(trimmedStart, NumberStyles.Integer, CultureInfo.InvariantCulture, out var initialStart) ||
                 initialStart < 0 || initialStart > maxVal)
             {
                 return new FieldValidationResult(
                     false,
-                    $"初始起始号必须为 0 到 {maxVal} 之间的整数（符合 {digitLength} 位数字上限）。");
+                    $"初始起始号必须为 0 到 {maxVal} 之间的整数（符合 {digitLength} 位 {radix} 进制上限）。");
             }
 
             var normalizedPrefix = prefix ?? string.Empty;
@@ -162,17 +165,26 @@ namespace AutoLabel.Desktop.Services
                 InitialStart = initialStart,
                 Step = existingRule?.Step,
                 DisableZeroPadding = existingRule?.DisableZeroPadding ?? false,
-                ResetPolicy = existingRule?.ResetPolicy ?? SerialResetPolicy.None
+                ResetPolicy = existingRule?.ResetPolicy ?? SerialResetPolicy.None,
+                Direction = existingRule?.Direction ?? SerialDirection.Ascending,
+                Radix = existingRule?.Radix,
+                ResetAt = existingRule?.ResetAt,
+                CopiesPerNumber = existingRule?.CopiesPerNumber
             };
+
+            if (!BatchDataExpander.ValidateSerialRule(rule, displayName!, out _, out var ruleErr))
+            {
+                return new FieldValidationResult(false, ruleErr);
+            }
 
             var maxFormatted = BatchDataExpander.FormatSerial(rule, maxVal);
             string preview;
             if (existingProgress != null)
             {
-                var requiresConfirm = existingProgress.RequiresManualConfirmation ||
-                    !string.Equals(existingProgress.RulePrefixSnapshot ?? string.Empty, normalizedPrefix, StringComparison.Ordinal) ||
-                    !string.Equals(existingProgress.RuleSuffixSnapshot ?? string.Empty, normalizedSuffix, StringComparison.Ordinal) ||
-                    digitLength < existingProgress.RuleDigitLengthSnapshot;
+                var tempField = new TemplateField { Id = "tmp", SourceType = FieldSourceType.SerialNumber, SerialRule = rule };
+                var tempState = new TemplateRuntimeState();
+                tempState.SerialProgressMap["tmp"] = existingProgress;
+                var requiresConfirm = SerialRuleChangeEvaluator.RequiresManualConfirmation(tempField, tempState);
 
                 if (requiresConfirm)
                 {
@@ -180,7 +192,8 @@ namespace AutoLabel.Desktop.Services
                     {
                         Prefix = existingProgress.RulePrefixSnapshot ?? string.Empty,
                         Suffix = existingProgress.RuleSuffixSnapshot ?? string.Empty,
-                        DigitLength = Math.Max(1, Math.Min(18, existingProgress.RuleDigitLengthSnapshot))
+                        DigitLength = Math.Max(1, Math.Min(18, existingProgress.RuleDigitLengthSnapshot)),
+                        Radix = existingProgress.RuleRadixSnapshot
                     };
                     var oldLastFormatted = BatchDataExpander.FormatSerial(oldRule, existingProgress.LastUsedNumber);
                     preview = $"上次占用：{oldLastFormatted} · 规则已变更，打印前须人工核实起始号（上限 {maxFormatted}）";
@@ -188,10 +201,20 @@ namespace AutoLabel.Desktop.Services
                 else
                 {
                     var lastFormatted = BatchDataExpander.FormatSerial(rule, existingProgress.LastUsedNumber);
-                    var nextVal = existingProgress.LastUsedNumber + rule.EffectiveStep;
-                    if (nextVal > maxVal)
+                    long nextVal;
+                    if (rule.ResetAt.HasValue && existingProgress.LastUsedNumber == rule.ResetAt.Value)
                     {
-                        preview = $"上次占用：{lastFormatted} → 下次默认打印已超 {digitLength} 位上限（上限 {maxFormatted}）";
+                        nextVal = rule.InitialStart;
+                    }
+                    else
+                    {
+                        nextVal = rule.Direction == SerialDirection.Descending
+                            ? existingProgress.LastUsedNumber - rule.EffectiveStep
+                            : existingProgress.LastUsedNumber + rule.EffectiveStep;
+                    }
+                    if (nextVal < 0 || nextVal > maxVal)
+                    {
+                        preview = $"上次占用：{lastFormatted} → 下次默认打印已超 {digitLength} 位范围（上限 {maxFormatted}）";
                     }
                     else
                     {
@@ -296,18 +319,7 @@ namespace AutoLabel.Desktop.Services
                     FixedLength = f.FixedLength,
                     DefaultValue = f.DefaultValue,
                     DateTimeFormat = f.DateTimeFormat,
-                    SerialRule = f.SerialRule == null
-                        ? null
-                        : new SerialRule
-                        {
-                            Prefix = f.SerialRule.Prefix,
-                            Suffix = f.SerialRule.Suffix,
-                            DigitLength = f.SerialRule.DigitLength,
-                            InitialStart = f.SerialRule.InitialStart,
-                            Step = f.SerialRule.Step,
-                            DisableZeroPadding = f.SerialRule.DisableZeroPadding,
-                            ResetPolicy = f.SerialRule.ResetPolicy
-                        }
+                    SerialRule = f.SerialRule?.Clone()
                 });
             }
 
@@ -480,6 +492,98 @@ namespace AutoLabel.Desktop.Services
                     if (seg.Transform.PaddingDirection != PaddingDirection.None && !string.IsNullOrEmpty(seg.Transform.PaddingChar) && seg.Transform.PaddingChar!.Length != 1)
                     {
                         errorMessage = $"第 {i + 1} 段的填充字符必须为单个字符。";
+                        return false;
+                    }
+                    if (!string.IsNullOrEmpty(seg.Transform.DateTimeOffsetFieldId))
+                    {
+                        if (seg.Transform.DateTimeOffsetAmount != 0)
+                        {
+                            errorMessage = $"第 {i + 1} 段不能同时配置固定日期偏移与变量日期偏移。";
+                            return false;
+                        }
+                        if (!fieldIds.Contains(seg.Transform.DateTimeOffsetFieldId!))
+                        {
+                            errorMessage = $"第 {i + 1} 段的变量日期偏移引用了不存在的字段。";
+                            return false;
+                        }
+                        if (seg.Kind == SegmentSourceKind.FieldReference && string.Equals(seg.Value, seg.Transform.DateTimeOffsetFieldId, StringComparison.Ordinal))
+                        {
+                            errorMessage = $"第 {i + 1} 段的变量日期偏移不能循环引用自身字段。";
+                            return false;
+                        }
+                    }
+                    if (seg.Transform.SearchReplace != null)
+                    {
+                        foreach (var r in seg.Transform.SearchReplace)
+                        {
+                            if (r != null && r.IsRegex && !string.IsNullOrEmpty(r.Find))
+                            {
+                                try
+                                {
+                                    _ = new System.Text.RegularExpressions.Regex(r.Find, System.Text.RegularExpressions.RegexOptions.None, SegmentValueResolver.RegexTimeout);
+                                }
+                                catch (ArgumentException)
+                                {
+                                    errorMessage = $"第 {i + 1} 段的搜索替换正则表达式语法无效。";
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                    if (seg.Transform.PositionEdits != null)
+                    {
+                        foreach (var edit in seg.Transform.PositionEdits)
+                        {
+                            if (edit == null || !Enum.IsDefined(typeof(PositionEditKind), edit.Kind) || edit.Index < 0)
+                            {
+                                errorMessage = $"第 {i + 1} 段的位置编辑配置无效。";
+                                return false;
+                            }
+                            if (edit.Kind == PositionEditKind.Delete && (!edit.Length.HasValue || edit.Length.Value < 0))
+                            {
+                                errorMessage = $"第 {i + 1} 段的位置删除长度必须为大于或等于 0 的整数。";
+                                return false;
+                            }
+                        }
+                    }
+                    if (seg.Transform.ConditionalSuppression != null)
+                    {
+                        if (!Enum.IsDefined(typeof(ConditionalSuppressionOperator), seg.Transform.ConditionalSuppression.Operator))
+                        {
+                            errorMessage = $"第 {i + 1} 段的条件抑制运算符无效。";
+                            return false;
+                        }
+                        if (seg.Transform.ConditionalSuppression.Operator == ConditionalSuppressionOperator.Regex)
+                        {
+                            try
+                            {
+                                _ = new System.Text.RegularExpressions.Regex(seg.Transform.ConditionalSuppression.Operand ?? string.Empty, System.Text.RegularExpressions.RegexOptions.None, SegmentValueResolver.RegexTimeout);
+                            }
+                            catch (ArgumentException)
+                            {
+                                errorMessage = $"第 {i + 1} 段的条件抑制正则表达式语法无效。";
+                                return false;
+                            }
+                        }
+                    }
+                }
+
+                if (seg.DataType != null)
+                {
+                    if (!string.IsNullOrEmpty(seg.DataType.CharacterTemplate) && !string.IsNullOrEmpty(seg.DataType.InputMask))
+                    {
+                        errorMessage = $"第 {i + 1} 段不能同时配置字符模板与输入掩码。";
+                        return false;
+                    }
+                    if (seg.DataType.CustomCharacterSet != null && seg.DataType.CustomCharacterSet.Length == 0)
+                    {
+                        errorMessage = $"第 {i + 1} 段的自定义字符集不能为空。";
+                        return false;
+                    }
+                    var pat = !string.IsNullOrEmpty(seg.DataType.CharacterTemplate) ? seg.DataType.CharacterTemplate : seg.DataType.InputMask;
+                    if (!string.IsNullOrEmpty(pat) && !SegmentValueResolver.ValidateCharacterPattern(pat!, seg.DataType.CustomCharacterSet, out var patErr))
+                    {
+                        errorMessage = $"第 {i + 1} 段的字符模板/输入掩码无效：{patErr}";
                         return false;
                     }
                 }

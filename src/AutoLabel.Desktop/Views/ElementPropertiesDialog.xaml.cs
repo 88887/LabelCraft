@@ -13,6 +13,7 @@ using AutoLabel.Core.Batch;
 using AutoLabel.Core.Errors;
 using AutoLabel.Core.Models;
 using AutoLabel.Desktop.Services;
+using AutoLabel.Printing.Backends;
 using AutoLabel.Rendering;
 using AutoLabel.Rendering.Barcodes;
 using AutoLabel.Rendering.Fonts;
@@ -114,6 +115,7 @@ namespace AutoLabel.Desktop.Views
             DlgLineOrientationCombo.ItemsSource = ElementPropertyService.LineOrientationOptions;
             DlgShapeKindCombo.ItemsSource = ElementPropertyService.ShapeKindOptions;
             DlgShapeDashStyleCombo.ItemsSource = ElementPropertyService.ShapeDashStyleOptions;
+            DlgBarcodeBorderDashCombo.ItemsSource = ElementPropertyService.ShapeDashStyleOptions;
             DlgShapeArcClosureCombo.ItemsSource = ElementPropertyService.ShapeArcClosureOptions;
             SegKindCombo.ItemsSource = KindOptions;
 
@@ -169,6 +171,7 @@ namespace AutoLabel.Desktop.Views
                 case BarcodeElement:
                     items.Add(new NavItem("barcode", "符号体系和大小", -1, normal, FontWeights.Normal, primary));
                     items.Add(new NavItem("barcode_hri", "可读性", -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("barcode_border", "边框", -1, normal, FontWeights.Normal, primary));
                     items.Add(new NavItem("position", "位置与旋转", -1, normal, FontWeights.Normal, primary));
                     break;
                 case ImageElement:
@@ -235,6 +238,7 @@ namespace AutoLabel.Desktop.Views
             PageTextStylePanel.Visibility = Visibility.Collapsed;
             PageBarcodePanel.Visibility = Visibility.Collapsed;
             PageBarcodeHriPanel.Visibility = Visibility.Collapsed;
+            PageBarcodeBorderPanel.Visibility = Visibility.Collapsed;
             PageImagePanel.Visibility = Visibility.Collapsed;
             PageLinePanel.Visibility = Visibility.Collapsed;
             PageRectPanel.Visibility = Visibility.Collapsed;
@@ -253,6 +257,7 @@ namespace AutoLabel.Desktop.Views
                 case "text": PageTextStylePanel.Visibility = Visibility.Visible; break;
                 case "barcode": PageBarcodePanel.Visibility = Visibility.Visible; break;
                 case "barcode_hri": PageBarcodeHriPanel.Visibility = Visibility.Visible; break;
+                case "barcode_border": PageBarcodeBorderPanel.Visibility = Visibility.Visible; break;
                 case "image": PageImagePanel.Visibility = Visibility.Visible; break;
                 case "line": PageLinePanel.Visibility = Visibility.Visible; break;
                 case "rect": PageRectPanel.Visibility = Visibility.Visible; break;
@@ -492,8 +497,38 @@ namespace AutoLabel.Desktop.Views
             DlgHriShowStartStopCheck.IsChecked = bcEl.HriShowStartStop;
             DlgHriGs1ParenCheck.IsChecked = bcEl.HriGs1Parentheses;
 
+            // T2.8-P2: Invert, BWR, Border & PrintMethod
+            DlgBarcodeInvertCheck.IsChecked = bcEl.InvertColors;
+            DlgBarcodeBwrBox.Text = bcEl.BarWidthReductionDots.ToString(CultureInfo.InvariantCulture);
+            DlgBarcodeBorderEnabledCheck.IsChecked = bcEl.BorderEnabled;
+            DlgBarcodeBorderWidthBox.Text = bcEl.BorderWidthMm.ToString("0.##", CultureInfo.InvariantCulture);
+            DlgBarcodeBorderDashCombo.SelectedItem = ElementPropertyService.ShapeDashStyleOptions.FirstOrDefault(d => d.Value == bcEl.BorderDashStyle)
+                ?? ElementPropertyService.ShapeDashStyleOptions[0];
+            DlgBarcodeBorderCornerRadiusBox.Text = bcEl.BorderCornerRadiusMm.ToString("0.##", CultureInfo.InvariantCulture);
+            DlgBarcodeBorderPaddingBox.Text = bcEl.BorderPaddingMm.ToString("0.##", CultureInfo.InvariantCulture);
+            UpdateBarcodePrintMethodSummary(bcEl);
+
             UpdateBarcodeDynamicPanels(bcEl);
             UpdateHriControlsEnabled(bcEl.ShowHumanReadableText);
+        }
+
+        private void UpdateBarcodePrintMethodSummary(BarcodeElement bcEl)
+        {
+            if (bcEl.PrintMethod == BarcodePrintMethod.Native)
+            {
+                if (ZplCommandGenerator.CanUseNativeBarcodeCommand(bcEl, out _))
+                {
+                    DlgBarcodePrintMethodSummaryText.Text = "打印机原生条码指令（原生通道优先；Windows 驱动/预览/SDK 仍走 1bpp 光栅）";
+                }
+                else
+                {
+                    DlgBarcodePrintMethodSummaryText.Text = "打印机原生条码指令（当前配置在原生通道不兼容，将自动整对象回退 1bpp）";
+                }
+            }
+            else
+            {
+                DlgBarcodePrintMethodSummaryText.Text = "图形光栅 1bpp（推荐，驱动全兼容）";
+            }
         }
 
         private void SyncQrEncodingComboDisplay(QrStartMode mode, BarcodeTextEncoding storedEncoding)
@@ -521,6 +556,13 @@ namespace AutoLabel.Desktop.Views
             DlgBarcodeRatioCombo.IsEnabled = BarcodeLayoutCalculator.SupportsWideToNarrowRatio(bcEl.Symbology);
             DlgBarcodeDensityBox.IsEnabled = !is2D;
             DlgBarcodeHeightBox.IsEnabled = !is2D;
+            DlgBarcodeBwrBox.IsEnabled = !is2D;
+
+            var borderEnabled = DlgBarcodeBorderEnabledCheck.IsChecked == true;
+            DlgBarcodeBorderWidthBox.IsEnabled = borderEnabled;
+            DlgBarcodeBorderDashCombo.IsEnabled = borderEnabled;
+            DlgBarcodeBorderCornerRadiusBox.IsEnabled = borderEnabled;
+            DlgBarcodeBorderPaddingBox.IsEnabled = borderEnabled;
 
             PanelQrOptions.Visibility = Visibility.Collapsed;
             PanelDmOptions.Visibility = Visibility.Collapsed;
@@ -665,6 +707,47 @@ namespace AutoLabel.Desktop.Views
                 return false;
             }
 
+            // T2.8-P2 validation: BWR & Border
+            var bwrDots = 0;
+            if (!newIs2D)
+            {
+                if (!int.TryParse(DlgBarcodeBwrBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out bwrDots) || bwrDots < 0)
+                {
+                    ShowError("条宽削减（BWR）点数必须为不小于 0 的整数。");
+                    return false;
+                }
+            }
+
+            var borderEnabled = DlgBarcodeBorderEnabledCheck.IsChecked == true;
+            if (!double.TryParse(DlgBarcodeBorderWidthBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var borderWidthMm) ||
+                !double.IsFinite(borderWidthMm) || borderWidthMm < 0)
+            {
+                ShowError("边框线宽必须为不小于 0 的有效毫米数值。");
+                return false;
+            }
+            if (borderEnabled && borderWidthMm <= 0)
+            {
+                ShowError("启用边框时，边框线宽必须大于 0 mm。");
+                return false;
+            }
+
+            if (!double.TryParse(DlgBarcodeBorderPaddingBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var borderPaddingMm) ||
+                !double.IsFinite(borderPaddingMm) || borderPaddingMm < 0)
+            {
+                ShowError("边框内边距必须为不小于 0 的有效毫米数值。");
+                return false;
+            }
+
+            if (!double.TryParse(DlgBarcodeBorderCornerRadiusBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var borderRadiusMm) ||
+                !double.IsFinite(borderRadiusMm) || borderRadiusMm < 0)
+            {
+                ShowError("边框圆角半径必须为不小于 0 的有效毫米数值。");
+                return false;
+            }
+
+            var borderDashStyle = (DlgBarcodeBorderDashCombo.SelectedItem as ShapeDashStyleOptionItem)?.Value ?? ShapeDashStyle.Solid;
+            var invertColors = DlgBarcodeInvertCheck.IsChecked == true;
+
             var qrStartMode = (DlgQrStartModeCombo.SelectedItem as QrStartModeOptionItem)?.Value ?? QrStartMode.Auto;
             var textEncoding = actualSymbologyChanged
                 ? bc.TextEncoding
@@ -737,11 +820,31 @@ namespace AutoLabel.Desktop.Views
             bc.HriShowStartStop = DlgHriShowStartStopCheck.IsChecked == true;
             bc.HriGs1Parentheses = enteringGs1 ? true : (DlgHriGs1ParenCheck.IsChecked == true);
 
+            // T2.8-P2: Invert, BWR, Border
+            bc.InvertColors = invertColors;
+            bc.BarWidthReductionDots = newIs2D ? 0 : bwrDots;
+            bc.BorderEnabled = borderEnabled;
+            bc.BorderWidthMm = Math.Round(borderWidthMm, 2, MidpointRounding.AwayFromZero);
+            bc.BorderDashStyle = borderDashStyle;
+            bc.BorderCornerRadiusMm = Math.Round(borderRadiusMm, 2, MidpointRounding.AwayFromZero);
+            bc.BorderPaddingMm = Math.Round(borderPaddingMm, 2, MidpointRounding.AwayFromZero);
+
             // Fixed X-dimension drives bounding box W (and H for 2D), respecting 90°/270° rotation
             if (bc.XDimensionMm.HasValue && bc.XDimensionMm.Value > 0)
             {
                 var metrics = BarcodeLayoutCalculator.CalculateLayout(bc, ResolveElementPreview());
                 BarcodeLayoutCalculator.ApplyNaturalCanvasBounds(bc, metrics);
+            }
+
+            // Clamp corner radius check against final bounding box (reject over-half-short-side)
+            if (bc.BorderCornerRadiusMm > 0)
+            {
+                var maxRadius = Math.Min(bc.WidthMm, bc.HeightMm) / 2.0;
+                if (bc.BorderCornerRadiusMm > maxRadius + 1e-9)
+                {
+                    bc.BorderCornerRadiusMm = Math.Round(Math.Max(0, maxRadius), 2, MidpointRounding.AwayFromZero);
+                    ShowError($"边框圆角半径不能超过外框短边的一半（最大 {maxRadius:0.##} mm），已自动限制。");
+                }
             }
 
             _onMutated();
@@ -823,6 +926,51 @@ namespace AutoLabel.Desktop.Views
         }
 
         private void OnBarcodeDetailCheckClick(object sender, RoutedEventArgs e) => CommitBarcodeDetailsLive();
+
+        private void OnBarcodeBorderEnabledClick(object sender, RoutedEventArgs e)
+        {
+            if (_isLoading || _isSyncing || Element is not BarcodeElement) return;
+            var enabled = DlgBarcodeBorderEnabledCheck.IsChecked == true;
+            if (enabled && (!double.TryParse(DlgBarcodeBorderWidthBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var w) || w <= 0))
+            {
+                DlgBarcodeBorderWidthBox.Text = "0.3";
+            }
+            CommitBarcodeDetailsLive();
+        }
+
+        private void OnBarcodePrintMethodClick(object sender, RoutedEventArgs e)
+        {
+            if (_isLoading || _isSyncing || Element is not BarcodeElement bc) return;
+            var dlg = new BarcodePrintMethodDialog(bc) { Owner = this };
+            if (dlg.ShowDialog() == true)
+            {
+                ApplyBarcodePrintMethod(dlg.SelectedPrintMethod);
+            }
+        }
+
+        internal void ApplyBarcodePrintMethodForTest(BarcodePrintMethod method) => ApplyBarcodePrintMethod(method);
+
+        private void ApplyBarcodePrintMethod(BarcodePrintMethod method)
+        {
+            if (Element is not BarcodeElement bc) return;
+            if (bc.PrintMethod == method) return;
+
+            _onBeforeMutate();
+            bc.PrintMethod = method;
+            _onMutated();
+
+            _isLoading = true;
+            try
+            {
+                UpdateBarcodePrintMethodSummary(bc);
+            }
+            finally
+            {
+                _isLoading = false;
+            }
+
+            DialogStatusText.Text = "已实时生效（支持 Ctrl+Z 撤销）";
+        }
 
         private void OnHriVisibilityCommit(object sender, EventArgs e)
         {
@@ -1552,6 +1700,14 @@ namespace AutoLabel.Desktop.Views
                 SegAutoGenSourcePanel.Visibility = hideFixedInput ? Visibility.Visible : Visibility.Collapsed;
                 SegObjectPanel.Visibility = isObject ? Visibility.Visible : Visibility.Collapsed;
 
+                // T2.8-P2: Barcode per-substring HRI visibility
+                var isBarcodeElement = Element is BarcodeElement;
+                SegBarcodeHriVisibleCard.Visibility = isBarcodeElement ? Visibility.Visible : Visibility.Collapsed;
+                if (isBarcodeElement)
+                {
+                    SegHriVisibleCheck.IsChecked = seg.HriVisible;
+                }
+
                 // Name + Share menu
                 SegFieldNameBox.IsEnabled = !isObject;
                 SegShareMenuBtn.IsEnabled = !isObject;
@@ -1627,6 +1783,27 @@ namespace AutoLabel.Desktop.Views
                 SegThousandsCheck.IsChecked = dt?.UseThousandsSeparator == true;
                 SegLeadingZeroCheck.IsChecked = dt?.SuppressLeadingZero != true;
                 SegNegativeFormatCombo.SelectedIndex = (int)(dt?.NegativeFormat ?? NegativeNumberFormat.Minus);
+
+                // T2.7-P2: Character template / Input mask / Custom character set
+                if (!string.IsNullOrEmpty(dt?.CharacterTemplate))
+                {
+                    SegCharPatternModeCombo.SelectedIndex = 1;
+                    SegCharPatternBox.Text = dt!.CharacterTemplate!;
+                    SegCharPatternBox.IsEnabled = true;
+                }
+                else if (!string.IsNullOrEmpty(dt?.InputMask))
+                {
+                    SegCharPatternModeCombo.SelectedIndex = 2;
+                    SegCharPatternBox.Text = dt!.InputMask!;
+                    SegCharPatternBox.IsEnabled = true;
+                }
+                else
+                {
+                    SegCharPatternModeCombo.SelectedIndex = 0;
+                    SegCharPatternBox.Text = string.Empty;
+                    SegCharPatternBox.IsEnabled = false;
+                }
+                SegCustomCharSetBox.Text = dt?.CustomCharacterSet ?? string.Empty;
                 UpdateDataTypePanels();
 
                 // Transform tab (BT-style summary list + dynamic visibility)
@@ -1634,7 +1811,24 @@ namespace AutoLabel.Desktop.Views
 
                 var tr = seg.Transform;
                 SegSuppressionCombo.SelectedIndex = (int)(tr?.SuppressionMode ?? SuppressionMode.None);
+                SegCondSuppressEnabledCheck.IsChecked = tr?.ConditionalSuppression != null;
+                SegCondSuppressPanel.Visibility = tr?.ConditionalSuppression != null ? Visibility.Visible : Visibility.Collapsed;
+                SegCondSuppressOpCombo.SelectedIndex = (int)(tr?.ConditionalSuppression?.Operator ?? ConditionalSuppressionOperator.Equal);
+                SegCondSuppressOperandBox.Text = tr?.ConditionalSuppression?.Operand ?? string.Empty;
+
+                var offsetFieldOptions = _template.Fields
+                    .Where(f => !string.IsNullOrEmpty(f.Id) && !(seg.Kind == SegmentSourceKind.FieldReference && string.Equals(f.Id, seg.Value, StringComparison.Ordinal)))
+                    .Select(f => new FieldOpt(f.Id, f.DisplayName))
+                    .ToList();
+                SegOffsetFieldCombo.ItemsSource = offsetFieldOptions;
+                var hasVarOffset = !string.IsNullOrEmpty(tr?.DateTimeOffsetFieldId);
+                SegOffsetModeCombo.SelectedIndex = hasVarOffset ? 1 : 0;
+                SegOffsetFixedPanel.Visibility = hasVarOffset ? Visibility.Collapsed : Visibility.Visible;
+                SegOffsetFieldPanel.Visibility = hasVarOffset ? Visibility.Visible : Visibility.Collapsed;
                 SegOffsetAmountBox.Text = (tr?.DateTimeOffsetAmount ?? 0).ToString(CultureInfo.InvariantCulture);
+                SegOffsetFieldCombo.SelectedItem = hasVarOffset
+                    ? offsetFieldOptions.FirstOrDefault(o => string.Equals(o.FieldId, tr!.DateTimeOffsetFieldId, StringComparison.Ordinal))
+                    : offsetFieldOptions.FirstOrDefault();
                 SegOffsetUnitCombo.SelectedIndex = (int)(tr?.DateTimeOffsetUnit ?? DateTimeOffsetUnit.Days);
 
                 var effectiveFilter = tr != null && tr.CharacterFilter != SegmentCharacterFilter.All
@@ -1679,12 +1873,22 @@ namespace AutoLabel.Desktop.Views
                     SegSerialStartBox.Text = sr.InitialStart.ToString(CultureInfo.InvariantCulture);
                     SegSerialDigitsBox.Text = sr.DigitLength.ToString(CultureInfo.InvariantCulture);
                     SegSerialStepBox.Text = sr.EffectiveStep.ToString(CultureInfo.InvariantCulture);
+                    SegSerialDirectionCombo.SelectedIndex = (int)sr.Direction;
+                    SegSerialRadixCombo.SelectedIndex = sr.EffectiveRadix switch { 36 => 1, 34 => 2, _ => 0 };
+                    SegSerialResetAtBox.Text = sr.ResetAt?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+                    SegSerialCopiesPerNumBox.Text = sr.CopiesPerNumber.HasValue && sr.CopiesPerNumber.Value > 1
+                        ? sr.CopiesPerNumber.Value.ToString(CultureInfo.InvariantCulture)
+                        : string.Empty;
                     SegSerialResetCombo.SelectedIndex = (int)sr.ResetPolicy;
                     SegSerialPreserveLenCheck.IsChecked = sr.PreserveCharacterLength;
                     SerialProgress? curProg = null;
                     var hasProg = _runtimeState != null && _runtimeState.SerialProgressMap.TryGetValue(linkedField.Id, out curProg);
                     var progText = hasProg && curProg != null ? $"当前已占用：{curProg.LastUsedNumber}；" : "当前无历史进度；";
-                    SegSerialSummaryText.Text = $"{progText}首号 {BatchDataExpander.FormatSerial(sr, sr.InitialStart)}，次号 {BatchDataExpander.FormatSerial(sr, sr.InitialStart + sr.EffectiveStep)}。";
+                    var nextSample = sr.Direction == SerialDirection.Descending
+                        ? Math.Max(0, sr.InitialStart - sr.EffectiveStep)
+                        : sr.InitialStart + sr.EffectiveStep;
+                    if (sr.ResetAt.HasValue && sr.InitialStart == sr.ResetAt.Value) nextSample = sr.InitialStart;
+                    SegSerialSummaryText.Text = $"{progText}首号 {BatchDataExpander.FormatSerial(sr, sr.InitialStart)}，次号 {BatchDataExpander.FormatSerial(sr, nextSample)}。";
                     BtnSerialResetNow.IsEnabled = hasProg;
                 }
                 else
@@ -1693,7 +1897,13 @@ namespace AutoLabel.Desktop.Views
                 }
 
                 SegReplaceList.ItemsSource = (tr?.SearchReplace ?? new List<SearchReplaceRule>())
-                    .Select(r => $"“{r.Find}”  →  “{r.Replace}”{(r.FirstOnly ? "  [仅首次]" : string.Empty)}")
+                    .Select(r => $"“{r.Find}”  →  “{r.Replace}”{(r.IsRegex ? "  [正则]" : string.Empty)}{(r.FirstOnly ? "  [仅首次]" : string.Empty)}")
+                    .ToList();
+
+                SegPosEditList.ItemsSource = (tr?.PositionEdits ?? new List<PositionEditRule>())
+                    .Select(p => p.Kind == PositionEditKind.Insert
+                        ? $"插入 @ {p.Index}：“{p.Text}”"
+                        : $"删除 @ {p.Index}，长度 {p.Length ?? 0}")
                     .ToList();
 
                 SegPrefixBox.Text = FormatVisibleControlChars(tr?.Prefix ?? string.Empty);
@@ -1800,6 +2010,7 @@ namespace AutoLabel.Desktop.Views
                 "Offset" => ("偏移", EditOffsetPanel),
                 "Filter" => ("字符筛选器", EditFilterPanel),
                 "Replace" => ("搜索并替换", EditReplacePanel),
+                "PosEdit" => ("位置插入与删除", EditPosEditPanel),
                 "Truncate" => ("截短", EditTruncatePanel),
                 "CharCount" => ("字符数", EditCharCountPanel),
                 "Serial" => ("序列化", EditSerialPanel),
@@ -1928,26 +2139,48 @@ namespace AutoLabel.Desktop.Views
             int? maxLen)
         {
             var tr = seg.Transform;
-            SummarySuppressionBox.Text = (tr?.SuppressionMode ?? SuppressionMode.None) switch
+            var suppParts = new List<string>();
+            var baseSupp = (tr?.SuppressionMode ?? SuppressionMode.None) switch
             {
                 SuppressionMode.WhenSelfEmptySuppressAffixes => "自身为空时抑制前后缀",
                 SuppressionMode.WhenPreviousEmpty => "上一子字符串为空时抑制",
                 SuppressionMode.WhenNextEmpty => "下一子字符串为空时抑制",
-                _ => "<无>"
+                _ => string.Empty
             };
-
-            if (tr != null && tr.DateTimeOffsetAmount != 0)
+            if (baseSupp.Length > 0) suppParts.Add(baseSupp);
+            if (tr?.ConditionalSuppression != null)
             {
-                var unitLabel = tr.DateTimeOffsetUnit switch
+                var opLabel = tr.ConditionalSuppression.Operator switch
                 {
-                    DateTimeOffsetUnit.Years => "年",
-                    DateTimeOffsetUnit.Months => "月",
-                    DateTimeOffsetUnit.Hours => "小时",
-                    DateTimeOffsetUnit.Minutes => "分钟",
-                    DateTimeOffsetUnit.Seconds => "秒",
-                    _ => "天"
+                    ConditionalSuppressionOperator.NotEqual => "≠",
+                    ConditionalSuppressionOperator.Contains => "包含",
+                    ConditionalSuppressionOperator.StartsWith => "开头为",
+                    ConditionalSuppressionOperator.EndsWith => "结尾为",
+                    ConditionalSuppressionOperator.Regex => "正则",
+                    _ => "="
                 };
-                SummaryOffsetBox.Text = $"{(tr.DateTimeOffsetAmount > 0 ? "+" : string.Empty)}{tr.DateTimeOffsetAmount} {unitLabel}";
+                suppParts.Add($"条件：{opLabel} \"{tr.ConditionalSuppression.Operand}\"");
+            }
+            SummarySuppressionBox.Text = suppParts.Count > 0 ? string.Join("；", suppParts) : "<无>";
+
+            var offsetUnitLabel = (tr?.DateTimeOffsetUnit ?? DateTimeOffsetUnit.Days) switch
+            {
+                DateTimeOffsetUnit.Years => "年",
+                DateTimeOffsetUnit.Months => "月",
+                DateTimeOffsetUnit.Hours => "小时",
+                DateTimeOffsetUnit.Minutes => "分钟",
+                DateTimeOffsetUnit.Seconds => "秒",
+                _ => "天"
+            };
+            if (tr != null && !string.IsNullOrEmpty(tr.DateTimeOffsetFieldId))
+            {
+                var offsetField = _template.Fields.FirstOrDefault(f => string.Equals(f.Id, tr.DateTimeOffsetFieldId, StringComparison.Ordinal));
+                var fieldLabel = offsetField?.DisplayName ?? tr.DateTimeOffsetFieldId;
+                SummaryOffsetBox.Text = $"变量「{fieldLabel}」({offsetUnitLabel})";
+            }
+            else if (tr != null && tr.DateTimeOffsetAmount != 0)
+            {
+                SummaryOffsetBox.Text = $"{(tr.DateTimeOffsetAmount > 0 ? "+" : string.Empty)}{tr.DateTimeOffsetAmount} {offsetUnitLabel}";
             }
             else
             {
@@ -1982,13 +2215,17 @@ namespace AutoLabel.Desktop.Views
             if (isSerialEnabled && linkedField?.SerialRule != null)
             {
                 var sr = linkedField.SerialRule;
+                var dirLabel = sr.Direction == SerialDirection.Descending ? "递减 -" : "递增 +";
+                var radixLabel = sr.EffectiveRadix != 10 ? $"，{sr.EffectiveRadix} 进制" : string.Empty;
+                var resetAtLabel = sr.ResetAt.HasValue ? $"，到 {sr.ResetAt.Value} 重置" : string.Empty;
+                var copiesLabel = sr.EffectiveCopiesPerNumber > 1 ? $"，每号 {sr.EffectiveCopiesPerNumber} 份" : string.Empty;
                 var resetLabel = sr.ResetPolicy switch
                 {
                     SerialResetPolicy.Daily => "每天重置",
                     SerialResetPolicy.Monthly => "每月重置",
                     _ => "不重置"
                 };
-                SummarySerialBox.Text = $"递增 +{sr.EffectiveStep}，{sr.DigitLength} 位，{resetLabel}";
+                SummarySerialBox.Text = $"{dirLabel}{sr.EffectiveStep}，{sr.DigitLength} 位{radixLabel}{resetAtLabel}{copiesLabel}，{resetLabel}";
             }
             else
             {
@@ -1997,6 +2234,9 @@ namespace AutoLabel.Desktop.Views
 
             var replaceCount = tr?.SearchReplace?.Count ?? 0;
             SummaryReplaceBox.Text = replaceCount > 0 ? $"{replaceCount} 条规则" : "<无>";
+
+            var posEditCount = tr?.PositionEdits?.Count ?? 0;
+            SummaryPosEditBox.Text = posEditCount > 0 ? $"{posEditCount} 条操作" : "<无>";
 
             var affixParts = new List<string>();
             if (!string.IsNullOrEmpty(tr?.Prefix)) affixParts.Add($"前缀 \"{FormatVisibleControlChars(tr!.Prefix)}\"");
@@ -2474,6 +2714,13 @@ namespace AutoLabel.Desktop.Views
 
         private void OnSegmentFieldPropClick(object sender, RoutedEventArgs e) => CommitFieldProperties();
 
+        private void OnSegmentHriVisibleClick(object sender, RoutedEventArgs e)
+        {
+            if (_isLoading || _isSyncing || SelectedSegment == null || Element is not BarcodeElement) return;
+            SelectedSegment.HriVisible = SegHriVisibleCheck.IsChecked == true;
+            CommitSegments(null, _selectedSegmentIndex);
+        }
+
         private void OnSegDateFormatPresetClick(object sender, RoutedEventArgs e)
         {
             if (sender is Button btn && btn.Tag is string fmt)
@@ -2604,6 +2851,20 @@ namespace AutoLabel.Desktop.Views
             var isGeneralSource = kind is KindFixed or KindDate or KindTime or KindSerial;
             var idx = SegValueTypeCombo.SelectedIndex;
 
+            // T2.7-P2: Character template / Input mask / Custom character set
+            var patternMode = Math.Max(0, SegCharPatternModeCombo.SelectedIndex);
+            SegCharPatternBox.IsEnabled = patternMode > 0;
+            var rawPattern = patternMode > 0 ? (SegCharPatternBox.Text ?? string.Empty) : string.Empty;
+            var customSet = string.IsNullOrEmpty(SegCustomCharSetBox.Text) ? null : SegCustomCharSetBox.Text;
+            var charTemplate = patternMode == 1 && rawPattern.Length > 0 ? rawPattern : null;
+            var inputMask = patternMode == 2 && rawPattern.Length > 0 ? rawPattern : null;
+
+            if (!string.IsNullOrEmpty(rawPattern) && !SegmentValueResolver.ValidateCharacterPattern(rawPattern, customSet, out var patErr))
+            {
+                ShowError($"字符模板/输入掩码无效：{patErr}");
+                return false;
+            }
+
             if (idx is 1 or 2)
             {
                 var valueType = idx == 1 ? SegmentValueType.Date : SegmentValueType.Time;
@@ -2633,7 +2894,10 @@ namespace AutoLabel.Desktop.Views
                     ValueType = valueType,
                     DateTimeSource = sourceMode,
                     DateTimeFormat = fmt,
-                    TimeZone = tz
+                    TimeZone = tz,
+                    CharacterTemplate = charTemplate,
+                    InputMask = inputMask,
+                    CustomCharacterSet = customSet
                 };
                 return SetSelectedDataTypeForTest(dtDate);
             }
@@ -2652,13 +2916,22 @@ namespace AutoLabel.Desktop.Views
                     DecimalPlaces = places,
                     UseThousandsSeparator = SegThousandsCheck.IsChecked == true,
                     SuppressLeadingZero = SegLeadingZeroCheck.IsChecked == false,
-                    NegativeFormat = (NegativeNumberFormat)Math.Max(0, SegNegativeFormatCombo.SelectedIndex)
+                    NegativeFormat = (NegativeNumberFormat)Math.Max(0, SegNegativeFormatCombo.SelectedIndex),
+                    CharacterTemplate = charTemplate,
+                    InputMask = inputMask,
+                    CustomCharacterSet = customSet
                 };
                 return SetSelectedDataTypeForTest(dtNum);
             }
 
             // idx == 0: 文本
-            return SetSelectedDataTypeForTest(new SegmentDataType { ValueType = SegmentValueType.Text });
+            return SetSelectedDataTypeForTest(new SegmentDataType
+            {
+                ValueType = SegmentValueType.Text,
+                CharacterTemplate = charTemplate,
+                InputMask = inputMask,
+                CustomCharacterSet = customSet
+            });
         }
 
         internal bool SetSelectedDataTypeForTest(SegmentDataType? dataType)
@@ -2806,11 +3079,13 @@ namespace AutoLabel.Desktop.Views
                 ShowError("流水号数字位数必须为 1 到 18 之间的整数。");
                 return false;
             }
-            var maxVal = BatchDataExpander.ComputeMaxSerialValue(digits);
+            var direction = (SerialDirection)Math.Max(0, SegSerialDirectionCombo.SelectedIndex);
+            var radix = SegSerialRadixCombo.SelectedIndex switch { 1 => 36, 2 => 34, _ => 10 };
+            var maxVal = BatchDataExpander.ComputeMaxSerialValue(digits, radix);
             if (!long.TryParse((SegSerialStartBox.Text ?? string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var start) ||
                 start < 0 || start > maxVal)
             {
-                ShowError($"初始起始号必须为 0 到 {maxVal} 之间的整数。");
+                ShowError($"初始起始号必须为 0 到 {maxVal} 之间的整数（符合 {digits} 位 {radix} 进制上限）。");
                 return false;
             }
             if (!int.TryParse((SegSerialStepBox.Text ?? "1").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var step) ||
@@ -2819,17 +3094,67 @@ namespace AutoLabel.Desktop.Views
                 ShowError("序列化步长必须为大于 0 的整数。");
                 return false;
             }
+
+            long? resetAt = null;
+            var resetAtText = (SegSerialResetAtBox.Text ?? string.Empty).Trim();
+            if (resetAtText.Length > 0)
+            {
+                if (!long.TryParse(resetAtText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedResetAt))
+                {
+                    ShowError("到达指定值重置必须为整数，留空表示不限。");
+                    return false;
+                }
+                resetAt = parsedResetAt;
+            }
+
+            int? copiesPerNum = null;
+            var copiesText = (SegSerialCopiesPerNumBox.Text ?? string.Empty).Trim();
+            if (copiesText.Length > 0)
+            {
+                if (!int.TryParse(copiesText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedCopies) || parsedCopies < 1)
+                {
+                    ShowError("每序号份数必须为大于 0 的整数，留空或 1 表示继承批次设置。");
+                    return false;
+                }
+                copiesPerNum = parsedCopies == 1 ? (int?)null : parsedCopies;
+            }
+
             var resetPolicy = (SerialResetPolicy)Math.Max(0, SegSerialResetCombo.SelectedIndex);
             var preserveLen = SegSerialPreserveLenCheck.IsChecked != false;
+
+            var candidate = new SerialRule
+            {
+                Prefix = field.SerialRule?.Prefix ?? string.Empty,
+                Suffix = field.SerialRule?.Suffix ?? string.Empty,
+                DigitLength = digits,
+                InitialStart = start,
+                Step = step == 1 ? (int?)null : step,
+                ResetPolicy = resetPolicy,
+                PreserveCharacterLength = preserveLen,
+                Direction = direction,
+                Radix = radix == 10 ? (int?)null : radix,
+                ResetAt = resetAt,
+                CopiesPerNumber = copiesPerNum
+            };
+
+            if (!BatchDataExpander.ValidateSerialRule(candidate, field.DisplayName, out _, out var ruleErr))
+            {
+                ShowError(ruleErr ?? "序列化规则配置无效。");
+                return false;
+            }
 
             return CommitSegments(() =>
             {
                 field.SerialRule ??= new SerialRule();
-                field.SerialRule.DigitLength = digits;
-                field.SerialRule.InitialStart = start;
-                field.SerialRule.Step = step == 1 ? (int?)null : step;
-                field.SerialRule.ResetPolicy = resetPolicy;
-                field.SerialRule.PreserveCharacterLength = preserveLen;
+                field.SerialRule.DigitLength = candidate.DigitLength;
+                field.SerialRule.InitialStart = candidate.InitialStart;
+                field.SerialRule.Step = candidate.Step;
+                field.SerialRule.ResetPolicy = candidate.ResetPolicy;
+                field.SerialRule.PreserveCharacterLength = candidate.PreserveCharacterLength;
+                field.SerialRule.Direction = candidate.Direction;
+                field.SerialRule.Radix = candidate.Radix;
+                field.SerialRule.ResetAt = candidate.ResetAt;
+                field.SerialRule.CopiesPerNumber = candidate.CopiesPerNumber;
             });
         }
 
@@ -2867,6 +3192,12 @@ namespace AutoLabel.Desktop.Views
             if (_isSyncing || _isLoading || SegTruncateLengthBox == null) return;
             SegTruncateLengthBox.IsEnabled = SegTruncateCombo.SelectedIndex > 0;
             SegPadCharBox.IsEnabled = SegPadDirectionCombo.SelectedIndex > 0;
+            if (SegOffsetModeCombo != null)
+            {
+                var useVarOffset = SegOffsetModeCombo.SelectedIndex == 1;
+                SegOffsetFixedPanel.Visibility = useVarOffset ? Visibility.Collapsed : Visibility.Visible;
+                SegOffsetFieldPanel.Visibility = useVarOffset ? Visibility.Visible : Visibility.Collapsed;
+            }
             if (SegTruncateCombo.SelectedIndex > 0 && string.IsNullOrWhiteSpace(SegTruncateLengthBox.Text))
             {
                 if (ReferenceEquals(sender, SegTruncateCombo))
@@ -2893,10 +3224,50 @@ namespace AutoLabel.Desktop.Views
             var seg = SelectedSegment;
             if (seg == null) return false;
 
-            if (!int.TryParse((SegOffsetAmountBox.Text ?? "0").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var offsetAmount))
+            SegCondSuppressPanel.Visibility = SegCondSuppressEnabledCheck.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+
+            var useVarOffset = SegOffsetModeCombo.SelectedIndex == 1;
+            int offsetAmount = 0;
+            string? offsetFieldId = null;
+            if (useVarOffset)
             {
-                ShowError("日期/时间偏移量必须为整数（正数向后，负数向前，0 为不偏移）。");
-                return false;
+                if (SegOffsetFieldCombo.SelectedItem is FieldOpt opt && !string.IsNullOrWhiteSpace(opt.FieldId))
+                {
+                    offsetFieldId = opt.FieldId;
+                }
+                else
+                {
+                    ShowError("请选择一个有效的偏移量引用字段。");
+                    return false;
+                }
+            }
+            else
+            {
+                if (!int.TryParse((SegOffsetAmountBox.Text ?? "0").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out offsetAmount))
+                {
+                    ShowError("日期/时间偏移量必须为整数（正数向后，负数向前，0 为不偏移）。");
+                    return false;
+                }
+            }
+
+            ConditionalSuppressionRule? condSupp = null;
+            if (SegCondSuppressEnabledCheck.IsChecked == true)
+            {
+                var op = (ConditionalSuppressionOperator)Math.Max(0, SegCondSuppressOpCombo.SelectedIndex);
+                var operand = SegCondSuppressOperandBox.Text ?? string.Empty;
+                if (op == ConditionalSuppressionOperator.Regex)
+                {
+                    try
+                    {
+                        _ = new System.Text.RegularExpressions.Regex(operand, System.Text.RegularExpressions.RegexOptions.None, SegmentValueResolver.RegexTimeout);
+                    }
+                    catch (ArgumentException)
+                    {
+                        ShowError("条件抑制正则表达式语法无效。");
+                        return false;
+                    }
+                }
+                condSupp = new ConditionalSuppressionRule { Operator = op, Operand = operand };
             }
 
             if (!int.TryParse((SegDiscardLeftBox.Text ?? "0").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var discardLeft) || discardLeft < 0)
@@ -2953,7 +3324,9 @@ namespace AutoLabel.Desktop.Views
                 DefaultValue = string.IsNullOrEmpty(SegDefaultBox.Text) ? null : SegDefaultBox.Text,
                 SuppressionMode = (SuppressionMode)Math.Max(0, SegSuppressionCombo.SelectedIndex),
                 DateTimeOffsetAmount = offsetAmount,
+                DateTimeOffsetFieldId = offsetFieldId,
                 DateTimeOffsetUnit = (DateTimeOffsetUnit)Math.Max(0, SegOffsetUnitCombo.SelectedIndex),
+                ConditionalSuppression = condSupp,
                 CharacterFilter = (SegmentCharacterFilter)Math.Max(0, SegFilterCombo.SelectedIndex),
                 CaseMode = (TextCaseMode)Math.Max(0, SegCaseCombo.SelectedIndex),
                 TrimLeft = SegTrimLeftCheck.IsChecked == true,
@@ -2965,7 +3338,8 @@ namespace AutoLabel.Desktop.Views
                 MaxLength = maxLen,
                 PaddingDirection = padDir,
                 PaddingChar = padChar,
-                SearchReplace = seg.Transform?.SearchReplace?.Select(r => new SearchReplaceRule { Find = r.Find, Replace = r.Replace, FirstOnly = r.FirstOnly }).ToList()
+                SearchReplace = seg.Transform?.SearchReplace?.Select(r => new SearchReplaceRule { Find = r.Find, Replace = r.Replace, FirstOnly = r.FirstOnly, IsRegex = r.IsRegex }).ToList(),
+                PositionEdits = seg.Transform?.PositionEdits?.Select(p => p.Clone()).ToList()
             };
 
             if (transform.TruncateMode != TruncateMode.None)
@@ -3013,17 +3387,32 @@ namespace AutoLabel.Desktop.Views
                 ShowError("查找内容不能为空。");
                 return;
             }
+            var isRegex = SegReplaceRegexCheck.IsChecked == true;
+            if (isRegex)
+            {
+                try
+                {
+                    _ = new System.Text.RegularExpressions.Regex(find, System.Text.RegularExpressions.RegexOptions.None, SegmentValueResolver.RegexTimeout);
+                }
+                catch (ArgumentException)
+                {
+                    ShowError("搜索替换正则表达式语法无效。");
+                    return;
+                }
+            }
             var transform = seg.Transform?.Clone() ?? new SegmentTransform();
             transform.SearchReplace ??= new List<SearchReplaceRule>();
             transform.SearchReplace.Add(new SearchReplaceRule
             {
                 Find = find,
                 Replace = SegReplaceBox.Text ?? string.Empty,
-                FirstOnly = SegReplaceFirstOnlyCheck.IsChecked == true
+                FirstOnly = SegReplaceFirstOnlyCheck.IsChecked == true,
+                IsRegex = isRegex
             });
             SegFindBox.Text = string.Empty;
             SegReplaceBox.Text = string.Empty;
             SegReplaceFirstOnlyCheck.IsChecked = false;
+            SegReplaceRegexCheck.IsChecked = false;
             SetSelectedTransformForTest(transform);
         }
 
@@ -3035,6 +3424,57 @@ namespace AutoLabel.Desktop.Views
             var transform = seg.Transform.Clone();
             transform.SearchReplace!.RemoveAt(idx);
             if (transform.SearchReplace.Count == 0) transform.SearchReplace = null;
+            SetSelectedTransformForTest(transform);
+        }
+
+        private void OnPosEditKindChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (SegPosEditTextBox == null || SegPosEditLengthBox == null) return;
+            var isDelete = SegPosEditKindCombo.SelectedIndex == 1;
+            SegPosEditTextBox.Visibility = isDelete ? Visibility.Collapsed : Visibility.Visible;
+            SegPosEditLengthBox.Visibility = isDelete ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void OnAddPosEditRuleClick(object sender, RoutedEventArgs e)
+        {
+            var seg = SelectedSegment;
+            if (seg == null) return;
+            if (!int.TryParse((SegPosEditIndexBox.Text ?? string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) || index < 0)
+            {
+                ShowError("位置索引必须为大于或等于 0 的整数。");
+                return;
+            }
+            var isDelete = SegPosEditKindCombo.SelectedIndex == 1;
+            PositionEditRule rule;
+            if (isDelete)
+            {
+                if (!int.TryParse((SegPosEditLengthBox.Text ?? string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var len) || len < 0)
+                {
+                    ShowError("删除长度必须为大于或等于 0 的整数。");
+                    return;
+                }
+                rule = new PositionEditRule { Kind = PositionEditKind.Delete, Index = index, Length = len };
+            }
+            else
+            {
+                rule = new PositionEditRule { Kind = PositionEditKind.Insert, Index = index, Text = SegPosEditTextBox.Text ?? string.Empty };
+            }
+
+            var transform = seg.Transform?.Clone() ?? new SegmentTransform();
+            transform.PositionEdits ??= new List<PositionEditRule>();
+            transform.PositionEdits.Add(rule);
+            SegPosEditTextBox.Text = string.Empty;
+            SetSelectedTransformForTest(transform);
+        }
+
+        private void OnRemovePosEditRuleClick(object sender, RoutedEventArgs e)
+        {
+            var seg = SelectedSegment;
+            var idx = SegPosEditList.SelectedIndex;
+            if (seg?.Transform?.PositionEdits == null || idx < 0 || idx >= seg.Transform.PositionEdits.Count) return;
+            var transform = seg.Transform.Clone();
+            transform.PositionEdits!.RemoveAt(idx);
+            if (transform.PositionEdits.Count == 0) transform.PositionEdits = null;
             SetSelectedTransformForTest(transform);
         }
 
@@ -3094,7 +3534,10 @@ namespace AutoLabel.Desktop.Views
 
             try
             {
-                SegPreviewText.Text = "本段输出：" + FormatVisibleControlChars(SegmentValueResolver.ApplySegmentPipeline(raw, seg, strict: true, elementId: Element?.Id));
+                var linkedField = seg.Kind == SegmentSourceKind.FieldReference
+                    ? _template.Fields.FirstOrDefault(f => string.Equals(f.Id, seg.Value, StringComparison.Ordinal))
+                    : null;
+                SegPreviewText.Text = "本段输出：" + FormatVisibleControlChars(SegmentValueResolver.ApplySegmentPipeline(raw, seg, strict: true, elementId: Element?.Id, linkedField: linkedField, fieldValues: sample));
             }
             catch (AutoLabelException ex)
             {
@@ -3296,7 +3739,10 @@ namespace AutoLabel.Desktop.Views
                    a.NegativeFormat == b.NegativeFormat &&
                    a.DateTimeSource == b.DateTimeSource &&
                    a.DateTimeFormat == b.DateTimeFormat &&
-                   a.TimeZone == b.TimeZone;
+                   a.TimeZone == b.TimeZone &&
+                   a.CharacterTemplate == b.CharacterTemplate &&
+                   a.CustomCharacterSet == b.CustomCharacterSet &&
+                   a.InputMask == b.InputMask;
         }
 
         private static bool SameTransform(SegmentTransform? a, SegmentTransform? b)
@@ -3304,12 +3750,20 @@ namespace AutoLabel.Desktop.Views
             if (a == null || b == null) return a == null && b == null;
             var ra = a.SearchReplace ?? new List<SearchReplaceRule>();
             var rb = b.SearchReplace ?? new List<SearchReplaceRule>();
+            var pa = a.PositionEdits ?? new List<PositionEditRule>();
+            var pb = b.PositionEdits ?? new List<PositionEditRule>();
+            var sameCond = (a.ConditionalSuppression == null && b.ConditionalSuppression == null) ||
+                           (a.ConditionalSuppression != null && b.ConditionalSuppression != null &&
+                            a.ConditionalSuppression.Operator == b.ConditionalSuppression.Operator &&
+                            a.ConditionalSuppression.Operand == b.ConditionalSuppression.Operand);
             return a.DefaultValue == b.DefaultValue &&
                    a.Prefix == b.Prefix &&
                    a.Suffix == b.Suffix &&
                    a.SuppressionMode == b.SuppressionMode &&
                    a.DateTimeOffsetAmount == b.DateTimeOffsetAmount &&
+                   a.DateTimeOffsetFieldId == b.DateTimeOffsetFieldId &&
                    a.DateTimeOffsetUnit == b.DateTimeOffsetUnit &&
+                   sameCond &&
                    a.CharacterFilter == b.CharacterFilter &&
                    a.CaseMode == b.CaseMode &&
                    a.TrimLeft == b.TrimLeft &&
@@ -3323,7 +3777,9 @@ namespace AutoLabel.Desktop.Views
                    a.PaddingDirection == b.PaddingDirection &&
                    a.PaddingChar == b.PaddingChar &&
                    ra.Count == rb.Count &&
-                   ra.Zip(rb, (x, y) => x.Find == y.Find && x.Replace == y.Replace && x.FirstOnly == y.FirstOnly).All(eq => eq);
+                   ra.Zip(rb, (x, y) => x.Find == y.Find && x.Replace == y.Replace && x.FirstOnly == y.FirstOnly && x.IsRegex == y.IsRegex).All(eq => eq) &&
+                   pa.Count == pb.Count &&
+                   pa.Zip(pb, (x, y) => x.Kind == y.Kind && x.Index == y.Index && x.Text == y.Text && x.Length == y.Length).All(eq => eq);
         }
 
         // ------------------------------------------------------------------
@@ -3393,6 +3849,7 @@ namespace AutoLabel.Desktop.Views
             ["CharCount"] = SummaryCharCountBox.Text ?? string.Empty,
             ["Serial"] = SummarySerialBox.Text ?? string.Empty,
             ["Replace"] = SummaryReplaceBox.Text ?? string.Empty,
+            ["PosEdit"] = SummaryPosEditBox.Text ?? string.Empty,
             ["Affix"] = SummaryAffixBox.Text ?? string.Empty
         };
 

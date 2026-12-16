@@ -320,7 +320,7 @@ namespace AutoLabel.Desktop.Tests
                         Assert.Equal(Visibility.Visible, win.MigrationWizardBtn.Visibility);
                         Assert.Equal("模板设计模式", win.ModeBadgeText.Text);
                         Assert.Equal("返回日常打印", win.ToggleModeBtn.Content as string);
-                        Assert.Contains("模板设计模式", win.Title);
+                        Assert.Contains("模板设计", win.Title);
                         Assert.DoesNotContain("已解锁", win.Title);
                         Assert.DoesNotContain("免登录", win.Title);
                         Assert.DoesNotContain("需密码", win.Title);

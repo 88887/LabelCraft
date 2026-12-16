@@ -455,9 +455,79 @@ namespace AutoLabel.Desktop.Tests
                 Assert.True(okRes.Submitted, okRes.ErrorMessage);
                 Assert.Single(backend.SubmittedJobs);
 
-                // Verify ZPL output reflects module dots and QR error correction L
+                // Verify default Raster1Bpp ZPL output emits ^GFA 1bpp raster (ADR-0004)
                 var zplGen = new ZplCommandGenerator();
-                var zplText = Encoding.UTF8.GetString(zplGen.GenerateJob(backend.SubmittedJobs[0], new PrinterCapability { Dpi = 203 }));
+                var defaultRasterZpl = Encoding.UTF8.GetString(zplGen.GenerateJob(backend.SubmittedJobs[0], new PrinterCapability { Dpi = 203 }));
+                Assert.Contains("^GFA,", defaultRasterZpl);
+                Assert.DoesNotContain("^BQ", defaultRasterZpl);
+                Assert.DoesNotContain("^BX", defaultRasterZpl);
+                Assert.DoesNotContain("^BC", defaultRasterZpl);
+
+                // Verify explicit Native ZPL output reflects module dots and QR error correction L when native-equivalent
+                var nativeTemplate = new LabelTemplate
+                {
+                    Name = "T28-Native-Zpl",
+                    Page = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 50 },
+                    Elements = new List<LabelElement>
+                    {
+                        new BarcodeElement
+                        {
+                            Id = "el_qr",
+                            XMm = 4, YMm = 4, WidthMm = 20, HeightMm = 20,
+                            Symbology = BarcodeSymbology.QrCode,
+                            ShowHumanReadableText = false,
+                            XDimensionMm = 0.40,
+                            QrErrorCorrection = QrErrorCorrectionLevel.L,
+                            PrintMethod = BarcodePrintMethod.Native,
+                            Segments = new List<DataSegment> { DataSegment.Fixed("AUTOLABEL-QR") }
+                        },
+                        new BarcodeElement
+                        {
+                            Id = "el_dm",
+                            XMm = 30, YMm = 4, WidthMm = 18, HeightMm = 18,
+                            Symbology = BarcodeSymbology.DataMatrix,
+                            ShowHumanReadableText = false,
+                            XDimensionMm = 0.40,
+                            PrintMethod = BarcodePrintMethod.Native,
+                            Segments = new List<DataSegment> { DataSegment.Fixed("1P12345") }
+                        },
+                        new BarcodeElement
+                        {
+                            Id = "el_c128",
+                            XMm = 4, YMm = 28, WidthMm = 50, HeightMm = 12,
+                            Symbology = BarcodeSymbology.Code128,
+                            ShowHumanReadableText = true,
+                            XDimensionMm = 0.35,
+                            PrintMethod = BarcodePrintMethod.Native,
+                            Segments = new List<DataSegment> { DataSegment.Fixed("000101") }
+                        }
+                    }
+                };
+                var nativeJob = new PrintJobContext
+                {
+                    Template = nativeTemplate,
+                    TargetDpi = 203,
+                    Rows = new[]
+                    {
+                        new PrintRow
+                        {
+                            RowIndex = 0,
+                            Slots = new[]
+                            {
+                                new ExpandedLabelData
+                                {
+                                    ElementValues =
+                                    {
+                                        ["el_qr"] = "AUTOLABEL-QR",
+                                        ["el_dm"] = "1P12345",
+                                        ["el_c128"] = "000101"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                };
+                var zplText = Encoding.UTF8.GetString(zplGen.GenerateJob(nativeJob, new PrinterCapability { Dpi = 203 }));
                 var expectedQrMag = SkiaLabelRenderer.MmToDots(0.40, 203); // 3
                 var expectedC128Dots = SkiaLabelRenderer.MmToDots(0.35, 203); // 3
                 Assert.Contains($"^BQN,2,{expectedQrMag}^FDLA,", zplText);
@@ -479,6 +549,7 @@ namespace AutoLabel.Desktop.Tests
                             Symbology = BarcodeSymbology.Code128,
                             ShowHumanReadableText = true,
                             XDimensionMm = 0.35,
+                            PrintMethod = BarcodePrintMethod.Native,
                             Segments = new List<DataSegment> { DataSegment.Fixed("123456") }
                         }
                     }

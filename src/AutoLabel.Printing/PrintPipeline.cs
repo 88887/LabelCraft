@@ -216,14 +216,30 @@ namespace AutoLabel.Printing
                             {
                                 if (lastLabel.SerialNumbersUsed.TryGetValue(sf.Id, out var lastNum))
                                 {
+                                    var rule = sf.SerialRule!;
+                                    int? persistedCopiesUsed = null;
+                                    var effectiveCopies = rule.CopiesPerNumber.HasValue && rule.CopiesPerNumber.Value > 1
+                                        ? rule.CopiesPerNumber.Value
+                                        : Math.Max(1, effectivePlan.CopiesPerSerial);
+                                    if (lastLabel.SerialCopiesUsed.TryGetValue(sf.Id, out var usedCopies) &&
+                                        (rule.EffectiveCopiesPerNumber > 1 || (effectiveCopies > 1 && usedCopies < effectiveCopies)))
+                                    {
+                                        persistedCopiesUsed = usedCopies;
+                                    }
+
                                     updatedState.SerialProgressMap[sf.Id] = new SerialProgress
                                     {
                                         LastUsedNumber = lastNum,
-                                        RulePrefixSnapshot = sf.SerialRule!.Prefix ?? string.Empty,
-                                        RuleSuffixSnapshot = sf.SerialRule.Suffix ?? string.Empty,
-                                        RuleDigitLengthSnapshot = sf.SerialRule.DigitLength,
+                                        RulePrefixSnapshot = rule.Prefix ?? string.Empty,
+                                        RuleSuffixSnapshot = rule.Suffix ?? string.Empty,
+                                        RuleDigitLengthSnapshot = rule.DigitLength,
                                         RequiresManualConfirmation = false,
-                                        LastUsedDateLocal = lastLabel.TimestampSnapshot.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+                                        LastUsedDateLocal = lastLabel.TimestampSnapshot.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                                        CopiesUsed = persistedCopiesUsed,
+                                        RuleDirectionSnapshot = rule.Direction != SerialDirection.Ascending ? rule.Direction : (SerialDirection?)null,
+                                        RuleRadixSnapshot = rule.EffectiveRadix != 10 ? rule.EffectiveRadix : (int?)null,
+                                        RuleResetAtSnapshot = rule.ResetAt,
+                                        RuleCopiesPerNumberSnapshot = rule.EffectiveCopiesPerNumber != 1 ? rule.EffectiveCopiesPerNumber : (int?)null
                                     };
                                 }
                             }
@@ -488,11 +504,20 @@ namespace AutoLabel.Printing
                     RulePrefix = kv.Value.RulePrefix,
                     RuleSuffix = kv.Value.RuleSuffix,
                     RuleDigitLength = kv.Value.RuleDigitLength,
+                    RuleDirection = kv.Value.RuleDirection,
+                    RuleRadix = kv.Value.RuleRadix,
+                    RuleResetAt = kv.Value.RuleResetAt,
+                    RuleCopiesPerNumber = kv.Value.RuleCopiesPerNumber,
                     ProgressLastUsedNumber = kv.Value.ProgressLastUsedNumber,
                     ProgressRulePrefixSnapshot = kv.Value.ProgressRulePrefixSnapshot,
                     ProgressRuleSuffixSnapshot = kv.Value.ProgressRuleSuffixSnapshot,
                     ProgressRuleDigitLengthSnapshot = kv.Value.ProgressRuleDigitLengthSnapshot,
-                    ProgressRequiresManualConfirmation = kv.Value.ProgressRequiresManualConfirmation
+                    ProgressRequiresManualConfirmation = kv.Value.ProgressRequiresManualConfirmation,
+                    ProgressCopiesUsed = kv.Value.ProgressCopiesUsed,
+                    ProgressRuleDirectionSnapshot = kv.Value.ProgressRuleDirectionSnapshot,
+                    ProgressRuleRadixSnapshot = kv.Value.ProgressRuleRadixSnapshot,
+                    ProgressRuleResetAtSnapshot = kv.Value.ProgressRuleResetAtSnapshot,
+                    ProgressRuleCopiesPerNumberSnapshot = kv.Value.ProgressRuleCopiesPerNumberSnapshot
                 };
             }
 
@@ -508,15 +533,7 @@ namespace AutoLabel.Printing
             }
             foreach (var kv in source.SerialProgressMap)
             {
-                clone.SerialProgressMap[kv.Key] = new SerialProgress
-                {
-                    LastUsedNumber = kv.Value.LastUsedNumber,
-                    RulePrefixSnapshot = kv.Value.RulePrefixSnapshot,
-                    RuleSuffixSnapshot = kv.Value.RuleSuffixSnapshot,
-                    RuleDigitLengthSnapshot = kv.Value.RuleDigitLengthSnapshot,
-                    RequiresManualConfirmation = kv.Value.RequiresManualConfirmation,
-                    LastUsedDateLocal = kv.Value.LastUsedDateLocal
-                };
+                clone.SerialProgressMap[kv.Key] = kv.Value.Clone();
             }
             return clone;
         }

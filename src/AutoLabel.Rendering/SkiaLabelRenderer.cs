@@ -204,7 +204,9 @@ namespace AutoLabel.Rendering
                 }
                 else if (element is BarcodeElement barcodeEl)
                 {
-                    DrawBarcode(canvas, barcodeEl, _expander.ResolveElementContent(template, barcodeEl, labelData), drawW, drawH, options);
+                    var data = _expander.ResolveElementContent(template, barcodeEl, labelData);
+                    var segmentValues = SegmentValueResolver.ResolveElementSegmentValues(template, barcodeEl, labelData);
+                    DrawBarcode(canvas, barcodeEl, data, segmentValues, drawW, drawH, options);
                 }
                 else if (element is ImageElement imgEl)
                 {
@@ -354,6 +356,7 @@ namespace AutoLabel.Rendering
             SKCanvas canvas,
             BarcodeElement element,
             string data,
+            IReadOnlyList<string>? segmentValues,
             int drawW,
             int drawH,
             RenderOptions options)
@@ -363,6 +366,19 @@ namespace AutoLabel.Rendering
                 options.OnNonFatalIssue?.Invoke(AutoLabelErrorCode.BarcodeDataInvalid, "条码数据不能为空。", element.Id);
                 DrawInvalidBarcodePreviewPlaceholder(canvas, drawW, drawH, "无条码数据");
                 return;
+            }
+
+            // Defensive T2.8-P2 parameter validation (ADR-0004)
+            var p2ParamError = ValidateBarcodeP2RenderParameters(element);
+            if (p2ParamError != null)
+            {
+                if (options.Mode == RenderMode.Preview && !options.ThrowOnBarcodeDataInvalid)
+                {
+                    options.OnNonFatalIssue?.Invoke(AutoLabelErrorCode.TemplateCorrupted, p2ParamError, element.Id);
+                    DrawInvalidBarcodePreviewPlaceholder(canvas, drawW, drawH, "条码参数无效");
+                    return;
+                }
+                throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, p2ParamError, elementId: element.Id);
             }
 
             EncodedBarcodeMatrix encoded;
@@ -377,14 +393,15 @@ namespace AutoLabel.Rendering
             }
 
             var isPrint = options.Mode == RenderMode.Print1bpp;
-            var hriText = string.IsNullOrEmpty(encoded.DisplayHriText) ? data : encoded.DisplayHriText;
+            var hriText = BarcodeHriFormatter.FormatDisplayHri(element, encoded, data, segmentValues);
+            var hasVisibleHri = element.ShowHumanReadableText && !string.IsNullOrEmpty(hriText);
             SKPaint? hriPaint = null;
             SKTypeface? hriTypeface = null;
             SKTypeface? hriFallbackTypeface = null;
 
             try
             {
-                if (element.ShowHumanReadableText)
+                if (hasVisibleHri)
                 {
                     var hriStyle = new SKFontStyle(
                         element.HriIsBold ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal,
@@ -396,22 +413,66 @@ namespace AutoLabel.Rendering
                     {
                         Typeface = hriFallbackTypeface ?? hriTypeface,
                         TextSize = (float)(element.HriFontSizePt / 72.0 * options.Dpi),
-                        Color = SKColors.Black,
-                        IsAntialias = !isPrint,
-                        SubpixelText = !isPrint
+                        Color = element.InvertColors ? SKColors.White : SKColors.Black,
+                        IsAntialias = !isPrint && !element.InvertColors,
+                        SubpixelText = !isPrint && !element.InvertColors
                     };
                 }
 
-                var symbolH = Math.Max(1, drawH);
-                var symbolTop = 0;
+                var hasBorder = element.BorderEnabled;
+                var borderStrokePx = hasBorder ? Math.Max(1, MmToDots(element.BorderWidthMm, options.Dpi)) : 0;
+                var borderPaddingPx = hasBorder ? Math.Max(0, MmToDots(element.BorderPaddingMm, options.Dpi)) : 0;
+                var borderRadiusPx = hasBorder ? Math.Max(0, MmToDots(element.BorderCornerRadiusMm, options.Dpi)) : 0;
+                var contentInsetPx = hasBorder ? (borderStrokePx + borderPaddingPx) : 0;
+
+                var contentLeft = contentInsetPx;
+                var contentTop = contentInsetPx;
+                var contentW = drawW - (2 * contentInsetPx);
+                var contentH = drawH - (2 * contentInsetPx);
+
+                if (hasBorder && (contentW <= 0 || contentH <= 0))
+                {
+                    ReportOrThrowBarcodeTooSmall(options, element.Id, "条码边框线宽与内边距过大，无法容纳完整条码与静区。");
+                    DrawInvalidBarcodePreviewPlaceholder(canvas, drawW, drawH, "边框空间不足");
+                    return;
+                }
+
+                var hriBlockH = 0;
+                var symbolTop = hasBorder ? contentTop : 0;
+                var symbolH = hasBorder ? contentH : Math.Max(1, drawH);
+
+                if (hasBorder && hriPaint != null)
+                {
+                    hriBlockH = (int)Math.Ceiling(-hriPaint.FontMetrics.Ascent + hriPaint.FontMetrics.Descent) + 4;
+                    symbolH = contentH - hriBlockH;
+                    if (element.HriPosition == HriPosition.Top)
+                    {
+                        symbolTop = contentTop + hriBlockH;
+                    }
+
+                    if (symbolH <= 0)
+                    {
+                        ReportOrThrowBarcodeTooSmall(options, element.Id, "条码外框高度不足以同时容纳边框、内边距、静区、符号与可读文本。");
+                        DrawInvalidBarcodePreviewPlaceholder(canvas, drawW, drawH, "边框空间不足");
+                        return;
+                    }
+                }
+
                 var fixedXMode = element.XDimensionMm.HasValue && element.XDimensionMm.Value > 0;
                 var thresholds = options.ClarityThresholds ?? new BarcodeClarityThresholds();
+                var isP2Layout = hasBorder || element.InvertColors;
+                var bwr = element.BarWidthReductionDots;
 
                 int renderedLeftPx;
                 int renderedWidthPx;
-                int renderedBottomPx = symbolH;
+                int renderedBottomPx = symbolTop + symbolH;
+                int invBoxLeft = contentLeft;
+                int invBoxRight = contentLeft + contentW;
+                int invBoxTop = symbolTop;
+                int invBoxBottom = symbolTop + symbolH;
 
-                using (var barPaint = new SKPaint { Color = SKColors.Black, IsAntialias = false, Style = SKPaintStyle.Fill })
+                using (var blackFillPaint = new SKPaint { Color = SKColors.Black, IsAntialias = false, Style = SKPaintStyle.Fill })
+                using (var barPaint = new SKPaint { Color = element.InvertColors ? SKColors.White : SKColors.Black, IsAntialias = false, Style = SKPaintStyle.Fill })
                 {
                     var matrix = encoded.Matrix;
 
@@ -433,16 +494,10 @@ namespace AutoLabel.Rendering
                             var exactDots = element.XDimensionMm!.Value / 25.4 * options.Dpi;
                             if (exactDots < thresholds.Min1DDotsPerModule)
                             {
-                                var msg = $"一维码 {encoded.Symbology} 在当前分辨率下尺寸(X)过小（单模块 {exactDots:F2} dots）。";
-                                if (options.ThrowOnLowBarcodeClarity)
-                                {
-                                    throw new AutoLabelException(
-                                        AutoLabelErrorCode.BarcodeTooSmall,
-                                        msg,
-                                        elementId: element.Id);
-                                }
-
-                                options.OnNonFatalIssue?.Invoke(AutoLabelErrorCode.BarcodeTooSmall, msg, element.Id);
+                                ReportOrThrowBarcodeTooSmall(
+                                    options,
+                                    element.Id,
+                                    $"一维码 {encoded.Symbology} 在当前分辨率下尺寸(X)过小（单模块 {exactDots:F2} dots）。");
                             }
 
                             modulePx = Math.Max(1, MmToDots(element.XDimensionMm.Value, options.Dpi));
@@ -456,7 +511,8 @@ namespace AutoLabel.Rendering
                             var quietModules = 10;
                             var extraBearerModules = isRectBearer ? 2 : 0;
                             var totalPadModules = 2 * (quietModules + extraBearerModules);
-                            var effectiveW = Math.Max(1, drawW - totalPadModules);
+                            var availW = isP2Layout ? contentW : drawW;
+                            var effectiveW = Math.Max(1, availW - totalPadModules);
                             if (options.ThrowOnLowBarcodeClarity)
                             {
                                 _barcodeEncoder.ValidateClarity(encoded, effectiveW, symbolH, thresholds, element.Id);
@@ -473,19 +529,19 @@ namespace AutoLabel.Rendering
                                 }
                             }
 
-                            if (isRectBearer)
+                            if (isRectBearer || isP2Layout)
                             {
                                 var coreUnits = useDualWidth
                                     ? BarcodeLayoutCalculator.ComputeDualWidthUnits(encoded.DualWidthIsWideRuns!, ratio)
                                     : matrix.Width;
                                 var totalSpanUnits = coreUnits + totalPadModules;
-                                modulePx = Math.Max(1, (int)Math.Floor(drawW / Math.Max(1.0, totalSpanUnits)));
+                                modulePx = Math.Max(1, (int)Math.Floor(availW / Math.Max(1.0, totalSpanUnits)));
                                 widePx = Math.Max(modulePx + 1, (int)Math.Round(modulePx * ratio, MidpointRounding.AwayFromZero));
                                 totalBarPx = useDualWidth
                                     ? ComputeDualWidthTotalPx(encoded.DualWidthIsWideRuns!, modulePx, widePx)
                                     : modulePx * matrix.Width;
                                 if (useDualWidth && !element.WideToNarrowRatio.HasValue &&
-                                    (totalBarPx + (totalPadModules * modulePx)) > drawW)
+                                    (totalBarPx + (totalPadModules * modulePx)) > availW)
                                 {
                                     useDualWidth = false;
                                     totalBarPx = modulePx * matrix.Width;
@@ -514,8 +570,35 @@ namespace AutoLabel.Rendering
                             }
                         }
 
+                        // BWR check: every bar after reduction must be >= 1 dot and >= thresholds.Min1DDotsPerModule
+                        var minReducedBarDots = Math.Max(1.0, thresholds.Min1DDotsPerModule);
+                        if (bwr > 0 && (modulePx - bwr) < minReducedBarDots)
+                        {
+                            ReportOrThrowBarcodeTooSmall(
+                                options,
+                                element.Id,
+                                $"一维码 {encoded.Symbology} 条宽削减（BWR={bwr} dots）后最窄实条宽度（{modulePx - bwr} dots）低于最小清晰度阈值（{minReducedBarDots:0.##} dots，当前单模块 {modulePx} dots）。");
+                            DrawInvalidBarcodePreviewPlaceholder(canvas, drawW, drawH, "BWR 削减过大");
+                            return;
+                        }
+
                         var quietPx = 10 * modulePx;
+                        var quietYPx = element.InvertColors ? Math.Max(2, 2 * modulePx) : 0;
                         var bearerPx = hasBearer ? Math.Max(1, 2 * modulePx) : 0;
+                        var fullRequiredW = isRectBearer
+                            ? totalBarPx + (2 * (quietPx + bearerPx))
+                            : totalBarPx + (2 * quietPx);
+
+                        if (isP2Layout && fullRequiredW > contentW)
+                        {
+                            ReportOrThrowBarcodeTooSmall(
+                                options,
+                                element.Id,
+                                $"一维码 {encoded.Symbology} 外框宽度不足以容纳完整条码、静区与边框/内边距（需要 {fullRequiredW} dots，可用 {contentW} dots）。");
+                            DrawInvalidBarcodePreviewPlaceholder(canvas, drawW, drawH, "条码空间不足");
+                            return;
+                        }
+
                         int startX;
                         int bearerBoxLeft;
                         int bearerBoxRight;
@@ -523,9 +606,16 @@ namespace AutoLabel.Rendering
                         if (isRectBearer)
                         {
                             var fullBoxPx = totalBarPx + (2 * (quietPx + bearerPx));
-                            bearerBoxLeft = Math.Max(0, (drawW - fullBoxPx) / 2);
+                            bearerBoxLeft = contentLeft + Math.Max(0, (contentW - fullBoxPx) / 2);
                             startX = bearerBoxLeft + quietPx + bearerPx;
                             bearerBoxRight = bearerBoxLeft + fullBoxPx;
+                        }
+                        else if (isP2Layout)
+                        {
+                            var fullBoxLeft = contentLeft + Math.Max(0, (contentW - fullRequiredW) / 2);
+                            startX = fullBoxLeft + quietPx;
+                            bearerBoxLeft = startX;
+                            bearerBoxRight = startX + totalBarPx;
                         }
                         else
                         {
@@ -537,16 +627,37 @@ namespace AutoLabel.Rendering
                         renderedLeftPx = startX;
                         renderedWidthPx = totalBarPx;
 
-                        var barTop = symbolTop;
-                        var barBottom = symbolTop + symbolH;
+                        var barTop = symbolTop + quietYPx;
+                        var barBottom = symbolTop + symbolH - quietYPx;
 
-                        if (hasBearer && symbolH > (bearerPx * 2 + 2))
+                        if (hasBearer && (barBottom - barTop) > (bearerPx * 2 + 2))
                         {
                             barTop += bearerPx;
                             barBottom -= bearerPx;
                         }
 
+                        if (isP2Layout && (barBottom - barTop) < Math.Max(1, modulePx))
+                        {
+                            ReportOrThrowBarcodeTooSmall(
+                                options,
+                                element.Id,
+                                $"一维码 {encoded.Symbology} 外框高度不足以容纳完整条码、静区与边框/内边距。");
+                            DrawInvalidBarcodePreviewPlaceholder(canvas, drawW, drawH, "条码空间不足");
+                            return;
+                        }
+
                         var barHeight = Math.Max(1, barBottom - barTop);
+
+                        if (element.InvertColors)
+                        {
+                            invBoxLeft = isRectBearer ? bearerBoxLeft : (startX - quietPx);
+                            invBoxRight = isRectBearer ? bearerBoxRight : (startX + totalBarPx + quietPx);
+                            invBoxTop = symbolTop;
+                            invBoxBottom = symbolTop + symbolH;
+                            canvas.DrawRect(invBoxLeft, invBoxTop, invBoxRight - invBoxLeft, invBoxBottom - invBoxTop, blackFillPaint);
+                        }
+
+                        var leftTrim = bwr / 2;
 
                         if (useDualWidth)
                         {
@@ -557,7 +668,8 @@ namespace AutoLabel.Rendering
                                 var runPx = runs[i] ? widePx : modulePx;
                                 if ((i & 1) == 0)
                                 {
-                                    canvas.DrawRect(curX, barTop, runPx, barHeight, barPaint);
+                                    var drawBarW = Math.Max(1, runPx - bwr);
+                                    canvas.DrawRect(curX + leftTrim, barTop, drawBarW, barHeight, barPaint);
                                 }
                                 curX += runPx;
                             }
@@ -568,31 +680,46 @@ namespace AutoLabel.Rendering
                             var guardExtPx = extendGuard ? Math.Min(5 * modulePx, Math.Max(1, barHeight / 3)) : 0;
                             var dataBarHeight = Math.Max(1, barHeight - guardExtPx);
 
-                            for (var mx = 0; mx < matrix.Width; mx++)
+                            var mx = 0;
+                            while (mx < matrix.Width)
                             {
-                                if (matrix[mx, 0])
+                                if (!matrix[mx, 0])
                                 {
-                                    var h = (extendGuard && IsGuardBarModule(element.Symbology, mx, matrix.Width))
-                                        ? barHeight
-                                        : dataBarHeight;
-                                    canvas.DrawRect(startX + (mx * modulePx), barTop, modulePx, h, barPaint);
+                                    mx++;
+                                    continue;
                                 }
+
+                                var runStart = mx;
+                                var isGuard = extendGuard && IsGuardBarModule(element.Symbology, mx, matrix.Width);
+                                mx++;
+                                while (mx < matrix.Width && matrix[mx, 0] &&
+                                       (!extendGuard || IsGuardBarModule(element.Symbology, mx, matrix.Width) == isGuard))
+                                {
+                                    mx++;
+                                }
+
+                                var runPx = (mx - runStart) * modulePx;
+                                var drawBarW = Math.Max(1, runPx - bwr);
+                                var h = isGuard ? barHeight : dataBarHeight;
+                                canvas.DrawRect(startX + (runStart * modulePx) + leftTrim, barTop, drawBarW, h, barPaint);
                             }
                         }
 
                         if (hasBearer)
                         {
                             var boxWidth = Math.Max(1, bearerBoxRight - bearerBoxLeft);
+                            var bearerTopY = symbolTop + quietYPx;
+                            var bearerTotalH = Math.Max(1, symbolH - (2 * quietYPx));
 
                             // Top and bottom bearer bars
-                            canvas.DrawRect(bearerBoxLeft, symbolTop, boxWidth, bearerPx, barPaint);
-                            canvas.DrawRect(bearerBoxLeft, symbolTop + symbolH - bearerPx, boxWidth, bearerPx, barPaint);
+                            canvas.DrawRect(bearerBoxLeft, bearerTopY, boxWidth, bearerPx, barPaint);
+                            canvas.DrawRect(bearerBoxLeft, bearerTopY + bearerTotalH - bearerPx, boxWidth, bearerPx, barPaint);
 
                             if (isRectBearer)
                             {
                                 // Left and right vertical bearer bars outside the 10X quiet zone
-                                canvas.DrawRect(bearerBoxLeft, symbolTop, bearerPx, symbolH, barPaint);
-                                canvas.DrawRect(bearerBoxRight - bearerPx, symbolTop, bearerPx, symbolH, barPaint);
+                                canvas.DrawRect(bearerBoxLeft, bearerTopY, bearerPx, bearerTotalH, barPaint);
+                                canvas.DrawRect(bearerBoxRight - bearerPx, bearerTopY, bearerPx, bearerTotalH, barPaint);
                             }
                         }
                     }
@@ -601,6 +728,7 @@ namespace AutoLabel.Rendering
                         var rowMult = element.Symbology == BarcodeSymbology.Pdf417
                             ? Math.Max(1, Math.Min(10, element.Pdf417RowHeightMultiplier))
                             : 1;
+                        var quietModules = 2;
 
                         int modulePx;
                         int rowHeightPx;
@@ -610,16 +738,10 @@ namespace AutoLabel.Rendering
                             var exactDots = element.XDimensionMm!.Value / 25.4 * options.Dpi;
                             if (exactDots < thresholds.Min2DDotsPerModule)
                             {
-                                var msg = $"二维码 {encoded.Symbology} 在当前分辨率下尺寸(X)过小（单模块 {exactDots:F2} dots）。";
-                                if (options.ThrowOnLowBarcodeClarity)
-                                {
-                                    throw new AutoLabelException(
-                                        AutoLabelErrorCode.BarcodeTooSmall,
-                                        msg,
-                                        elementId: element.Id);
-                                }
-
-                                options.OnNonFatalIssue?.Invoke(AutoLabelErrorCode.BarcodeTooSmall, msg, element.Id);
+                                ReportOrThrowBarcodeTooSmall(
+                                    options,
+                                    element.Id,
+                                    $"二维码 {encoded.Symbology} 在当前分辨率下尺寸(X)过小（单模块 {exactDots:F2} dots）。");
                             }
 
                             modulePx = Math.Max(1, MmToDots(element.XDimensionMm.Value, options.Dpi));
@@ -627,8 +749,8 @@ namespace AutoLabel.Rendering
                         }
                         else
                         {
-                            var quietModules = 2;
-                            var effectiveW = Math.Max(1, drawW - (quietModules * 2));
+                            var availW = isP2Layout ? contentW : drawW;
+                            var effectiveW = Math.Max(1, availW - (quietModules * 2));
                             var effectiveH = Math.Max(1, symbolH - (quietModules * 2));
                             if (options.ThrowOnLowBarcodeClarity)
                             {
@@ -646,18 +768,50 @@ namespace AutoLabel.Rendering
                                 }
                             }
 
-                            modulePx = Math.Max(1, Math.Min(effectiveW / matrix.Width, effectiveH / (matrix.Height * rowMult)));
+                            if (isP2Layout)
+                            {
+                                modulePx = Math.Max(1, Math.Min(
+                                    availW / Math.Max(1, matrix.Width + (quietModules * 2)),
+                                    symbolH / Math.Max(1, (matrix.Height * rowMult) + (quietModules * 2))));
+                            }
+                            else
+                            {
+                                modulePx = Math.Max(1, Math.Min(effectiveW / matrix.Width, effectiveH / (matrix.Height * rowMult)));
+                            }
                             rowHeightPx = modulePx * rowMult;
                         }
 
+                        var quietPx = quietModules * modulePx;
                         var totalW = modulePx * matrix.Width;
                         var totalH = rowHeightPx * matrix.Height;
-                        var startX = drawW >= totalW ? (drawW - totalW) / 2 : 0;
-                        var startY = symbolH >= totalH ? symbolTop + ((symbolH - totalH) / 2) : symbolTop;
+                        var fullRequiredW = totalW + (2 * quietPx);
+                        var fullRequiredH = totalH + (2 * quietPx);
+
+                        if (isP2Layout && (fullRequiredW > contentW || fullRequiredH > symbolH))
+                        {
+                            ReportOrThrowBarcodeTooSmall(
+                                options,
+                                element.Id,
+                                $"二维码 {encoded.Symbology} 外框尺寸不足以容纳完整符号、静区与边框/内边距（需要 {fullRequiredW}×{fullRequiredH} dots，可用 {contentW}×{symbolH} dots）。");
+                            DrawInvalidBarcodePreviewPlaceholder(canvas, drawW, drawH, "条码空间不足");
+                            return;
+                        }
+
+                        var startX = contentLeft + (contentW >= totalW ? (contentW - totalW) / 2 : 0);
+                        var startY = symbolTop + (symbolH >= totalH ? (symbolH - totalH) / 2 : 0);
 
                         renderedLeftPx = startX;
                         renderedWidthPx = totalW;
-                        renderedBottomPx = Math.Max(symbolH, startY + totalH);
+                        renderedBottomPx = Math.Max(symbolTop + symbolH, startY + totalH);
+
+                        if (element.InvertColors)
+                        {
+                            invBoxLeft = startX - quietPx;
+                            invBoxRight = startX + totalW + quietPx;
+                            invBoxTop = startY - quietPx;
+                            invBoxBottom = startY + totalH + quietPx;
+                            canvas.DrawRect(invBoxLeft, invBoxTop, invBoxRight - invBoxLeft, invBoxBottom - invBoxTop, blackFillPaint);
+                        }
 
                         for (var my = 0; my < matrix.Height; my++)
                         {
@@ -675,33 +829,63 @@ namespace AutoLabel.Rendering
                             }
                         }
                     }
+
+                    if (hasVisibleHri && hriPaint != null)
+                    {
+                        var textW = hriPaint.MeasureText(hriText);
+                        float textX;
+                        switch (element.HriAlignment)
+                        {
+                            case BarcodeHriAlignment.Left:
+                                textX = renderedLeftPx;
+                                break;
+                            case BarcodeHriAlignment.Right:
+                                textX = renderedLeftPx + renderedWidthPx - textW;
+                                break;
+                            default:
+                                textX = renderedLeftPx + ((renderedWidthPx - textW) / 2f);
+                                break;
+                        }
+
+                        float textY;
+                        if (hasBorder)
+                        {
+                            var hriStripTop = element.HriPosition == HriPosition.Top
+                                ? contentTop
+                                : (contentTop + contentH - hriBlockH);
+                            if (element.InvertColors)
+                            {
+                                canvas.DrawRect(invBoxLeft, hriStripTop, invBoxRight - invBoxLeft, hriBlockH, blackFillPaint);
+                            }
+                            textY = hriStripTop + 2 - hriPaint.FontMetrics.Ascent;
+                        }
+                        else
+                        {
+                            textY = element.HriPosition == HriPosition.Top
+                                ? -hriPaint.FontMetrics.Descent - 2
+                                : renderedBottomPx - hriPaint.FontMetrics.Ascent + 2;
+
+                            if (element.InvertColors)
+                            {
+                                var hriH = (float)Math.Ceiling(-hriPaint.FontMetrics.Ascent + hriPaint.FontMetrics.Descent) + 4f;
+                                var hriBgTop = element.HriPosition == HriPosition.Top
+                                    ? invBoxTop - hriH
+                                    : invBoxBottom;
+                                textY = hriBgTop + 2 - hriPaint.FontMetrics.Ascent;
+                                canvas.DrawRect(invBoxLeft, hriBgTop, invBoxRight - invBoxLeft, hriH, blackFillPaint);
+                            }
+                        }
+
+                        textX += MmToDots(element.HriOffsetXMm, options.Dpi);
+                        textY += MmToDots(element.HriOffsetYMm, options.Dpi);
+
+                        canvas.DrawText(hriText, textX, textY, hriPaint);
+                    }
                 }
 
-                if (element.ShowHumanReadableText && hriPaint != null)
+                if (hasBorder)
                 {
-                    var textW = hriPaint.MeasureText(hriText);
-                    float textX;
-                    switch (element.HriAlignment)
-                    {
-                        case BarcodeHriAlignment.Left:
-                            textX = renderedLeftPx;
-                            break;
-                        case BarcodeHriAlignment.Right:
-                            textX = renderedLeftPx + renderedWidthPx - textW;
-                            break;
-                        default:
-                            textX = renderedLeftPx + ((renderedWidthPx - textW) / 2f);
-                            break;
-                    }
-
-                    var textY = element.HriPosition == HriPosition.Top
-                        ? -hriPaint.FontMetrics.Descent - 2
-                        : renderedBottomPx - hriPaint.FontMetrics.Ascent + 2;
-
-                    textX += MmToDots(element.HriOffsetXMm, options.Dpi);
-                    textY += MmToDots(element.HriOffsetYMm, options.Dpi);
-
-                    canvas.DrawText(hriText, textX, textY, hriPaint);
+                    DrawBarcodeBorder(canvas, drawW, drawH, borderStrokePx, borderRadiusPx, element.BorderDashStyle);
                 }
             }
             finally
@@ -709,6 +893,185 @@ namespace AutoLabel.Rendering
                 hriPaint?.Dispose();
                 hriFallbackTypeface?.Dispose();
                 hriTypeface?.Dispose();
+            }
+        }
+
+        private static string? ValidateBarcodeP2RenderParameters(BarcodeElement element)
+        {
+            if (element.BarWidthReductionDots < 0)
+            {
+                return "条码条宽削减（BWR）点数不能为负数。";
+            }
+            if (element.BarWidthReductionDots > 0 && BarcodeElement.Is2DSymbology(element.Symbology))
+            {
+                return $"二维条码（{element.Symbology}）不支持条宽削减（BWR），点数必须为 0。";
+            }
+            if (!Enum.IsDefined(typeof(ShapeDashStyle), element.BorderDashStyle))
+            {
+                return "条码边框线型枚举值无效。";
+            }
+            if (!Enum.IsDefined(typeof(BarcodePrintMethod), element.PrintMethod))
+            {
+                return "条码热敏打印方式枚举值无效。";
+            }
+            if (double.IsNaN(element.BorderWidthMm) || double.IsInfinity(element.BorderWidthMm) || element.BorderWidthMm < 0)
+            {
+                return "条码边框线宽必须为不小于 0 的有限数值。";
+            }
+            if (element.BorderEnabled && element.BorderWidthMm <= 0)
+            {
+                return "启用条码边框时，边框线宽必须大于 0。";
+            }
+            if (double.IsNaN(element.BorderPaddingMm) || double.IsInfinity(element.BorderPaddingMm) || element.BorderPaddingMm < 0)
+            {
+                return "条码边框内边距必须为不小于 0 的有限数值。";
+            }
+            if (double.IsNaN(element.BorderCornerRadiusMm) || double.IsInfinity(element.BorderCornerRadiusMm) || element.BorderCornerRadiusMm < 0)
+            {
+                return "条码边框圆角半径必须为不小于 0 的有限数值。";
+            }
+            if (element.BorderCornerRadiusMm > 0)
+            {
+                var shortSide = Math.Min(element.WidthMm, element.HeightMm);
+                if (double.IsNaN(shortSide) || double.IsInfinity(shortSide) || shortSide <= 0 ||
+                    element.BorderCornerRadiusMm > (shortSide / 2.0) + 1e-9)
+                {
+                    return "条码边框圆角半径不能超过外框短边的一半。";
+                }
+            }
+            return null;
+        }
+
+        private static void ReportOrThrowBarcodeTooSmall(RenderOptions options, string? elementId, string message)
+        {
+            if (options.ThrowOnLowBarcodeClarity)
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.BarcodeTooSmall, message, elementId: elementId);
+            }
+            options.OnNonFatalIssue?.Invoke(AutoLabelErrorCode.BarcodeTooSmall, message, elementId);
+        }
+
+        private static void DrawBarcodeBorder(
+            SKCanvas canvas,
+            int drawW,
+            int drawH,
+            int strokePx,
+            int radiusPx,
+            ShapeDashStyle dashStyle)
+        {
+            var halfStroke = strokePx / 2f;
+            var left = halfStroke;
+            var top = halfStroke;
+            var right = Math.Max(left + 0.5f, drawW - halfStroke);
+            var bottom = Math.Max(top + 0.5f, drawH - halfStroke);
+            var rect = new SKRect(left, top, right, bottom);
+
+            using (var path = new SKPath())
+            {
+                if (radiusPx > 0)
+                {
+                    var maxR = Math.Min(rect.Width, rect.Height) / 2f;
+                    var r = Math.Min((float)radiusPx, maxR);
+                    path.AddRoundRect(rect, r, r);
+                }
+                else
+                {
+                    path.AddRect(rect);
+                }
+
+                using (var dashEffect = ShapeGeometryBuilder.CreateDashEffect(dashStyle, strokePx))
+                using (var borderPaint = new SKPaint
+                {
+                    Color = SKColors.Black,
+                    StrokeWidth = strokePx,
+                    IsAntialias = false,
+                    Style = SKPaintStyle.Stroke,
+                    StrokeJoin = SKStrokeJoin.Miter,
+                    StrokeCap = SKStrokeCap.Butt,
+                    PathEffect = dashEffect
+                })
+                {
+                    canvas.DrawPath(path, borderPaint);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Renders a single <see cref="BarcodeElement"/> to a pure 1bpp bitmap for whole-object ZPL ^GFA fallback.
+        /// Returns extra top/left pixel overhang offsets so callers can align ^FO accurately when HRI extends outside the bar box.
+        /// </summary>
+        public SKBitmap RenderBarcodeElement1bpp(
+            LabelTemplate template,
+            BarcodeElement element,
+            ExpandedLabelData labelData,
+            int dpi,
+            out int offsetXAdjustmentPx,
+            out int offsetYAdjustmentPx)
+        {
+            if (template == null) throw new ArgumentNullException(nameof(template));
+            if (element == null) throw new ArgumentNullException(nameof(element));
+            if (labelData == null) throw new ArgumentNullException(nameof(labelData));
+            if (dpi <= 0) throw new ArgumentOutOfRangeException(nameof(dpi));
+
+            var w = Math.Max(1, MmToDots(element.WidthMm, dpi));
+            var h = Math.Max(1, MmToDots(element.HeightMm, dpi));
+
+            // Reserve overhang for non-bordered HRI so ^GFA never clips HRI text
+            var extraTop = 0;
+            var extraBottom = 0;
+            var extraLeft = 0;
+            var extraRight = 0;
+            if (!element.BorderEnabled && element.ShowHumanReadableText)
+            {
+                var hriPad = Math.Max(8, (int)Math.Ceiling(element.HriFontSizePt / 72.0 * dpi * 1.6) + 6);
+                switch (element.Rotation)
+                {
+                    case RotationDegrees.Deg90:
+                        if (element.HriPosition == HriPosition.Top) extraRight = hriPad;
+                        else extraLeft = hriPad;
+                        break;
+                    case RotationDegrees.Deg180:
+                        if (element.HriPosition == HriPosition.Top) extraBottom = hriPad;
+                        else extraTop = hriPad;
+                        break;
+                    case RotationDegrees.Deg270:
+                        if (element.HriPosition == HriPosition.Top) extraLeft = hriPad;
+                        else extraRight = hriPad;
+                        break;
+                    default:
+                        if (element.HriPosition == HriPosition.Top) extraTop = hriPad;
+                        else extraBottom = hriPad;
+                        break;
+                }
+            }
+
+            offsetXAdjustmentPx = -extraLeft;
+            offsetYAdjustmentPx = -extraTop;
+
+            var bmpW = Math.Max(1, w + extraLeft + extraRight);
+            var bmpH = Math.Max(1, h + extraTop + extraBottom);
+            var options = new RenderOptions { Dpi = dpi, Mode = RenderMode.Print1bpp };
+
+            var data = _expander.ResolveElementContent(template, element, labelData);
+            var segmentValues = SegmentValueResolver.ResolveElementSegmentValues(template, element, labelData);
+
+            var bitmap = new SKBitmap(bmpW, bmpH, SKColorType.Bgra8888, SKAlphaType.Premul);
+            try
+            {
+                using (var canvas = new SKCanvas(bitmap))
+                {
+                    canvas.Clear(SKColors.White);
+                    ApplyElementRotation(canvas, extraLeft, extraTop, w, h, element.Rotation, out var drawW, out var drawH);
+                    DrawBarcode(canvas, element, data, segmentValues, drawW, drawH, options);
+                }
+
+                BinarizeInPlace(bitmap);
+                return bitmap;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
             }
         }
 

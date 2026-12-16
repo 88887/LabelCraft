@@ -1,5 +1,33 @@
 # 项目变更记录
 
+## 2026-12-16：完成 T2.11 主窗体标题菜单栏融合（WindowChrome 集成顶栏）实施、R1～R3 独立复核通过（0 阻断，转入待验证）
+
+- **修改内容与原因**：响应用户确认的 L3 方案 A，解决主窗体顶部 4 层头栏挤压画布高度及中等宽度/高 DPI 下右侧模式切换按钮截断的问题：① 通过 Stitch 统一设计系统生成并归档 `UI-01`（`screens/8c9b0e061d404202a67439f85cd430dc`）与 `UI-02`（`screens/f16d94ca17d04f7f825bd76a94f0f52b`）融合顶栏原图；② `AutoLabel.Desktop` 集成 `WindowChrome` 单行 40px 融合标题菜单栏（三列 `Grid`、正式品牌资源 `TitleBarBrandIcon`、设计态「文件 ▾」下拉菜单及 `Esc` 键盘关闭、快捷保存/打印/预览/纯图标撤销重做/页面与偏移/数据源管理、日常态只读精简、中段可拖拽区与精简标题、右侧 MCP 徽章/模式切换与自绘 Win11 窗口控制按钮、`GetSystemMetricsForDpi` + `OnDpiChanged` 跨 DPI 最大化边缘防裁切补偿）；③ 将长纸张规格胶囊 `PageSpecText` 移至底部状态栏左侧（设计态点击打开「页面与偏移」，日常态只读）。
+- **受影响文件与关联需求/测试**：`AutoLabel.Desktop.csproj`、`MainWindow.xaml`、`MainWindow.xaml.cs`、`FluentLight.xaml`、`MergedTitleBarUiTests.cs`、`CanvasSnapAndEditingTests.cs`、`DesignModeAndTemplateSaveTests.cs`、`UI-01-daily-print.png`、`UI-02-designer.png`、`prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）、`exec-2026-12-16-t2-11.md` 及状态三件套；关联 `REQ-AUTH-01/02`、`REQ-DES-01/03/04`、`REQ-FILE-03`、`REQ-MCP-05`、`REQ-BRAND-01` 与 `TC-UI-01b`、`TC-UI-23`～`28`。
+- **验证与复核结果**：`dotnet build AutoLabel.sln -v minimal` 0 警告 0 错误；`AutoLabel.Desktop.Tests` **182/182 通过**（0 失败，0 跳过）；经 **Codex 6.1 Terra（Medium）** 独立复核 R1～R3 逐条闭环全部意见（`R1-1`、`R1-2`、`R1-3`），R3 结论 **通过（0 阻断）**；Windows 10/11 多 DPI（100%/125%/150%/200%）与跨屏交互实窗（`TC-UI-27/28`）及独立整体测试 `TC-E2E-01/02` 待验证，保持「待验证（未结项）」。
+
+## 2026-12-16：T2.10 接入 Windows 应用图标
+
+- REQ-BRAND-01 使用多帧 ICO 统一 EXE、快捷方式和窗口图标。TC-BRAND-01 通过，TC-BRAND-02/03 已核对 Win11 100%，其余系统与缩放待验。[验证与复核](../testing/executions/exec-2026-12-16-t2-10.md)。
+
+## 2026-12-16：T2.10 新增图标源稿
+
+- 新增标签穿孔星芒与折带 A 主图，另绘 16～24 px 简化版。
+
+## 2026-12-16：T2.10 恢复设计
+
+- 用户指定 Astra Medium 绘制方案 A，取消本次 Stitch 等待。
+
+## 2026-12-16：T2.10 确认智能标签图标方案 A
+
+- 登记 REQ-BRAND-01、多尺寸资源与 Windows 入口验收范围。按用户要求等 Stitch 接通后再绘制，未替换程序图标。见[执行记录](../testing/executions/exec-2026-12-16-t2-10.md)。
+
+## 2026-12-16：完成 T2.7-P2 数据源转换与序列化 P2 实现、R1～R5 独立复核通过（0 阻断，转入待验证）
+
+- **修改内容与原因**：按用户确认的 L3 方案实施 `T2.7-P2`（6 项数据源转换与序列化 P2 能力、序列化每序号份数采用方案 2、本次授权跳过 Stitch）：① `AutoLabel.Core` 将 `.albl` 最高支持版本按需升至 `schemaVersion=5`（未启用 P2 特性严格保持 `v1`～`v4`，`v6+` 与损坏 fail-closed），落地字符模板/自定义字符集/输入掩码、6 种复杂条件抑制、变量日期偏移（含对象值与字段偏移统一依赖图循环拦截）、正则搜索替换（含 200ms 超时与脱敏）、UTF-16 位置插删（防拆分代理对）以及递增/递减、10/36/34（排除 I/O）进制、`ResetAt` 到达重置、方案 2 每序号份数与 `SerialProgress.CopiesUsed` 跨批续接；② `AutoLabel.Printing`、`Desktop` 与 `Mcp` 跨进程锁内完整保全 `CopiesUsed` 与 P2 规则快照，日常打印工作台补齐多流水号字段规则变更聚合确认、批次每号份数联动同步默认起始号与显式手工起始号保护，设计器画布预览统一复用 `BatchDataExpander.ResolveDefaultSerialStart`；③ `UI-08`（`ElementPropertiesDialog`）接入 6 项 P2 配置、摘要联动与日常模式只读守卫。
+- **受影响文件与关联需求/测试**：`TemplateModels.cs`、`LabelElements.cs`、`SegmentValueResolver.cs`、`BatchDataExpander.cs`、`BatchModels.cs`、`SerialRuleChangeEvaluator.cs`、`LabelValidator.cs`、`PrintPipeline.cs`、`DailyPrintWorkbenchService.cs`、`DesignerTemplateSaveService.cs`、`FieldConfigurationService.cs`、`MultiColumnLayoutPreviewService.cs`、`MainWindow.xaml(.cs)`、`ElementPropertiesDialog.xaml(.cs)`、`TemplateMergeHelper.cs`、`DataSourceP2Tests.cs`、`DataSourceP2RenderingAndSdkTests.cs`、`DataSourceP2UiTests.cs`、`ShapeSchemaAndValidationTests.cs`、`Sdk.Net472Tests/Program.cs`、`prd.md`、`ADR-0003`、`architecture.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`exec-2026-12-16-t2-7-p2.md`、三份交付手册草稿及状态三件套；关联 `REQ-DES-05/06/08/09`、`REQ-VAL-02`、`REQ-FILE-01/04`、`REQ-SDK-01/03` 与 `TC-DS-17`～`26`。
+- **验证与复核结果**：Debug 全量构建 0 警告 0 错误，`Core.Tests` **93/93**、`Rendering.Tests` **50/50**、`Mcp.Tests` **19/19**、`Desktop.Tests` **173/173**（共 **335/335**）、`Sdk.Net472Tests`（`net472` x64/x86）各 **20/20** 全通过，`scripts/check-docs.ps1` **PASSED（0 issues）**；经 **Codex 6.1 Terra（Medium）** 独立复核 R1～R5 逐项闭环全部阻断项，R5 结论 **通过（0 阻断）**；Windows 10/11 交互实窗、真实旧版 v4 软件打开 v5、物理热敏打印机、真实跨会话/两机并发及独立整体测试 `TC-E2E-01/02` 待验证，保持「待验证（未结项）」。
+
 ## 2026-12-15：完成 T3.8 MCP BarTender 转换功能实现、安全加固与独立复核 R5 通过（0 阻断，转入待验证）
 
 - **修改内容与原因**：响应用户需求「MCP 增加 BarTender 转换功能」（选定选项 2：`convert_bartender_template` 无需显式确认参数，调用即生成 `.albl` 草稿并返回风险清单与实际 PNG 渲染图）：① 将 `AutoLabel.Desktop` 中无 UI 依赖的 BarTender 只读分析（BTXML `.xml`、本机 BarTender 2016 SDK 隔离临时副本探针、无 SDK 诚实降级 `fallback_unparsed`）与 `.albl` 草稿构造逻辑下沉至 `AutoLabel.Core/Migration/BarTenderTemplateMigrationService.cs`（保持 `netstandard2.0` 与零新增第三方 NuGet 依赖），桌面端 `MigrationWizardService` 保留薄封装确保 `UI-07` 零回归；② `AutoLabel.Mcp` 由 7 工具扩展为 9 工具（新增 `analyze_bartender_template` 与 `convert_bartender_template`，stdio 与 `127.0.0.1` HTTP 双通道共享，同步更新 `get_label_schema`）；③ 落地 `WorkspacePathGuard.OpenVerifiedReadOnlySource` 句柄绑定只读（禁用写/删共享防 TOCTOU）、隔离临时目录重解析点/物理路径 fail-closed 与 `workDir` 禁用 `FILE_SHARE_DELETE` 句柄锁定防联接替换、`DimensionsExtracted` 区分提取尺寸与默认尺寸（降级时 `extractedPage: null`）、严禁覆盖源文件、默认 `overwrite=false`、严格 `additionalProperties: false` 与 `AutoLabelErrorCode` 脱敏。

@@ -365,6 +365,37 @@
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
+
+                            <!-- T2.8-P2: Invert, BWR & Thermal Print Method -->
+                            <Border Style="{StaticResource InspectorCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="外观与热敏打印" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,10"/>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                            <CheckBox x:Name="DlgBarcodeInvertCheck" Content="黑底白字（反白）" Click="OnBarcodeDetailCheckClick"/>
+                                            <TextBlock Text="1bpp 黑底白模块，四周静区保持纯黑" FontSize="11" Foreground="#64748B" Margin="20,2,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="条宽削减（点数 BWR）" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgBarcodeBwrBox" Height="30" ToolTip="仅适用一维条码，单位为目标打印机 DPI 点数（0 表示不削减）" LostKeyboardFocus="OnBarcodeDetailTextCommit" PreviewKeyDown="OnBarcodeDetailTextKeyDown"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <DockPanel>
+                                        <Button x:Name="DlgBarcodePrintMethodBtn" DockPanel.Dock="Right" Content="热敏打印方式..." Height="30" Padding="12,0" Margin="10,0,0,0" Click="OnBarcodePrintMethodClick"/>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="热敏打印方式" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBlock x:Name="DlgBarcodePrintMethodSummaryText" FontSize="11.5" Foreground="#334155" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
 
                         <!-- Page 3b: Barcode Human Readable (可读性, T2.8) -->
@@ -440,6 +471,51 @@
                                     <CheckBox x:Name="DlgHriHideCheckDigitCheck" Content="隐藏检验位" Margin="0,0,0,6" Visibility="Collapsed" Click="OnBarcodeDetailCheckClick"/>
                                     <CheckBox x:Name="DlgHriShowStartStopCheck" Content="显示起始/终止字符 (*)" Margin="0,0,0,6" Visibility="Collapsed" Click="OnBarcodeDetailCheckClick"/>
                                     <CheckBox x:Name="DlgHriGs1ParenCheck" Content="GS1 应用标识符圆括号格式" Visibility="Collapsed" Click="OnBarcodeDetailCheckClick"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Page 3c: Barcode Border (边框, T2.8-P2) -->
+                        <StackPanel x:Name="PageBarcodeBorderPanel" Visibility="Collapsed">
+                            <TextBlock Text="边框" FontWeight="SemiBold" FontSize="13.5" Foreground="#0F172A" Margin="0,0,0,12"/>
+
+                            <Border Style="{StaticResource InspectorCardStyle}">
+                                <StackPanel>
+                                    <CheckBox x:Name="DlgBarcodeBorderEnabledCheck" Content="启用边框" FontWeight="SemiBold" Margin="0,0,0,12" Click="OnBarcodeBorderEnabledClick"/>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="线宽 (mm)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgBarcodeBorderWidthBox" Height="30" LostKeyboardFocus="OnBarcodeDetailTextCommit" PreviewKeyDown="OnBarcodeDetailTextKeyDown"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="虚线样式" Style="{StaticResource FieldLabelStyle}"/>
+                                            <ComboBox x:Name="DlgBarcodeBorderDashCombo" Height="30" DisplayMemberPath="Label" DropDownClosed="OnBarcodeDetailComboCommit" SelectionChanged="OnBarcodeDetailComboSelectionChanged"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="圆角半径 (mm)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgBarcodeBorderCornerRadiusBox" Height="30" LostKeyboardFocus="OnBarcodeDetailTextCommit" PreviewKeyDown="OnBarcodeDetailTextKeyDown"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="内边距 (mm)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgBarcodeBorderPaddingBox" Height="30" LostKeyboardFocus="OnBarcodeDetailTextCommit" PreviewKeyDown="OnBarcodeDetailTextKeyDown"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="从外向内依次为边框线 → 内边距 → 完整静区 → 条码符号与 HRI；边框始终黑色且按设备 DPI 1bpp 像素对齐。" FontSize="11" Foreground="#64748B" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -688,6 +764,14 @@
                                     <ComboBox x:Name="SegObjectCombo" Height="30" DisplayMemberPath="Label" Margin="0,0,0,6" SelectionChanged="OnSegmentObjectChanged"/>
                                     <TextBlock Text="候选列表已排除自身及会形成循环引用的对象。" FontSize="11" Foreground="#64748B" TextWrapping="Wrap"/>
                                 </StackPanel>
+
+                                <!-- T2.8-P2: Barcode per-substring HRI visibility -->
+                                <Border x:Name="SegBarcodeHriVisibleCard" Visibility="Collapsed" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="10,8" Margin="0,8,0,0">
+                                    <StackPanel>
+                                        <CheckBox x:Name="SegHriVisibleCheck" Content="包含在可读文本（HRI）中" Click="OnSegmentHriVisibleClick"/>
+                                        <TextBlock Text="取消勾选仅隐藏该段在 HRI 中的显示，不会改变条码实际编码载荷。" FontSize="11" Foreground="#64748B" Margin="20,2,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
                             <!-- Tab: 数据类型 (T2.7-RC3 BarTender-aligned: 文本 / 日期 / 时间 / 数字) -->
@@ -770,6 +854,34 @@
                                     </StackPanel>
                                     <TextBlock Text="非有效数值在打印前将阻止打印（空值由字段必填规则控制）。" FontSize="11" Foreground="#64748B" TextWrapping="Wrap"/>
                                 </StackPanel>
+
+                                <!-- T2.7-P2: Character Template / Input Mask / Custom Character Set -->
+                                <Border Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="字符模板 / 输入掩码与自定义字符集（可选）" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,6"/>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="120"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="校验模式" Style="{StaticResource FieldLabelStyle}"/>
+                                                <ComboBox x:Name="SegCharPatternModeCombo" Height="28" SelectionChanged="OnSegmentDataTypeChanged">
+                                                    <ComboBoxItem Content="不启用"/>
+                                                    <ComboBoxItem Content="字符模板"/>
+                                                    <ComboBoxItem Content="输入掩码"/>
+                                                </ComboBox>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="2">
+                                                <TextBlock Text="模板 / 掩码（9=数字，A=字母，X=自定义集，\=转义）" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox x:Name="SegCharPatternBox" Height="28" LostKeyboardFocus="OnSegmentDataTypeTextCommit" PreviewKeyDown="OnSegmentDataTypeKeyDown"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <TextBlock Text="自定义允许字符集（供占位符 X 使用或单独限制字符集合）" Style="{StaticResource FieldLabelStyle}"/>
+                                        <TextBox x:Name="SegCustomCharSetBox" Height="28" LostKeyboardFocus="OnSegmentDataTypeTextCommit" PreviewKeyDown="OnSegmentDataTypeKeyDown"/>
+                                    </StackPanel>
+                                </Border>
                             </StackPanel>
 
                             <!-- Tab: 转换 (T2.7-RC3 BarTender-style summary list + inline editor) -->
@@ -804,6 +916,13 @@
                                             <TextBlock Grid.Column="0" Text="搜索并替换：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
                                             <TextBox x:Name="SummaryReplaceBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
                                             <Button Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="Replace" Click="OnSelectTransformEditorClick"/>
+                                        </Grid>
+                                        <!-- 4b. 位置插入与删除 (T2.7-P2) -->
+                                        <Grid x:Name="RowTransformPosEdit" Margin="0,2">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="位置编辑：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
+                                            <TextBox x:Name="SummaryPosEditBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
+                                            <Button Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="PosEdit" Click="OnSelectTransformEditorClick"/>
                                         </Grid>
                                         <!-- 5. 截短 -->
                                         <Grid x:Name="RowTransformTruncate" Margin="0,2">
@@ -842,22 +961,47 @@
                                         <!-- Editor: 抑制 -->
                                         <StackPanel x:Name="EditSuppressionPanel" Visibility="Collapsed">
                                             <TextBlock Text="抑制规则" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" Margin="0,0,0,8"/>
-                                            <ComboBox x:Name="SegSuppressionCombo" Height="30" SelectionChanged="OnSegmentTransformChanged">
+                                            <ComboBox x:Name="SegSuppressionCombo" Height="30" Margin="0,0,0,10" SelectionChanged="OnSegmentTransformChanged">
                                                 <ComboBoxItem Content="不抑制"/>
                                                 <ComboBoxItem Content="空值时抑制前缀和后缀"/>
                                                 <ComboBoxItem Content="上一个子字符串为空时抑制本项"/>
                                                 <ComboBoxItem Content="下一个子字符串为空时抑制本项"/>
                                             </ComboBox>
+                                            <CheckBox x:Name="SegCondSuppressEnabledCheck" Content="启用条件抑制（区分大小写，匹配时抑制本项）" Margin="0,0,0,6" Click="OnSegmentTransformClick"/>
+                                            <Grid x:Name="SegCondSuppressPanel" Visibility="Collapsed">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="120"/>
+                                                    <ColumnDefinition Width="8"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox x:Name="SegCondSuppressOpCombo" Grid.Column="0" Height="28" SelectionChanged="OnSegmentTransformChanged">
+                                                    <ComboBoxItem Content="等于"/>
+                                                    <ComboBoxItem Content="不等于"/>
+                                                    <ComboBoxItem Content="包含"/>
+                                                    <ComboBoxItem Content="开头为"/>
+                                                    <ComboBoxItem Content="结尾为"/>
+                                                    <ComboBoxItem Content="正则匹配"/>
+                                                </ComboBox>
+                                                <TextBox x:Name="SegCondSuppressOperandBox" Grid.Column="2" Height="28" ToolTip="比较值或正则表达式" LostKeyboardFocus="OnSegmentTransformTextCommit" PreviewKeyDown="OnSegmentTransformKeyDown"/>
+                                            </Grid>
                                         </StackPanel>
 
                                         <!-- Editor: 偏移 -->
                                         <StackPanel x:Name="EditOffsetPanel" Visibility="Collapsed">
                                             <TextBlock Text="日期 / 时间偏移（在格式化之前生效）" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                            <ComboBox x:Name="SegOffsetModeCombo" Height="28" Margin="0,0,0,8" SelectionChanged="OnSegmentTransformChanged">
+                                                <ComboBoxItem Content="固定偏移量"/>
+                                                <ComboBoxItem Content="变量字段偏移"/>
+                                            </ComboBox>
                                             <Grid>
                                                 <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-                                                <StackPanel Grid.Column="0">
+                                                <StackPanel x:Name="SegOffsetFixedPanel" Grid.Column="0">
                                                     <TextBlock Text="偏移量（正数向后，负数向前，0 为不偏移）" Style="{StaticResource FieldLabelStyle}"/>
                                                     <TextBox x:Name="SegOffsetAmountBox" Height="30" LostKeyboardFocus="OnSegmentTransformTextCommit" PreviewKeyDown="OnSegmentTransformKeyDown"/>
+                                                </StackPanel>
+                                                <StackPanel x:Name="SegOffsetFieldPanel" Grid.Column="0" Visibility="Collapsed">
+                                                    <TextBlock Text="偏移量引用字段（整数值）" Style="{StaticResource FieldLabelStyle}"/>
+                                                    <ComboBox x:Name="SegOffsetFieldCombo" Height="30" DisplayMemberPath="DisplayName" SelectionChanged="OnSegmentTransformChanged"/>
                                                 </StackPanel>
                                                 <StackPanel Grid.Column="2">
                                                     <TextBlock Text="单位" Style="{StaticResource FieldLabelStyle}"/>
@@ -988,6 +1132,35 @@
                                                 <Grid Margin="0,0,0,8">
                                                     <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                                                     <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="方向" Style="{StaticResource FieldLabelStyle}"/>
+                                                        <ComboBox x:Name="SegSerialDirectionCombo" Height="28" SelectionChanged="OnSerialResetChanged">
+                                                            <ComboBoxItem Content="递增"/>
+                                                            <ComboBoxItem Content="递减"/>
+                                                        </ComboBox>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="进制" Style="{StaticResource FieldLabelStyle}"/>
+                                                        <ComboBox x:Name="SegSerialRadixCombo" Height="28" SelectionChanged="OnSerialResetChanged">
+                                                            <ComboBoxItem Content="10 进制 (0-9)"/>
+                                                            <ComboBoxItem Content="36 进制 (0-9, A-Z)"/>
+                                                            <ComboBoxItem Content="34 进制 (去 I、O)"/>
+                                                        </ComboBox>
+                                                    </StackPanel>
+                                                </Grid>
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="到达指定值重置（留空不限）" Style="{StaticResource FieldLabelStyle}"/>
+                                                        <TextBox x:Name="SegSerialResetAtBox" Height="28" LostKeyboardFocus="OnSerialRuleCommit" PreviewKeyDown="OnSerialRuleKeyDown"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="每序号份数 M（留空或 1 继承批次）" Style="{StaticResource FieldLabelStyle}"/>
+                                                        <TextBox x:Name="SegSerialCopiesPerNumBox" Height="28" LostKeyboardFocus="OnSerialRuleCommit" PreviewKeyDown="OnSerialRuleKeyDown"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
                                                         <TextBlock Text="自动重置规则" Style="{StaticResource FieldLabelStyle}"/>
                                                         <ComboBox x:Name="SegSerialResetCombo" Height="28" SelectionChanged="OnSerialResetChanged">
                                                             <ComboBoxItem Content="不自动重置"/>
@@ -1023,7 +1196,38 @@
                                                 <Button x:Name="SegAddReplaceBtn" Grid.Column="4" Content="添加" Height="28" Padding="10,0" Click="OnAddReplaceRuleClick"/>
                                                 <Button x:Name="SegRemoveReplaceBtn" Grid.Column="6" Content="删除" Height="28" Padding="10,0" Foreground="#DC2626" Click="OnRemoveReplaceRuleClick"/>
                                             </Grid>
-                                            <CheckBox x:Name="SegReplaceFirstOnlyCheck" Content="仅替换首次出现" FontSize="11.5"/>
+                                            <StackPanel Orientation="Horizontal">
+                                                <CheckBox x:Name="SegReplaceFirstOnlyCheck" Content="仅替换首次出现" FontSize="11.5" Margin="0,0,16,0"/>
+                                                <CheckBox x:Name="SegReplaceRegexCheck" Content="使用正则表达式（.NET 语法）" FontSize="11.5"/>
+                                            </StackPanel>
+                                        </StackPanel>
+
+                                        <!-- Editor: 位置插入与删除 (T2.7-P2) -->
+                                        <StackPanel x:Name="EditPosEditPanel" Visibility="Collapsed">
+                                            <TextBlock Text="指定位置插入与删除（0 起始 UTF-16 索引，按顺序执行）" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                            <ListBox x:Name="SegPosEditList" Height="72" FontSize="11.5" Margin="0,0,0,6"/>
+                                            <Grid Margin="0,0,0,4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="76"/>
+                                                    <ColumnDefinition Width="6"/>
+                                                    <ColumnDefinition Width="62"/>
+                                                    <ColumnDefinition Width="6"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="6"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="4"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ComboBox x:Name="SegPosEditKindCombo" Grid.Column="0" Height="28" SelectedIndex="0" SelectionChanged="OnPosEditKindChanged">
+                                                    <ComboBoxItem Content="插入"/>
+                                                    <ComboBoxItem Content="删除"/>
+                                                </ComboBox>
+                                                <TextBox x:Name="SegPosEditIndexBox" Grid.Column="2" Height="28" ToolTip="0 起始索引" Text="0"/>
+                                                <TextBox x:Name="SegPosEditTextBox" Grid.Column="4" Height="28" ToolTip="插入文本"/>
+                                                <TextBox x:Name="SegPosEditLengthBox" Grid.Column="4" Height="28" ToolTip="删除长度" Visibility="Collapsed" Text="1"/>
+                                                <Button x:Name="SegAddPosEditBtn" Grid.Column="6" Content="添加" Height="28" Padding="10,0" Click="OnAddPosEditRuleClick"/>
+                                                <Button x:Name="SegRemovePosEditBtn" Grid.Column="8" Content="删除" Height="28" Padding="10,0" Foreground="#DC2626" Click="OnRemovePosEditRuleClick"/>
+                                            </Grid>
                                         </StackPanel>
 
                                         <!-- Editor: 前缀和后缀 -->

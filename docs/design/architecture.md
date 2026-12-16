@@ -124,7 +124,7 @@ Y00001_33.albl (标准 ZIP)
    - `manifest.json` 缺失、ZIP 损坏或 JSON 解析失败 → 直接返回 `TEMPLATE_CORRUPTED` 并拒绝加载；
    - `schemaVersion` 高于当前软件支持版本 → 返回 `TEMPLATE_VERSION_UNSUPPORTED` 并提示升级软件，禁止静默丢字段覆盖保存；
    - 向下兼容：读取旧 `schemaVersion` 时按显式迁移器补齐默认值。
-   - **按需升版（2026-12-12 v2 / 2026-12-14 RC3 v3 / 2026-12-15 形状扩展 v4，[ADR-0003](adr/ADR-0003-data-source-substrings.md)、[ADR-0005](adr/ADR-0005-shape-library-extension.md)）**：当前软件最大支持 `schemaVersion=4`；保存时无扩展特性写 `1`，仅使用 v2 扩展特性写 `2`，使用 RC3/T2.8 新特性（`Date`/`Time`、`SuppressLeadingZero`/`NegativeFormat`、偏移/抑制/Trim/丢弃/字符数补齐/仅首次替换、`SerialRule` 步长≠1/不补零/自动重置、T2.8 扩展条码选项）写 `3`，使用 T2.9 扩展形状特性（`ShapeKind != Rectangle`、`DashStyle != Solid`、`IsFilled` 或新增几何参数）按需写 `4`（旧 v1~v3 阅读器 fail-closed），`v5+` 拒绝加载。`v1`/`v2`/`v3` 历史边框文件无需迁移，新属性缺省即原矩形/圆角边框行为。
+   - **按需升版（2026-12-12 v2 / 2026-12-14 RC3 v3 / 2026-12-15 形状扩展 v4，[ADR-0003](adr/ADR-0003-data-source-substrings.md)、[ADR-0005](adr/ADR-0005-shape-library-extension.md)）**：T2.9 时软件最大支持 `schemaVersion=4`；保存时无扩展特性写 `1`，仅使用 v2 扩展特性写 `2`，使用 RC3/T2.8 新特性（`Date`/`Time`、`SuppressLeadingZero`/`NegativeFormat`、偏移/抑制/Trim/丢弃/字符数补齐/仅首次替换、`SerialRule` 步长≠1/不补零/自动重置、T2.8 扩展条码选项）写 `3`，使用 T2.9 扩展形状特性（`ShapeKind != Rectangle`、`DashStyle != Solid`、`IsFilled` 或新增几何参数）按需写 `4`（旧 v1~v3 阅读器 fail-closed），当时 `v5+` 拒绝加载；现行 T2.7-P2 最高支持 v5，v6+ 拒绝，见文末。`v1`/`v2`/`v3` 历史边框文件无需迁移，新属性缺省即原矩形/圆角边框行为。
 3. **本机独立配置（不写进 `.albl`）**：`%LocalAppData%\AutoLabel\config.json` 存储「模板 → 本机上次打印机」（`templatePrinterBindings`）、「最近使用模板」（`recentTemplates`）以及可选的桌面端内嵌 MCP 服务配置节点 `mcp`（`LocalAppConfig.Mcp` / `McpServerSettings`：`autoStart` 默认 `false`、`port` 默认 `18765`、`workspaceRoot` 默认空，2026-12-15 `T3.7` 新增）。2026-12-15 `T2.1-RC2` 取消设计模式密码后，新建或保存配置不再生成/写入密码哈希；读取含历史 `designPasswordSaltBase64`、`designPasswordHashBase64`、`passwordIterations` 字段或不含 `mcp` 节点的旧版 `config.json` 时自动忽略冗余字段、将缺失的 `mcp` 节点补齐为默认关闭状态，并完整保留既有打印机绑定与最近模板；同样，`RememberPrinterForTemplate` 与 `RecordRecentTemplate` 更新配置时完整保留已保存的 `mcp` 节点（配置文件 JSON 损坏仍 fail-closed 返回稳定错误码 `TEMPLATE_CORRUPTED`，不静默吞错）。
 
 ---
@@ -273,6 +273,14 @@ public interface IAutoLabelClient : IDisposable
 ### T2.9 形状图形库扩展架构设计（2026-12-15）
 
 详见 [ADR-0005](adr/ADR-0005-shape-library-extension.md)：
-1. **向后兼容模型扩展**：直接扩展 `RectElement`（保留 JSON `"$type": "rect"` 与 `StrokeThicknessMm`/`CornerRadiusMm`），新增 `ShapeKind`（18 个正交几何类型，配合等宽高「正方形」「圆形」预设形成 5 分类 20 项常用形状）、`ShapeDashStyle`（`Solid`/`Dash`/`Dot`/`DashDot`）、`IsFilled`（1bpp 纯黑实心填充）及可空几何参数（`InnerRatio`、`AdjustRatio1`、`AdjustRatio2`、`Sides`、`ArcStartAngleDeg`、`ArcSweepAngleDeg`、`ArcClosure`、`IsDoubleArrow`）；默认缺省不序列化。`TemplateManifest.MaxSupportedSchemaVersion` 升为 `4`，仅当 `RectElement.UsesExtendedShapeFeatures` 为 `true` 时按需写入 `schemaVersion=4`，`v5+` fail-closed 拒绝。
+1. **向后兼容模型扩展**：直接扩展 `RectElement`（保留 JSON `"$type": "rect"` 与 `StrokeThicknessMm`/`CornerRadiusMm`），新增 `ShapeKind`（18 个正交几何类型，配合等宽高「正方形」「圆形」预设形成 5 分类 20 项常用形状）、`ShapeDashStyle`（`Solid`/`Dash`/`Dot`/`DashDot`）、`IsFilled`（1bpp 纯黑实心填充）及可空几何参数（`InnerRatio`、`AdjustRatio1`、`AdjustRatio2`、`Sides`、`ArcStartAngleDeg`、`ArcSweepAngleDeg`、`ArcClosure`、`IsDoubleArrow`）；默认缺省不序列化。`TemplateManifest.MaxSupportedSchemaVersion` 升为 `4`，仅当 `RectElement.UsesExtendedShapeFeatures` 为 `true` 时按需写入 `schemaVersion=4`，当时 `v5+` fail-closed；现行版本支持 v5，v6+ 拒绝。
 2. **统一 1bpp 渲染、校验与 ZPL 通道**：`AutoLabel.Rendering` 新增 `ShapeGeometryBuilder` 构建全部 18 种 `SKPath`（`Ring`/`Prohibition` 用 `EvenOdd` 保证中空留白，开放图形禁用填充），由 `SkiaLabelRenderer` 关闭抗锯齿按设备 DPI 对齐线宽与虚线间隔并二值化输出，确保桌面预览、打印与 SDK（`net472` x86/x64 & `net10.0`）一致；`LabelValidator` 校验线宽与几何参数范围，非法时 fail-closed 返回 `TemplateCorrupted`；`ZplCommandGenerator` 对实线矩形/圆角/椭圆输出 `^GB`/`^GC`/`^GE`，其余复杂图形或虚线按 1bpp 光栅化输出标准 `^GFA`。
 3. **设计器交互与属性窗（`UI-02` / `UI-08`）**：工具栏原「边框」升级为「形状 ▾」分类下拉（保留 `AddRectElementBtn` 主按钮与 `T2.4-RC8` 定点放置体验），`ElementPropertiesDialog`「形状属性」页与右侧快速检查器按 `ShapeKind` 动态展示几何参数、线宽/线型与填充开关，支持实时预览、单步撤销重做与日常模式只读守卫。
+
+### T2.7-P2 数据源与进度架构（开发前）
+
+Core 的 `SegmentValueResolver`、`LabelValidator`、`BatchDataExpander` 与 `.albl` 存储共用 [ADR-0003 的 P2 模型和执行规则](adr/ADR-0003-data-source-substrings.md#t27-p2-兼容与存储设计2026-12-16待实现)；桌面、渲染与 SDK 共用解析及错误码。字段级进度和份数余量必须在跨进程锁内一并原子落盘，预览和 SDK 不写回。v5 按需升版、v6+ fail-closed 为目标行为，历史 v4 的 v5+ 拒绝描述仅适用于旧阅读器。此节不是实现或验证证据。
+
+### T2.8-P2 条码架构（待实现）
+
+Core 的分段 HRI、条码反白、点数削减、边框和打印方式以 [ADR-0004 P2](adr/ADR-0004-barcode-bartender-alignment.md#t28-p2-兼容与存储设计2026-12-16待实现) 为契约；渲染与驱动使用设备 DPI 的 1bpp，原生 ZPL 不等效时整对象光栅回退。与 T2.7-P2 共用 v5 按需升版，v6+ fail-closed；不启用 P2 时保持原 v1～v4 判定。历史 T2.8/T2.9 版本描述为当时决策，不代表现行最高版本。

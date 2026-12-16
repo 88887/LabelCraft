@@ -26,3 +26,11 @@
   - 新增稳定错误码：`ObjectReferenceInvalid`（对象值引用不存在/不支持/自引用/循环引用）与 `DataTypeMismatch`（值不符合文本字符过滤或无法解析为数值），均在提交打印队列前拦截且不推进流水号进度。
 - **SDK 预览与缩略图扩展错误码（2026-12-15，`REQ-SDK-05` / `T3.5`）**：
   - 新增稳定错误码：`InvalidArgument`（`INVALID_ARGUMENT`），当 `RenderPreviewAsync` 传入空请求、空模板路径、非正 `Dpi` 或非正 `MaxWidthPx`/`MaxHeightPx` 时返回，且不输出图像。
+
+
+## 6. 数据源转换与序列化 P2 及 `.albl` v5 兼容说明（`T2.7-P2` 草稿，待实机与 Win10 验证）
+
+- **`.albl` 按需升版至 `v5`**：启用任一 `T2.7-P2` 特性（字符模板/输入掩码/自定义字符集、复杂条件抑制、变量日期偏移、正则替换、位置插删、递减/36·34 进制/`ResetAt`/每序号份数）时，模板 `manifest.json` 与 `template.json` 按需写入 `schemaVersion=5`；未启用 P2 特性时严格保持 `v1`～`v4`。读取 `v6+` 或损坏文件仍 fail-closed 返回 `TemplateVersionUnsupported` / `TemplateCorrupted`。
+- **SDK 语义与双目标一致**：`AutoLabel.Sdk`（`.NET Framework 4.7.2` x86/x64 与 `.NET 10`）共用同一 `SegmentValueResolver` 与 `LabelValidator`，全部 6 项 P2 转换/校验结果与桌面端一致；SDK 固定流水号模式继续只读、不消耗也不写回 `SerialProgress`（含 `CopiesUsed`）。
+- **错误码补充**：非法正则表达式或互斥参数返回 `TemplateCorrupted`；正则匹配超时、字符模板/输入掩码不匹配或变量偏移非整数/溢出返回 `DataTypeMismatch`；变量偏移直接或间接循环引用返回 `ObjectReferenceInvalid`。所有错误均对外脱敏。
+- **待验证范围**：Windows 10 独立回归、物理打印机实打与跨会话/两机场景尚未执行。

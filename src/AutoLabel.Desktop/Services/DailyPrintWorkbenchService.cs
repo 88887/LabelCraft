@@ -17,11 +17,22 @@ namespace AutoLabel.Desktop.Services
         string? ErrorMessage,
         string? FieldName = null);
 
+    public sealed record SerialFieldDisplayItem(
+        string FieldId,
+        string DisplayName,
+        string HintText,
+        string DefaultStartText,
+        bool RequiresManualConfirmation,
+        string? ConfirmationWarningText,
+        string? ChangeReasonText = null,
+        string? SuggestedStartText = null);
+
     public sealed record SerialDisplayState(
         string HintText,
         string DefaultStartText,
         bool RequiresManualConfirmation = false,
-        string? ConfirmationWarningText = null);
+        string? ConfirmationWarningText = null,
+        IReadOnlyList<SerialFieldDisplayItem>? Fields = null);
 
     public static class DailyPrintWorkbenchService
     {
@@ -42,7 +53,10 @@ namespace AutoLabel.Desktop.Services
             string? serialCountText,
             string? copiesPerSerialText,
             TemplateRuntimeState? runtimeState = null,
-            bool serialRuleConfirmedByOperator = false)
+            bool serialRuleConfirmedByOperator = false,
+            DateTime? localNow = null,
+            IReadOnlyDictionary<string, string>? additionalSerialStartTexts = null,
+            IReadOnlyDictionary<string, bool>? perFieldSerialRuleConfirmations = null)
         {
             if (template == null) throw new ArgumentNullException(nameof(template));
 
@@ -102,73 +116,151 @@ namespace AutoLabel.Desktop.Services
                 CopiesPerSerial = copiesPerSerial
             };
 
-            var snField = template.Fields.FirstOrDefault(f => f.SourceType == FieldSourceType.SerialNumber);
-            if (snField != null)
-            {
-                var requiresConfirm = runtimeState != null &&
-                    SerialRuleChangeEvaluator.RequiresManualConfirmation(snField, runtimeState);
-                var trimmedStart = (serialStartText ?? string.Empty).Trim();
+            var serialFields = template.Fields
+                .Where(f => f.SourceType == FieldSourceType.SerialNumber)
+                .ToList();
 
-                if (requiresConfirm && (string.IsNullOrEmpty(trimmedStart) || !serialRuleConfirmedByOperator))
+            if (serialFields.Count > 0)
+            {
+                string? ResolveRawStartText(TemplateField field, int index)
                 {
+                    if (additionalSerialStartTexts != null &&
+                        additionalSerialStartTexts.TryGetValue(field.Id, out var perFieldText))
+                    {
+                        return perFieldText;
+                    }
+
+                    return index == 0 ? serialStartText : null;
+                }
+
+                bool IsFieldConfirmed(TemplateField field)
+                {
+                    if (perFieldSerialRuleConfirmations != null &&
+                        perFieldSerialRuleConfirmations.TryGetValue(field.Id, out var explicitConfirmed))
+                    {
+                        return explicitConfirmed;
+                    }
+
+                    return serialRuleConfirmedByOperator;
+                }
+
+                // First pass: collect ALL serial fields requiring manual confirmation that are not yet confirmed or missing start value
+                var unconfirmedFields = new List<TemplateField>();
+                for (int i = 0; i < serialFields.Count; i++)
+                {
+                    var snField = serialFields[i];
+                    var requiresConfirm = runtimeState != null &&
+                        SerialRuleChangeEvaluator.RequiresManualConfirmation(snField, runtimeState);
+                    if (!requiresConfirm)
+                    {
+                        continue;
+                    }
+
+                    var trimmedStart = (ResolveRawStartText(snField, i) ?? string.Empty).Trim();
+                    if (string.IsNullOrEmpty(trimmedStart) || !IsFieldConfirmed(snField))
+                    {
+                        unconfirmedFields.Add(snField);
+                    }
+                }
+
+                if (unconfirmedFields.Count > 0)
+                {
+                    var joinedNames = string.Join("」、「", unconfirmedFields.Select(f => f.DisplayName));
                     return new DailyPrintPlanValidationResult(
                         false,
                         null,
                         AutoLabelErrorCode.SerialConfirmationRequired,
-                        $"流水号字段「{snField.DisplayName}」规则已变更，请先人工核实并确认本次起始号。",
-                        snField.DisplayName);
+                        $"流水号字段「{joinedNames}」规则已变更，请先人工核实并确认本次起始号。",
+                        unconfirmedFields[0].DisplayName);
                 }
 
-                if (string.IsNullOrEmpty(trimmedStart))
+                // Second pass: validate numeric start values and populate ManualSerialStarts / SerialRuleConfirmations
+                var effectiveNow = localNow ?? DateTime.Now;
+                for (int i = 0; i < serialFields.Count; i++)
                 {
-                    return new DailyPrintPlanValidationResult(
-                        false,
-                        null,
-                        AutoLabelErrorCode.QuantityInvalid,
-                        "本次起始号不能为空，请输入非负整数。",
-                        snField.DisplayName);
-                }
+                    var snField = serialFields[i];
+                    var requiresConfirm = runtimeState != null &&
+                        SerialRuleChangeEvaluator.RequiresManualConfirmation(snField, runtimeState);
+                    var rawStart = ResolveRawStartText(snField, i);
+                    var trimmedStart = (rawStart ?? string.Empty).Trim();
 
-                if (trimmedStart.StartsWith("-", StringComparison.Ordinal))
-                {
-                    // Check if it's a negative integer -> SerialLimitExceeded, otherwise invalid integer -> QuantityInvalid
-                    var unsignedPart = trimmedStart.Substring(1);
-                    if (unsignedPart.Length > 0 && unsignedPart.All(c => c >= '0' && c <= '9'))
+                    // For secondary unchanged serial fields with no explicit input, do not inject ManualSerialStarts
+                    // so BatchDataExpander preserves disk SerialProgress (including CopiesUsed and cross-process advances).
+                    if (!requiresConfirm && i > 0 && string.IsNullOrEmpty(trimmedStart))
+                    {
+                        continue;
+                    }
+
+                    if (string.IsNullOrEmpty(trimmedStart))
                     {
                         return new DailyPrintPlanValidationResult(
                             false,
                             null,
-                            AutoLabelErrorCode.SerialLimitExceeded,
-                            $"流水号字段「{snField.DisplayName}」起始号不能为负数。",
+                            AutoLabelErrorCode.QuantityInvalid,
+                            "本次起始号不能为空，请输入非负整数。",
                             snField.DisplayName);
                     }
 
-                    return new DailyPrintPlanValidationResult(
-                        false,
-                        null,
-                        AutoLabelErrorCode.QuantityInvalid,
-                        $"流水号字段「{snField.DisplayName}」起始号必须为整数。",
-                        snField.DisplayName);
-                }
-
-                if (!trimmedStart.All(c => c >= '0' && c <= '9') ||
-                    !long.TryParse(trimmedStart, NumberStyles.None, CultureInfo.InvariantCulture, out var startNumber))
-                {
-                    return new DailyPrintPlanValidationResult(
-                        false,
-                        null,
-                        AutoLabelErrorCode.QuantityInvalid,
-                        $"流水号字段「{snField.DisplayName}」起始号必须为非负整数。",
-                        snField.DisplayName);
-                }
-
-                plan.ManualSerialStarts[snField.Id] = startNumber;
-                if (requiresConfirm && serialRuleConfirmedByOperator && runtimeState != null)
-                {
-                    var confirmation = SerialRuleChangeEvaluator.CreateConfirmation(snField, runtimeState);
-                    if (confirmation != null)
+                    if (trimmedStart.StartsWith("-", StringComparison.Ordinal))
                     {
-                        plan.SerialRuleConfirmations[snField.Id] = confirmation;
+                        var unsignedPart = trimmedStart.Substring(1);
+                        if (unsignedPart.Length > 0 && unsignedPart.All(c => c >= '0' && c <= '9'))
+                        {
+                            return new DailyPrintPlanValidationResult(
+                                false,
+                                null,
+                                AutoLabelErrorCode.SerialLimitExceeded,
+                                $"流水号字段「{snField.DisplayName}」起始号不能为负数。",
+                                snField.DisplayName);
+                        }
+
+                        return new DailyPrintPlanValidationResult(
+                            false,
+                            null,
+                            AutoLabelErrorCode.QuantityInvalid,
+                            $"流水号字段「{snField.DisplayName}」起始号必须为整数。",
+                            snField.DisplayName);
+                    }
+
+                    if (!trimmedStart.All(c => c >= '0' && c <= '9') ||
+                        !long.TryParse(trimmedStart, NumberStyles.None, CultureInfo.InvariantCulture, out var startNumber))
+                    {
+                        return new DailyPrintPlanValidationResult(
+                            false,
+                            null,
+                            AutoLabelErrorCode.QuantityInvalid,
+                            $"流水号字段「{snField.DisplayName}」起始号必须为非负整数。",
+                            snField.DisplayName);
+                    }
+
+                    var isDefaultContinuation = false;
+                    if (!requiresConfirm && snField.SerialRule != null)
+                    {
+                        SerialProgress? progress = null;
+                        runtimeState?.SerialProgressMap.TryGetValue(snField.Id, out progress);
+                        var defaultState = BatchDataExpander.ResolveDefaultSerialStart(
+                            snField.SerialRule,
+                            progress,
+                            effectiveNow,
+                            copiesPerSerial);
+                        isDefaultContinuation = startNumber == defaultState.StartNumber;
+                    }
+
+                    // Only pass ManualSerialStarts when operator explicitly overrides the default continuation
+                    // or confirms a rule change; otherwise let BatchDataExpander re-read latest disk SerialProgress
+                    // (preserving CopiesUsed and cross-process advances).
+                    if (!isDefaultContinuation)
+                    {
+                        plan.ManualSerialStarts[snField.Id] = startNumber;
+                    }
+
+                    if (requiresConfirm && IsFieldConfirmed(snField) && runtimeState != null)
+                    {
+                        var confirmation = SerialRuleChangeEvaluator.CreateConfirmation(snField, runtimeState);
+                        if (confirmation != null)
+                        {
+                            plan.SerialRuleConfirmations[snField.Id] = confirmation;
+                        }
                     }
                 }
             }
@@ -176,16 +268,67 @@ namespace AutoLabel.Desktop.Services
             return new DailyPrintPlanValidationResult(true, plan, AutoLabelErrorCode.None, null);
         }
 
-        public static SerialDisplayState BuildSerialDisplayState(LabelTemplate template, TemplateRuntimeState runtimeState, DateTime? localNow = null)
+        public static SerialDisplayState BuildSerialDisplayState(
+            LabelTemplate template,
+            TemplateRuntimeState runtimeState,
+            DateTime? localNow = null,
+            int batchCopiesPerSerial = 1)
         {
-            var snField = template.Fields.FirstOrDefault(f => f.SourceType == FieldSourceType.SerialNumber);
-            if (snField?.SerialRule == null)
+            var serialFields = template.Fields
+                .Where(f => f.SourceType == FieldSourceType.SerialNumber && f.SerialRule != null)
+                .ToList();
+            if (serialFields.Count == 0)
             {
-                return new SerialDisplayState("当前模板未配置流水号字段", "1");
+                return new SerialDisplayState("当前模板未配置流水号字段", "1", Fields: Array.Empty<SerialFieldDisplayItem>());
             }
 
-            var rule = snField.SerialRule;
+            var now = localNow ?? DateTime.Now;
+            var effectiveBatchCopies = Math.Max(1, batchCopiesPerSerial);
+            var items = new List<SerialFieldDisplayItem>(serialFields.Count);
+            foreach (var snField in serialFields)
+            {
+                items.Add(BuildSingleSerialFieldDisplayItem(snField, runtimeState, now, effectiveBatchCopies));
+            }
+
+            var first = items[0];
+            if (items.Count == 1)
+            {
+                return new SerialDisplayState(
+                    first.HintText,
+                    first.DefaultStartText,
+                    first.RequiresManualConfirmation,
+                    first.ConfirmationWarningText,
+                    items);
+            }
+
+            var confirmItems = items.Where(i => i.RequiresManualConfirmation).ToList();
+            var anyRequiresConfirm = confirmItems.Count > 0;
+            var summaryHint = string.Join("\n", items.Select(i => $"[{i.DisplayName}] {i.HintText}"));
+            string? summaryWarning = null;
+            if (anyRequiresConfirm)
+            {
+                var lines = confirmItems.Select(i =>
+                    $"• {i.DisplayName}：{i.ChangeReasonText ?? "规则已变更"}（建议起始号：{i.SuggestedStartText ?? "1"}）");
+                summaryWarning = "以下流水号字段规则已变更，打印前须人工核实起始号并勾选确认：\n" + string.Join("\n", lines);
+            }
+
+            return new SerialDisplayState(
+                summaryHint,
+                first.DefaultStartText,
+                anyRequiresConfirm,
+                summaryWarning,
+                items);
+        }
+
+        private static SerialFieldDisplayItem BuildSingleSerialFieldDisplayItem(
+            TemplateField snField,
+            TemplateRuntimeState runtimeState,
+            DateTime now,
+            int batchCopiesPerSerial)
+        {
+            var rule = snField.SerialRule!;
             var digits = Math.Max(1, Math.Min(18, rule.DigitLength));
+            var radix = BatchDataExpander.IsSupportedRadix(rule.EffectiveRadix) ? rule.EffectiveRadix : 10;
 
             if (runtimeState.SerialProgressMap.TryGetValue(snField.Id, out var progress))
             {
@@ -195,46 +338,183 @@ namespace AutoLabel.Desktop.Services
                     {
                         Prefix = progress.RulePrefixSnapshot ?? string.Empty,
                         Suffix = progress.RuleSuffixSnapshot ?? string.Empty,
-                        DigitLength = Math.Max(1, Math.Min(18, progress.RuleDigitLengthSnapshot))
+                        DigitLength = Math.Max(1, Math.Min(18, progress.RuleDigitLengthSnapshot)),
+                        Radix = progress.RuleRadixSnapshot
                     };
                     var oldFormatted = BatchDataExpander.FormatSerial(oldRule, progress.LastUsedNumber);
-                    return new SerialDisplayState(
-                        $"⚠ 规则已变更（上次占用：{oldFormatted}），请核实并填写新起始号",
+                    var reason = DescribeRuleChangeReasons(snField, progress);
+                    var suggestedStartText = rule.PreserveCharacterLength && radix == 10
+                        ? rule.InitialStart.ToString("D" + digits, CultureInfo.InvariantCulture)
+                        : rule.InitialStart.ToString(CultureInfo.InvariantCulture);
+
+                    return new SerialFieldDisplayItem(
+                        snField.Id,
+                        snField.DisplayName,
+                        $"⚠ 规则已变更（{reason}，上次占用：{oldFormatted}，建议起始号：{suggestedStartText}），请核实并填写新起始号",
                         string.Empty,
                         RequiresManualConfirmation: true,
-                        ConfirmationWarningText: $"流水号字段「{snField.DisplayName}」规则已变更（前缀/后缀修改或位数缩短），打印前须人工核实起始号。");
+                        ConfirmationWarningText: $"流水号字段「{snField.DisplayName}」规则已变更（{reason}，建议起始号：{suggestedStartText}），打印前须人工核实起始号。",
+                        ChangeReasonText: reason,
+                        SuggestedStartText: suggestedStartText);
                 }
 
                 var lastFormatted = BatchDataExpander.FormatSerial(rule, progress.LastUsedNumber);
-                var maxVal = BatchDataExpander.ComputeMaxSerialValue(digits);
-                var now = localNow ?? DateTime.Now;
-                var shouldReset = BatchDataExpander.ShouldResetSerial(rule, progress, now);
-                var nextNumber = shouldReset ? rule.InitialStart : progress.LastUsedNumber + rule.EffectiveStep;
-                var nextStartText = rule.PreserveCharacterLength
+                var maxVal = BatchDataExpander.ComputeMaxSerialValue(digits, radix);
+                var defaultState = BatchDataExpander.ResolveDefaultSerialStart(rule, progress, now, batchCopiesPerSerial);
+                var nextNumber = defaultState.StartNumber;
+                var shouldReset = defaultState.IsReset;
+                var isResumingPartial = defaultState.IsResumingPartial;
+
+                var nextStartText = rule.PreserveCharacterLength && radix == 10 && nextNumber >= 0
                     ? nextNumber.ToString("D" + digits, CultureInfo.InvariantCulture)
                     : nextNumber.ToString(CultureInfo.InvariantCulture);
 
-                if (nextNumber > maxVal)
+                if (defaultState.IsOutOfBounds)
                 {
-                    return new SerialDisplayState(
-                        $"上次占用：{lastFormatted} · ⚠ 已达 {digits} 位上限（最大 {maxVal}）",
-                        nextStartText);
+                    return new SerialFieldDisplayItem(
+                        snField.Id,
+                        snField.DisplayName,
+                        $"上次占用：{lastFormatted} · ⚠ 已达 {digits} 位范围上限（0 ~ {maxVal}）",
+                        nextStartText,
+                        RequiresManualConfirmation: false,
+                        ConfirmationWarningText: null,
+                        SuggestedStartText: nextStartText);
                 }
 
                 var nextFormatted = BatchDataExpander.FormatSerial(rule, nextNumber);
-                var resetTag = shouldReset ? "（已触发自动重置）" : string.Empty;
-                return new SerialDisplayState(
-                    $"上次占用：{lastFormatted} → 默认接续：{nextFormatted}{resetTag}",
-                    nextStartText);
+                var effectiveCopies = rule.CopiesPerNumber is > 1 ? rule.CopiesPerNumber.Value : Math.Max(1, batchCopiesPerSerial);
+                var tag = shouldReset
+                    ? "（已触发自动重置）"
+                    : (isResumingPartial ? $"（余 {effectiveCopies - defaultState.InitialCopiesUsed} 份待续）" : string.Empty);
+                return new SerialFieldDisplayItem(
+                    snField.Id,
+                    snField.DisplayName,
+                    $"上次占用：{lastFormatted} → 默认接续：{nextFormatted}{tag}",
+                    nextStartText,
+                    RequiresManualConfirmation: false,
+                    ConfirmationWarningText: null,
+                    SuggestedStartText: nextStartText);
             }
 
             var initFormatted = BatchDataExpander.FormatSerial(rule, rule.InitialStart);
-            var initStartText = rule.PreserveCharacterLength
+            var initStartText = rule.PreserveCharacterLength && radix == 10
                 ? rule.InitialStart.ToString("D" + digits, CultureInfo.InvariantCulture)
                 : rule.InitialStart.ToString(CultureInfo.InvariantCulture);
-            return new SerialDisplayState(
+            return new SerialFieldDisplayItem(
+                snField.Id,
+                snField.DisplayName,
                 $"上次占用：无 → 初始起始号：{initFormatted}",
-                initStartText);
+                initStartText,
+                RequiresManualConfirmation: false,
+                ConfirmationWarningText: null,
+                SuggestedStartText: initStartText);
+        }
+
+        private static string DescribeRuleChangeReasons(TemplateField snField, SerialProgress progress)
+        {
+            var rule = snField.SerialRule!;
+            var reasons = new List<string>();
+            if (!string.Equals(progress.RulePrefixSnapshot ?? string.Empty, rule.Prefix ?? string.Empty, StringComparison.Ordinal))
+            {
+                reasons.Add("前缀修改");
+            }
+
+            if (!string.Equals(progress.RuleSuffixSnapshot ?? string.Empty, rule.Suffix ?? string.Empty, StringComparison.Ordinal))
+            {
+                reasons.Add("后缀修改");
+            }
+
+            if (rule.DigitLength < progress.RuleDigitLengthSnapshot)
+            {
+                reasons.Add("位数缩短");
+            }
+
+            var oldDirection = progress.RuleDirectionSnapshot ?? SerialDirection.Ascending;
+            if (rule.Direction != oldDirection)
+            {
+                reasons.Add("方向变更");
+            }
+
+            var oldRadix = progress.RuleRadixSnapshot ?? 10;
+            if (rule.EffectiveRadix != oldRadix)
+            {
+                reasons.Add("进制变更");
+            }
+
+            if (rule.ResetAt != progress.RuleResetAtSnapshot)
+            {
+                reasons.Add("到达重置值变更");
+            }
+
+            var oldCopiesPerNumber = progress.RuleCopiesPerNumberSnapshot ?? 1;
+            if (rule.EffectiveCopiesPerNumber != oldCopiesPerNumber)
+            {
+                reasons.Add("每序号份数变更");
+            }
+
+            return reasons.Count > 0 ? string.Join("、", reasons) : "规则已变更";
+        }
+
+        public static PrintExecutionPlan BuildDesignerPreviewPlan(
+            LabelTemplate template,
+            TemplateRuntimeState runtimeState,
+            DateTime localNow,
+            IReadOnlyDictionary<string, string>? manualInputs = null)
+        {
+            if (template == null) throw new ArgumentNullException(nameof(template));
+            if (runtimeState == null) throw new ArgumentNullException(nameof(runtimeState));
+
+            var resolvedInputs = manualInputs != null
+                ? new Dictionary<string, string>(manualInputs, StringComparer.Ordinal)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+
+            // In Design Mode, preview reflects configured variable DefaultValue (if present) without mutating LastManualValues.
+            foreach (var mf in template.Fields.Where(f => f.SourceType == FieldSourceType.ManualInput && f.DefaultValue != null))
+            {
+                resolvedInputs[mf.Id] = mf.DefaultValue!;
+            }
+
+            var plan = new PrintExecutionPlan
+            {
+                Mode = PrintMode.SerialIncrement,
+                ResolvedManualInputs = resolvedInputs,
+                SerialCount = 1,
+                CopiesPerSerial = 1,
+                LenientElementResolution = true
+            };
+
+            foreach (var sf in template.Fields.Where(f => f.SourceType == FieldSourceType.SerialNumber && f.SerialRule != null))
+            {
+                var rule = sf.SerialRule!;
+                if (rule.DigitLength < 1 || rule.DigitLength > 18 || !BatchDataExpander.IsSupportedRadix(rule.EffectiveRadix))
+                {
+                    continue;
+                }
+
+                var maxVal = BatchDataExpander.ComputeMaxSerialValue(rule.DigitLength, rule.EffectiveRadix);
+                runtimeState.SerialProgressMap.TryGetValue(sf.Id, out var progress);
+                var defaultState = BatchDataExpander.ResolveDefaultSerialStart(rule, progress, localNow, plan.CopiesPerSerial);
+                var requiresConfirm = SerialRuleChangeEvaluator.RequiresManualConfirmation(sf, runtimeState);
+
+                if (requiresConfirm || defaultState.IsOutOfBounds)
+                {
+                    var safeCandidate = !defaultState.IsOutOfBounds && (!requiresConfirm || !rule.ResetAt.HasValue)
+                        ? defaultState.StartNumber
+                        : rule.InitialStart;
+                    plan.ManualSerialStarts[sf.Id] = Math.Max(0, Math.Min(safeCandidate, maxVal));
+
+                    if (requiresConfirm)
+                    {
+                        var previewConfirmation = SerialRuleChangeEvaluator.CreateConfirmation(sf, runtimeState);
+                        if (previewConfirmation != null)
+                        {
+                            plan.SerialRuleConfirmations[sf.Id] = previewConfirmation;
+                        }
+                    }
+                }
+            }
+
+            return plan;
         }
 
         public static string SanitizeErrorMessage(AutoLabelErrorCode errorCode, string? rawMessage)

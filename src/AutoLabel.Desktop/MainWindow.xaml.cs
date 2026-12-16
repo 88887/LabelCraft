@@ -61,8 +61,18 @@ namespace AutoLabel.Desktop
         private int _inlineEditingElementIndex = -1;
         private bool _isClosingInlineEditor;
 
+        private const int SM_CXSIZEFRAME = 32;
+        private const int SM_CYSIZEFRAME = 33;
+        private const int SM_CXPADDEDBORDER = 92;
+
         [DllImport("user32.dll")]
         private static extern uint GetClipboardSequenceNumber();
+
+        [DllImport("user32.dll")]
+        private static extern int GetSystemMetrics(int nIndex);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern int GetSystemMetricsForDpi(int nIndex, uint dpi);
 
         private sealed class OpenTemplateTab
         {
@@ -125,6 +135,10 @@ namespace AutoLabel.Desktop
         private bool _suppressNextCanvasContextMenu;
         private bool _suppressNextPlacementDoubleClick;
 
+        private readonly Dictionary<string, TextBox> _additionalSerialStartBoxes = new(StringComparer.Ordinal);
+        private readonly HashSet<string> _manuallyEditedSerialFieldIds = new(StringComparer.Ordinal);
+        private string? _primarySerialFieldId;
+        private bool _isSyncingSerialDefaults;
         private int _pendingInlineEditCandidateIndex = -1;
         private CanvasSize _pendingInlineEditSurfaceSize;
         private System.Windows.Threading.DispatcherTimer? _inlineEditDelayTimer;
@@ -232,6 +246,8 @@ namespace AutoLabel.Desktop
             EnsureInitialTabRegistered();
             RefreshTemplateTabsBar();
             SetDesignMode(true);
+            UpdateWindowChromeLayoutState();
+            ApplyWindowActiveVisualState(isActive: true);
             StateChanged += (_, _) => Dispatcher.BeginInvoke(
                 System.Windows.Threading.DispatcherPriority.Loaded,
                 new Action(() =>
@@ -241,6 +257,281 @@ namespace AutoLabel.Desktop
                         RefreshDesignerCanvasZoomLayout();
                     }
                 }));
+        }
+
+        internal int PageSetupOpenAttemptCountForTest { get; private set; }
+        internal int McpSettingsOpenAttemptCountForTest { get; private set; }
+        internal int MigrationOpenAttemptCountForTest { get; private set; }
+        internal int OpenTemplateDialogAttemptCountForTest { get; private set; }
+        internal int SaveAsDialogAttemptCountForTest { get; private set; }
+        internal int PreviewDialogAttemptCountForTest { get; private set; }
+        internal int PrintTriggerAttemptCountForTest { get; private set; }
+
+        internal void SyncWindowChromeStateForTest() => UpdateWindowChromeLayoutState();
+        internal void ApplyWindowActiveVisualStateForTest(bool isActive) => ApplyWindowActiveVisualState(isActive);
+        internal Func<int, uint, int>? SystemMetricForDpiProviderForTest { get; set; }
+        internal void HandleDpiChangedForTest(DpiScale oldDpi, DpiScale newDpi) => OnDpiChanged(oldDpi, newDpi);
+
+        protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+        {
+            base.OnDpiChanged(oldDpi, newDpi);
+            UpdateWindowChromeLayoutState(newDpi);
+        }
+
+        private int GetSystemMetricForDpiSafe(int nIndex, uint dpi)
+        {
+            if (SystemMetricForDpiProviderForTest != null)
+            {
+                return SystemMetricForDpiProviderForTest(nIndex, dpi);
+            }
+
+            if (dpi > 0)
+            {
+                try
+                {
+                    return GetSystemMetricsForDpi(nIndex, dpi);
+                }
+                catch (EntryPointNotFoundException)
+                {
+                    // Fallback for Windows versions predating GetSystemMetricsForDpi (Windows 10 1607).
+                }
+            }
+
+            return GetSystemMetrics(nIndex);
+        }
+
+        internal static Thickness ComputeMaximizedContentCompensation(
+            int cxSizeFramePx,
+            int cySizeFramePx,
+            int cxPaddedBorderPx,
+            double dpiScaleX,
+            double dpiScaleY,
+            Thickness fallbackResizeBorderThickness)
+            => ComputeMaximizedContentCompensation(
+                cxSizeFramePx,
+                cySizeFramePx,
+                cxPaddedBorderPx,
+                cxPaddedBorderPx,
+                dpiScaleX,
+                dpiScaleY,
+                fallbackResizeBorderThickness);
+
+        internal static Thickness ComputeMaximizedContentCompensation(
+            int cxSizeFramePx,
+            int cySizeFramePx,
+            int horizontalPaddedBorderPx,
+            int verticalPaddedBorderPx,
+            double dpiScaleX,
+            double dpiScaleY,
+            Thickness fallbackResizeBorderThickness)
+        {
+            if (cxSizeFramePx <= 0 || cySizeFramePx <= 0 ||
+                horizontalPaddedBorderPx < 0 || verticalPaddedBorderPx < 0 ||
+                !double.IsFinite(dpiScaleX) || dpiScaleX <= 0 ||
+                !double.IsFinite(dpiScaleY) || dpiScaleY <= 0)
+            {
+                return new Thickness(
+                    Math.Max(0.0, fallbackResizeBorderThickness.Left),
+                    Math.Max(0.0, fallbackResizeBorderThickness.Top),
+                    Math.Max(0.0, fallbackResizeBorderThickness.Right),
+                    Math.Max(0.0, fallbackResizeBorderThickness.Bottom));
+            }
+
+            var horizontalDip = (cxSizeFramePx + horizontalPaddedBorderPx) / dpiScaleX;
+            var verticalDip = (cySizeFramePx + verticalPaddedBorderPx) / dpiScaleY;
+            return new Thickness(horizontalDip, verticalDip, horizontalDip, verticalDip);
+        }
+
+        private Thickness ComputeCurrentMaximizedContentCompensation(DpiScale? explicitDpi = null)
+        {
+            var fallback = SystemParameters.WindowResizeBorderThickness;
+            try
+            {
+                var dpi = explicitDpi ?? VisualTreeHelper.GetDpi(this);
+                var dpiX = (uint)Math.Max(1, Math.Round(dpi.PixelsPerInchX));
+                var dpiY = (uint)Math.Max(1, Math.Round(dpi.PixelsPerInchY));
+                var cxSizeFrame = GetSystemMetricForDpiSafe(SM_CXSIZEFRAME, dpiX);
+                var cySizeFrame = GetSystemMetricForDpiSafe(SM_CYSIZEFRAME, dpiY);
+                var horizontalPaddedBorder = GetSystemMetricForDpiSafe(SM_CXPADDEDBORDER, dpiX);
+                var verticalPaddedBorder = dpiY == dpiX
+                    ? horizontalPaddedBorder
+                    : GetSystemMetricForDpiSafe(SM_CXPADDEDBORDER, dpiY);
+                return ComputeMaximizedContentCompensation(
+                    cxSizeFrame,
+                    cySizeFrame,
+                    horizontalPaddedBorder,
+                    verticalPaddedBorder,
+                    dpi.DpiScaleX,
+                    dpi.DpiScaleY,
+                    fallback);
+            }
+            catch
+            {
+                return new Thickness(
+                    Math.Max(0.0, fallback.Left),
+                    Math.Max(0.0, fallback.Top),
+                    Math.Max(0.0, fallback.Right),
+                    Math.Max(0.0, fallback.Bottom));
+            }
+        }
+
+        private void UpdateWindowChromeLayoutState(DpiScale? explicitDpi = null)
+        {
+            var isMaximized = WindowState == WindowState.Maximized;
+            if (RootLayoutGrid != null)
+            {
+                RootLayoutGrid.Margin = isMaximized
+                    ? ComputeCurrentMaximizedContentCompensation(explicitDpi)
+                    : new Thickness(0);
+            }
+
+            if (MaximizeWindowIcon != null)
+            {
+                MaximizeWindowIcon.Visibility = isMaximized ? Visibility.Collapsed : Visibility.Visible;
+            }
+
+            if (RestoreWindowIcon != null)
+            {
+                RestoreWindowIcon.Visibility = isMaximized ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (MaximizeRestoreWindowBtn != null)
+            {
+                MaximizeRestoreWindowBtn.ToolTip = isMaximized ? "向下还原" : "最大化";
+            }
+        }
+
+        private void ApplyWindowActiveVisualState(bool isActive)
+        {
+            if (MergedTitleBar != null)
+            {
+                MergedTitleBar.Background = new SolidColorBrush(
+                    (Color)ColorConverter.ConvertFromString(isActive ? "#FFFFFF" : "#F8FAFC"));
+            }
+
+            if (MergedTitleText != null)
+            {
+                MergedTitleText.Foreground = new SolidColorBrush(
+                    (Color)ColorConverter.ConvertFromString(isActive ? "#475569" : "#94A3B8"));
+            }
+
+            var captionBrush = new SolidColorBrush(
+                (Color)ColorConverter.ConvertFromString(isActive ? "#1E293B" : "#94A3B8"));
+            if (MinimizeWindowBtn != null) MinimizeWindowBtn.Foreground = captionBrush;
+            if (MaximizeRestoreWindowBtn != null) MaximizeRestoreWindowBtn.Foreground = captionBrush;
+            if (CloseWindowBtn != null) CloseWindowBtn.Foreground = captionBrush;
+        }
+
+        private void OnWindowStateChanged(object? sender, EventArgs e)
+        {
+            if (FileMenuPopup != null)
+            {
+                FileMenuPopup.IsOpen = false;
+            }
+            UpdateWindowChromeLayoutState();
+        }
+
+        private void OnWindowActivated(object? sender, EventArgs e)
+        {
+            ApplyWindowActiveVisualState(isActive: true);
+        }
+
+        private void OnMinimizeWindowClick(object sender, RoutedEventArgs e)
+        {
+            WindowState = WindowState.Minimized;
+        }
+
+        private void OnMaximizeRestoreWindowClick(object sender, RoutedEventArgs e)
+        {
+            WindowState = WindowState == WindowState.Maximized
+                ? WindowState.Normal
+                : WindowState.Maximized;
+            UpdateWindowChromeLayoutState();
+        }
+
+        private void OnCloseWindowClick(object sender, RoutedEventArgs e)
+        {
+            Close();
+        }
+
+        private bool _isFileMenuOpen;
+
+        internal bool IsFileMenuOpenForTest => _isFileMenuOpen || (FileMenuPopup != null && FileMenuPopup.IsOpen);
+
+        private void OnFileMenuButtonClick(object sender, RoutedEventArgs e)
+        {
+            if (!_isDesignMode)
+            {
+                CloseFileMenuPopup();
+                return;
+            }
+
+            var nextOpen = !(_isFileMenuOpen || (FileMenuPopup != null && FileMenuPopup.IsOpen));
+            _isFileMenuOpen = nextOpen;
+            if (FileMenuPopup != null)
+            {
+                FileMenuPopup.IsOpen = nextOpen;
+            }
+        }
+
+        private void OnFileMenuPopupClosed(object? sender, EventArgs e)
+        {
+            _isFileMenuOpen = false;
+        }
+
+        private void OnFileMenuPopupPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && (_isFileMenuOpen || FileMenuPopup?.IsOpen == true))
+            {
+                CloseFileMenuPopup();
+                FileMenuBtn?.Focus();
+                e.Handled = true;
+            }
+        }
+
+        private void CloseFileMenuPopup()
+        {
+            _isFileMenuOpen = false;
+            if (FileMenuPopup != null)
+            {
+                FileMenuPopup.IsOpen = false;
+            }
+        }
+
+        private void OnFileMenuOpenTemplateClick(object sender, RoutedEventArgs e)
+        {
+            CloseFileMenuPopup();
+            OnOpenTemplateClick(sender, e);
+        }
+
+        private void OnFileMenuNewTemplateClick(object sender, RoutedEventArgs e)
+        {
+            CloseFileMenuPopup();
+            OnNewTemplateClick(sender, e);
+        }
+
+        private void OnFileMenuSaveTemplateClick(object sender, RoutedEventArgs e)
+        {
+            CloseFileMenuPopup();
+            OnSaveTemplateClick(sender, e);
+        }
+
+        private void OnFileMenuSaveAsTemplateClick(object sender, RoutedEventArgs e)
+        {
+            CloseFileMenuPopup();
+            OnSaveAsTemplateClick(sender, e);
+        }
+
+        private void OnFileMenuMigrationWizardClick(object sender, RoutedEventArgs e)
+        {
+            CloseFileMenuPopup();
+            OnOpenMigrationWizardClick(sender, e);
+        }
+
+        private void OnStatusPageSpecClick(object sender, RoutedEventArgs e)
+        {
+            if (!_isDesignMode) return;
+            OnPageSetupClick(sender, e);
         }
 
         internal int OpenTabCountForTest => _openTabs.Count;
@@ -642,25 +933,196 @@ namespace AutoLabel.Desktop
             }).ToList();
         }
 
+        private int GetCurrentBatchCopiesPerSerial()
+        {
+            return int.TryParse(CopiesPerSerialBox?.Text?.Trim(), out var parsed) && parsed > 0 ? parsed : 1;
+        }
+
         private void RefreshSerialDisplayFromRuntimeState()
         {
             if (_currentLoaded == null) return;
-            var display = DailyPrintWorkbenchService.BuildSerialDisplayState(_currentLoaded.Template, _currentLoaded.RuntimeState, _clock.Now);
-            SerialProgressHint.Text = display.HintText;
-            SerialStartBox.Text = display.DefaultStartText;
-            SerialRuleConfirmedCheck.IsChecked = false;
+            var batchCopies = GetCurrentBatchCopiesPerSerial();
+            var display = DailyPrintWorkbenchService.BuildSerialDisplayState(
+                _currentLoaded.Template,
+                _currentLoaded.RuntimeState,
+                _clock.Now,
+                batchCopies);
 
-            if (display.RequiresManualConfirmation)
+            _isSyncingSerialDefaults = true;
+            try
             {
-                SerialRuleConfirmBanner.Visibility = Visibility.Visible;
-                SerialRuleConfirmText.Text = display.ConfirmationWarningText ?? "流水号规则已变更，打印前请人工核实本次起始号。";
-                SerialProgressHint.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+                SerialProgressHint.Text = display.HintText;
+                SerialStartBox.Text = display.DefaultStartText;
+                SerialRuleConfirmedCheck.IsChecked = false;
+
+                if (display.RequiresManualConfirmation)
+                {
+                    SerialRuleConfirmBanner.Visibility = Visibility.Visible;
+                    SerialRuleConfirmText.Text = display.ConfirmationWarningText ?? "流水号规则已变更，打印前请人工核实本次起始号。";
+                    SerialProgressHint.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+                }
+                else
+                {
+                    SerialRuleConfirmBanner.Visibility = Visibility.Collapsed;
+                    SerialProgressHint.Foreground = new SolidColorBrush(Color.FromRgb(0, 102, 204));
+                }
+
+                _additionalSerialStartBoxes.Clear();
+                _manuallyEditedSerialFieldIds.Clear();
+                _primarySerialFieldId = null;
+                AdditionalSerialFieldsPanel.Children.Clear();
+
+                var fields = display.Fields;
+                if (fields != null && fields.Count > 0)
+                {
+                    _primarySerialFieldId = fields[0].FieldId;
+                }
+
+                if (fields != null && fields.Count > 1)
+                {
+                    SerialStartLabel.Text = $"本次起始号（{fields[0].DisplayName}）";
+                    AdditionalSerialFieldsPanel.Visibility = Visibility.Visible;
+
+                    for (int i = 1; i < fields.Count; i++)
+                    {
+                        var item = fields[i];
+                        var rowBorder = new Border
+                        {
+                            Background = item.RequiresManualConfirmation
+                                ? new SolidColorBrush(Color.FromRgb(255, 251, 235))
+                                : new SolidColorBrush(Color.FromRgb(248, 250, 252)),
+                            BorderBrush = item.RequiresManualConfirmation
+                                ? new SolidColorBrush(Color.FromRgb(252, 211, 77))
+                                : new SolidColorBrush(Color.FromRgb(226, 232, 240)),
+                            BorderThickness = new Thickness(1),
+                            CornerRadius = new CornerRadius(5),
+                            Padding = new Thickness(8, 6, 8, 6),
+                            Margin = new Thickness(0, 0, 0, i < fields.Count - 1 ? 6 : 0)
+                        };
+
+                        var rowStack = new StackPanel();
+                        var labelText = item.RequiresManualConfirmation
+                            ? $"⚠ {item.DisplayName} 起始号（{item.ChangeReasonText ?? "规则已变更"} · 建议 {item.SuggestedStartText ?? "1"}）"
+                            : $"{item.DisplayName} 起始号";
+                        rowStack.Children.Add(new TextBlock
+                        {
+                            Text = labelText,
+                            FontSize = 11,
+                            Foreground = item.RequiresManualConfirmation
+                                ? new SolidColorBrush(Color.FromRgb(146, 64, 14))
+                                : new SolidColorBrush(Color.FromRgb(71, 85, 105)),
+                            FontWeight = item.RequiresManualConfirmation ? FontWeights.SemiBold : FontWeights.Normal,
+                            TextWrapping = TextWrapping.Wrap,
+                            Margin = new Thickness(0, 0, 0, 3)
+                        });
+
+                        var box = new TextBox
+                        {
+                            Text = item.DefaultStartText,
+                            Height = 28,
+                            ToolTip = item.HintText
+                        };
+                        box.TextChanged += OnPrintQuantityInputChanged;
+                        _additionalSerialStartBoxes[item.FieldId] = box;
+
+                        rowStack.Children.Add(box);
+                        rowBorder.Child = rowStack;
+                        AdditionalSerialFieldsPanel.Children.Add(rowBorder);
+                    }
+                }
+                else
+                {
+                    SerialStartLabel.Text = "本次起始号";
+                    AdditionalSerialFieldsPanel.Visibility = Visibility.Collapsed;
+                }
             }
-            else
+            finally
             {
-                SerialRuleConfirmBanner.Visibility = Visibility.Collapsed;
-                SerialProgressHint.Foreground = new SolidColorBrush(Color.FromRgb(0, 102, 204));
+                _isSyncingSerialDefaults = false;
             }
+        }
+
+        private void SyncSerialDefaultsForBatchCopiesChange()
+        {
+            if (_currentLoaded == null || _isSyncingSerialDefaults) return;
+            var batchCopies = GetCurrentBatchCopiesPerSerial();
+            var display = DailyPrintWorkbenchService.BuildSerialDisplayState(
+                _currentLoaded.Template,
+                _currentLoaded.RuntimeState,
+                _clock.Now,
+                batchCopies);
+
+            _isSyncingSerialDefaults = true;
+            try
+            {
+                SerialProgressHint.Text = display.HintText;
+                var fields = display.Fields;
+                if (fields == null || fields.Count == 0)
+                {
+                    return;
+                }
+
+                var first = fields[0];
+                if (!first.RequiresManualConfirmation && !_manuallyEditedSerialFieldIds.Contains(first.FieldId))
+                {
+                    SerialStartBox.Text = first.DefaultStartText;
+                }
+
+                for (int i = 1; i < fields.Count; i++)
+                {
+                    var item = fields[i];
+                    if (_additionalSerialStartBoxes.TryGetValue(item.FieldId, out var box))
+                    {
+                        box.ToolTip = item.HintText;
+                        if (!item.RequiresManualConfirmation && !_manuallyEditedSerialFieldIds.Contains(item.FieldId))
+                        {
+                            box.Text = item.DefaultStartText;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _isSyncingSerialDefaults = false;
+            }
+        }
+
+        private Dictionary<string, string>? CollectAdditionalSerialStartTexts()
+        {
+            if (_additionalSerialStartBoxes.Count == 0)
+            {
+                return null;
+            }
+
+            var result = new Dictionary<string, string>(_additionalSerialStartBoxes.Count, StringComparer.Ordinal);
+            foreach (var kv in _additionalSerialStartBoxes)
+            {
+                result[kv.Key] = kv.Value.Text ?? string.Empty;
+            }
+
+            return result;
+        }
+
+        internal TextBox? GetSerialStartBox(string fieldId)
+        {
+            if (_additionalSerialStartBoxes.TryGetValue(fieldId, out var additionalBox))
+            {
+                return additionalBox;
+            }
+
+            var firstSerial = _currentLoaded?.Template.Fields.FirstOrDefault(f => f.SourceType == FieldSourceType.SerialNumber);
+            if (firstSerial != null && string.Equals(firstSerial.Id, fieldId, StringComparison.Ordinal))
+            {
+                return SerialStartBox;
+            }
+
+            return null;
+        }
+
+        private void OnSerialRuleConfirmChanged(object sender, RoutedEventArgs e)
+        {
+            if (_isBindingTemplate) return;
+            RefreshLivePreview();
         }
 
         internal TextBox? GetManualInputBox(string fieldId)
@@ -2050,54 +2512,57 @@ namespace AutoLabel.Desktop
 
             if (_isDesignMode && _currentLoaded != null)
             {
-                // In Design Mode, preview reflects configured variable DefaultValue (if present) without mutating LastManualValues.
-                foreach (var mf in _currentLoaded.Template.Fields.Where(f => f.SourceType == FieldSourceType.ManualInput && f.DefaultValue != null))
-                {
-                    plan.ResolvedManualInputs[mf.Id] = mf.DefaultValue!;
-                }
-
-                // In Design Mode, provide a safe non-mutating preview start number so designer canvas
-                // always reflects updated serial prefix/suffix/digits even before print-time confirmation.
-                plan.Mode = PrintMode.SerialIncrement;
-                plan.SerialCount = 1;
-                plan.CopiesPerSerial = 1;
-                foreach (var sf in _currentLoaded.Template.Fields.Where(f => f.SourceType == FieldSourceType.SerialNumber && f.SerialRule != null))
-                {
-                    var rule = sf.SerialRule!;
-                    if (rule.DigitLength < 1 || rule.DigitLength > 18) continue;
-                    var maxVal = BatchDataExpander.ComputeMaxSerialValue(rule.DigitLength);
-                    if (_currentLoaded.RuntimeState.SerialProgressMap.TryGetValue(sf.Id, out var prog))
-                    {
-                        if (!BatchDataExpander.ShouldResetSerial(rule, prog, _clock.Now))
-                        {
-                            var nextVal = prog.LastUsedNumber + rule.EffectiveStep;
-                            var candidate = nextVal <= maxVal ? nextVal : Math.Min(rule.InitialStart, maxVal);
-                            plan.ManualSerialStarts[sf.Id] = Math.Max(0, Math.Min(candidate, maxVal));
-                        }
-                        else
-                        {
-                            plan.ManualSerialStarts[sf.Id] = Math.Max(0, Math.Min(rule.InitialStart, maxVal));
-                        }
-                        var previewConfirmation = SerialRuleChangeEvaluator.CreateConfirmation(sf, _currentLoaded.RuntimeState);
-                        if (previewConfirmation != null)
-                        {
-                            plan.SerialRuleConfirmations[sf.Id] = previewConfirmation;
-                        }
-                    }
-                    else
-                    {
-                        plan.ManualSerialStarts[sf.Id] = Math.Max(0, Math.Min(rule.InitialStart, maxVal));
-                    }
-                }
+                return DailyPrintWorkbenchService.BuildDesignerPreviewPlan(
+                    _currentLoaded.Template,
+                    _currentLoaded.RuntimeState,
+                    _clock.Now,
+                    inputs);
             }
             else if (isSerial && _currentLoaded != null)
             {
-                var snField = _currentLoaded.Template.Fields.FirstOrDefault(f => f.SourceType == FieldSourceType.SerialNumber);
-                if (snField != null && long.TryParse(SerialStartBox.Text, out var start))
+                var serialFields = _currentLoaded.Template.Fields
+                    .Where(f => f.SourceType == FieldSourceType.SerialNumber)
+                    .ToList();
+                var additionalStarts = CollectAdditionalSerialStartTexts();
+                var confirmed = SerialRuleConfirmedCheck.IsChecked == true;
+
+                for (int i = 0; i < serialFields.Count; i++)
                 {
-                    plan.ManualSerialStarts[snField.Id] = start;
-                    if (SerialRuleConfirmedCheck.IsChecked == true &&
-                        SerialRuleChangeEvaluator.RequiresManualConfirmation(snField, _currentLoaded.RuntimeState))
+                    var snField = serialFields[i];
+                    string? rawText = null;
+                    if (additionalStarts != null && additionalStarts.TryGetValue(snField.Id, out var perFieldText))
+                    {
+                        rawText = perFieldText;
+                    }
+                    else if (i == 0)
+                    {
+                        rawText = SerialStartBox.Text;
+                    }
+
+                    if (!long.TryParse((rawText ?? string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var start))
+                    {
+                        continue;
+                    }
+
+                    var requiresConfirm = SerialRuleChangeEvaluator.RequiresManualConfirmation(snField, _currentLoaded.RuntimeState);
+                    var isDefaultContinuation = false;
+                    if (!requiresConfirm && snField.SerialRule != null)
+                    {
+                        _currentLoaded.RuntimeState.SerialProgressMap.TryGetValue(snField.Id, out var progress);
+                        var defaultState = BatchDataExpander.ResolveDefaultSerialStart(
+                            snField.SerialRule,
+                            progress,
+                            _clock.Now,
+                            Math.Max(1, plan.CopiesPerSerial));
+                        isDefaultContinuation = start == defaultState.StartNumber;
+                    }
+
+                    if (!isDefaultContinuation)
+                    {
+                        plan.ManualSerialStarts[snField.Id] = start;
+                    }
+
+                    if (confirmed && requiresConfirm)
                     {
                         var confirmation = SerialRuleChangeEvaluator.CreateConfirmation(snField, _currentLoaded.RuntimeState);
                         if (confirmation != null)
@@ -2145,6 +2610,8 @@ namespace AutoLabel.Desktop
             return Math.Max(150, Math.Min(desiredDpi, maxSafeDpi));
         }
 
+        internal ExpandedLabelData? LastPreviewLabelDataForTest { get; private set; }
+
         private void RefreshLivePreview()
         {
             if (_currentLoaded == null) return;
@@ -2160,6 +2627,7 @@ namespace AutoLabel.Desktop
                 var previewDpi = ComputePreviewRenderDpi();
 
                 var first = _expander.Expand(_currentLoaded.Template, _currentLoaded.RuntimeState, plan, _clock).First();
+                LastPreviewLabelDataForTest = first;
                 using var skBitmap = _renderer.RenderLabel(_currentLoaded.Template, first, _currentLoaded.Assets, new AutoLabel.Rendering.RenderOptions
                 {
                     Dpi = previewDpi,
@@ -2206,7 +2674,26 @@ namespace AutoLabel.Desktop
 
         private void OnPrintQuantityInputChanged(object sender, TextChangedEventArgs e)
         {
-            if (_isBindingTemplate || _currentLoaded == null) return;
+            if (_isBindingTemplate || _isSyncingSerialDefaults || _currentLoaded == null) return;
+            if (ReferenceEquals(sender, SerialStartBox) && _primarySerialFieldId != null)
+            {
+                _manuallyEditedSerialFieldIds.Add(_primarySerialFieldId);
+            }
+            else if (sender is TextBox editedBox)
+            {
+                foreach (var kv in _additionalSerialStartBoxes)
+                {
+                    if (ReferenceEquals(kv.Value, editedBox))
+                    {
+                        _manuallyEditedSerialFieldIds.Add(kv.Key);
+                        break;
+                    }
+                }
+            }
+            if (ReferenceEquals(sender, CopiesPerSerialBox))
+            {
+                SyncSerialDefaultsForBatchCopiesChange();
+            }
             RefreshMultiColumnLayoutSchematic();
         }
 
@@ -2235,7 +2722,8 @@ namespace AutoLabel.Desktop
                 SerialStartBox.Text,
                 SerialCountBox.Text,
                 CopiesPerSerialBox.Text,
-                _clock);
+                _clock,
+                CollectAdditionalSerialStartTexts());
 
             LastMultiColumnPreview = preview;
             if (!preview.IsMultiColumn)
@@ -2418,6 +2906,9 @@ namespace AutoLabel.Desktop
 
         private async void OnOpenTemplateClick(object sender, RoutedEventArgs e)
         {
+            OpenTemplateDialogAttemptCountForTest++;
+            if (_suppressModalDialogs) return;
+
             var dlg = new OpenFileDialog
             {
                 Filter = "AutoLabel 模板 (*.albl)|*.albl|所有文件 (*.*)|*.*",
@@ -2548,6 +3039,7 @@ namespace AutoLabel.Desktop
                     _loadedDesignFingerprint = previousFingerprint;
                     _templateSessionVersion = previousSessionVersion;
                     Title = previousTitle;
+                    if (MergedTitleText != null) MergedTitleText.Text = previousTitle;
                     if (_currentLoaded != null) BindLoadedTemplateToUi();
                 }
 
@@ -2565,6 +3057,7 @@ namespace AutoLabel.Desktop
                     _loadedDesignFingerprint = previousFingerprint;
                     _templateSessionVersion = previousSessionVersion;
                     Title = previousTitle;
+                    if (MergedTitleText != null) MergedTitleText.Text = previousTitle;
                     if (_currentLoaded != null) BindLoadedTemplateToUi();
                 }
 
@@ -2675,6 +3168,9 @@ namespace AutoLabel.Desktop
         private async void OnSaveAsTemplateClick(object sender, RoutedEventArgs e)
         {
             if (!_isDesignMode || _currentLoaded == null) return;
+            SaveAsDialogAttemptCountForTest++;
+            if (_suppressModalDialogs) return;
+
             var defaultDir = ResolveDefaultTemplateDirectory();
             var rawName = string.IsNullOrWhiteSpace(_currentLoaded.Template.Name) ? "template" : _currentLoaded.Template.Name.Trim();
             foreach (var invalid in Path.GetInvalidFileNameChars())
@@ -2775,6 +3271,7 @@ namespace AutoLabel.Desktop
 
         private void OnOpenMcpSettingsClick(object sender, RoutedEventArgs e)
         {
+            McpSettingsOpenAttemptCountForTest++;
             if (_suppressModalDialogs)
             {
                 return;
@@ -2903,6 +3400,21 @@ namespace AutoLabel.Desktop
             DesignerPanel.Visibility = designMode ? Visibility.Visible : Visibility.Collapsed;
 
             var vis = designMode ? Visibility.Visible : Visibility.Collapsed;
+            var dailyVis = designMode ? Visibility.Collapsed : Visibility.Visible;
+            if (!designMode)
+            {
+                CloseFileMenuPopup();
+            }
+
+            if (TitleBarDividerDaily != null) TitleBarDividerDaily.Visibility = dailyVis;
+            if (DailyOpenTemplateBtn != null) DailyOpenTemplateBtn.Visibility = dailyVis;
+
+            if (FileMenuHost != null) FileMenuHost.Visibility = vis;
+            if (FileMenuBtn != null) FileMenuBtn.Visibility = vis;
+            if (SaveTemplateMenuBtn != null) SaveTemplateMenuBtn.Visibility = vis;
+            if (TitleBarDividerUndo != null) TitleBarDividerUndo.Visibility = vis;
+            if (TitleBarDividerConfig != null) TitleBarDividerConfig.Visibility = vis;
+
             NewTemplateBtn.Visibility = vis;
             SaveTemplateBtn.Visibility = vis;
             SaveAsBtn.Visibility = vis;
@@ -2914,6 +3426,15 @@ namespace AutoLabel.Desktop
             if (DesignerPreviewBtn != null) DesignerPreviewBtn.Visibility = vis;
             if (DesignerPrintBtn != null) DesignerPrintBtn.Visibility = vis;
             if (NewTabQuickBtn != null) NewTabQuickBtn.Visibility = vis;
+
+            if (StatusPageSpecBtn != null)
+            {
+                StatusPageSpecBtn.IsEnabled = designMode;
+                StatusPageSpecBtn.Cursor = designMode ? Cursors.Hand : Cursors.Arrow;
+                StatusPageSpecBtn.ToolTip = designMode
+                    ? "点击打开页面与偏移设置"
+                    : "当前模板纸张规格（日常打印模式下只读）";
+            }
 
             ModeBadgeText.Text = designMode ? "模板设计模式" : "日常打印模式";
             ToggleModeBtn.Content = designMode ? "返回日常打印" : "进入设计模式";
@@ -3126,7 +3647,7 @@ namespace AutoLabel.Desktop
 
         private void UpdateWindowTitle()
         {
-            var modeLabel = _isDesignMode ? "模板设计模式" : "日常打印模式";
+            var modeLabel = _isDesignMode ? "模板设计" : "日常打印";
             string docLabel;
             if (!string.IsNullOrWhiteSpace(_currentFilePath))
             {
@@ -3142,10 +3663,15 @@ namespace AutoLabel.Desktop
             }
             else
             {
-                docLabel = "内部标签条码软件";
+                docLabel = "空白模板";
             }
 
-            Title = $"AutoLabel — {docLabel} [{modeLabel}]";
+            var compactTitle = $"{docLabel} · {modeLabel}";
+            Title = compactTitle;
+            if (MergedTitleText != null)
+            {
+                MergedTitleText.Text = compactTitle;
+            }
         }
 
         private void CancelPendingInlineTextEdit()
@@ -3860,7 +4386,9 @@ namespace AutoLabel.Desktop
                 SerialCountBox.Text,
                 CopiesPerSerialBox.Text,
                 _currentLoaded.RuntimeState,
-                SerialRuleConfirmedCheck.IsChecked == true);
+                SerialRuleConfirmedCheck.IsChecked == true,
+                _clock.Now,
+                CollectAdditionalSerialStartTexts());
             if (!validated.IsValid || validated.Plan == null)
             {
                 var safeMsg = DailyPrintWorkbenchService.SanitizeErrorMessage(validated.ErrorCode, validated.ErrorMessage);
@@ -3871,7 +4399,9 @@ namespace AutoLabel.Desktop
 
             try
             {
-                var expanded = _expander.Expand(_currentLoaded.Template, _currentLoaded.RuntimeState, validated.Plan, SystemClock.Instance).ToList();
+                var expanded = _expander.Expand(_currentLoaded.Template, _currentLoaded.RuntimeState, validated.Plan, _clock).ToList();
+                PreviewDialogAttemptCountForTest++;
+                if (_suppressModalDialogs) return;
                 var win = new SerialPreviewWindow(_currentLoaded.Template, expanded, _currentLoaded.Assets, _renderer) { Owner = this };
                 win.ShowDialog();
             }
@@ -3885,6 +4415,7 @@ namespace AutoLabel.Desktop
         private async void OnPrintClick(object sender, RoutedEventArgs e)
         {
             if (_isPrinting) return;
+            PrintTriggerAttemptCountForTest++;
             try
             {
                 if (_isDesignMode && !_suppressModalDialogs && _currentLoaded != null)
@@ -4057,7 +4588,9 @@ namespace AutoLabel.Desktop
                     SerialCountBox.Text,
                     CopiesPerSerialBox.Text,
                     _currentLoaded.RuntimeState,
-                    SerialRuleConfirmedCheck.IsChecked == true);
+                    SerialRuleConfirmedCheck.IsChecked == true,
+                    _clock.Now,
+                    CollectAdditionalSerialStartTexts());
 
                 var selectedPrinter = PrinterCombo.SelectedItem as string ?? string.Empty;
                 var currentMedia = !string.IsNullOrWhiteSpace(selectedPrinter)
@@ -4403,10 +4936,24 @@ namespace AutoLabel.Desktop
                 card.ErrorCode == AutoLabelErrorCode.SerialConfirmationRequired ||
                 (card.ErrorCode == AutoLabelErrorCode.QuantityInvalid && ModeSerialRadio.IsChecked == true))
             {
-                SerialStartBox.Focus();
-                SerialStartBox.SelectAll();
-                StatusBarText.Text = "已定位到输入项：本次起始号";
-                return SerialStartBox;
+                TextBox targetSerialBox = SerialStartBox;
+                if (!string.IsNullOrWhiteSpace(card.TargetFieldName) && _currentLoaded != null)
+                {
+                    var matchedField = _currentLoaded.Template.Fields.FirstOrDefault(f =>
+                        f.SourceType == FieldSourceType.SerialNumber &&
+                        string.Equals(f.DisplayName, card.TargetFieldName, StringComparison.Ordinal));
+                    if (matchedField != null)
+                    {
+                        targetSerialBox = GetSerialStartBox(matchedField.Id) ?? SerialStartBox;
+                    }
+                }
+
+                targetSerialBox.Focus();
+                targetSerialBox.SelectAll();
+                StatusBarText.Text = !string.IsNullOrWhiteSpace(card.TargetFieldName)
+                    ? $"已定位到输入项：{card.TargetFieldName} 起始号"
+                    : "已定位到输入项：本次起始号";
+                return targetSerialBox;
             }
 
             if (!string.IsNullOrWhiteSpace(card.TargetElementId) && _currentLoaded != null)
@@ -4531,6 +5078,12 @@ namespace AutoLabel.Desktop
         private void OnPageSetupClick(object sender, RoutedEventArgs e)
         {
             if (!_isDesignMode || _currentLoaded == null) return;
+            PageSetupOpenAttemptCountForTest++;
+            if (_suppressModalDialogs)
+            {
+                return;
+            }
+
             var dlg = CreatePageSetupDialog();
             dlg.Owner = this;
             if (dlg.ShowDialog() == true)
@@ -4546,6 +5099,12 @@ namespace AutoLabel.Desktop
         private async void OnOpenMigrationWizardClick(object sender, RoutedEventArgs e)
         {
             if (!_isDesignMode) return;
+            MigrationOpenAttemptCountForTest++;
+            if (_suppressModalDialogs)
+            {
+                return;
+            }
+
             var dlg = CreateMigrationWizardDialog();
             dlg.Owner = this;
             if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.GeneratedOutputPath))
@@ -6579,202 +7138,211 @@ namespace AutoLabel.Desktop
 
         private void HandleWindowDeactivated()
         {
+            CloseFileMenuPopup();
+            ApplyWindowActiveVisualState(isActive: false);
             if (!_isSelectingPlacementImage && _pendingPlacementTool != CanvasPlacementTool.None)
             {
                 CancelPendingPlacement(updateStatus: false);
             }
         }
 
+        internal bool DispatchWindowShortcutForTest(Key key, ModifierKeys mods = ModifierKeys.None)
+            => HandleWindowKeyShortcut(this, new RoutedEventArgs(), key, Key.None, mods, textFocused: false);
+
         private void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
-            var mods = Keyboard.Modifiers;
-            var textFocused = IsTextInputFocused();
-
-            // 1. Function keys (work globally)
-            if (e.Key == Key.F5 && mods == ModifierKeys.None)
+            if (e.Key == Key.Escape && (_isFileMenuOpen || FileMenuPopup?.IsOpen == true))
             {
+                CloseFileMenuPopup();
+                FileMenuBtn?.Focus();
                 e.Handled = true;
-                OnPreviewClick(sender, e);
                 return;
             }
 
-            if (e.Key == Key.F9 && mods == ModifierKeys.None)
+            if (HandleWindowKeyShortcut(sender, e, e.Key, e.SystemKey, Keyboard.Modifiers, IsTextInputFocused()))
             {
                 e.Handled = true;
+            }
+        }
+
+        private bool HandleWindowKeyShortcut(object sender, RoutedEventArgs e, Key key, Key systemKey, ModifierKeys mods, bool textFocused)
+        {
+            if (key == Key.Escape && (_isFileMenuOpen || FileMenuPopup?.IsOpen == true))
+            {
+                CloseFileMenuPopup();
+                FileMenuBtn?.Focus();
+                return true;
+            }
+
+            // 1. Function keys (work globally)
+            if (key == Key.F5 && mods == ModifierKeys.None)
+            {
+                OnPreviewClick(sender, e);
+                return true;
+            }
+
+            if (key == Key.F9 && mods == ModifierKeys.None)
+            {
                 if (!_isPrinting) OnPrintClick(sender, e);
-                return;
+                return true;
             }
 
             // 2. Standard Windows Ctrl+Shift shortcuts
             if (mods == (ModifierKeys.Control | ModifierKeys.Shift))
             {
-                if (_isDesignMode && e.Key == Key.S)
+                if (_isDesignMode && key == Key.S)
                 {
-                    e.Handled = true;
                     OnSaveAsTemplateClick(sender, e);
-                    return;
+                    return true;
                 }
-                if (_isDesignMode && !textFocused && e.Key == Key.Z && _undoRedo.CanRedo)
+                if (_isDesignMode && !textFocused && key == Key.Z && _undoRedo.CanRedo)
                 {
-                    e.Handled = true;
                     OnRedoClick(sender, e);
-                    return;
+                    return true;
                 }
-                if (e.Key == Key.Tab && _openTabs.Count > 1)
+                if (key == Key.Tab && _openTabs.Count > 1)
                 {
-                    e.Handled = true;
                     SwitchToTab((_activeTabIndex - 1 + _openTabs.Count) % _openTabs.Count);
-                    return;
+                    return true;
                 }
             }
 
             // 3. Standard Windows Ctrl shortcuts (file, print, tab management — work even when input focused)
             if (mods == ModifierKeys.Control)
             {
-                if (e.Key == Key.O)
+                if (key == Key.O)
                 {
-                    e.Handled = true;
                     OnOpenTemplateClick(sender, e);
-                    return;
+                    return true;
                 }
-                if (e.Key == Key.P)
+                if (key == Key.P)
                 {
-                    e.Handled = true;
                     if (!_isPrinting) OnPrintClick(sender, e);
-                    return;
+                    return true;
                 }
-                if (e.Key == Key.W && _openTabs.Count > 0 && _activeTabIndex >= 0)
+                if (key == Key.W && _openTabs.Count > 0 && _activeTabIndex >= 0)
                 {
-                    e.Handled = true;
                     CloseTab(_activeTabIndex);
-                    return;
+                    return true;
                 }
-                if (e.Key == Key.Tab && _openTabs.Count > 1)
+                if (key == Key.Tab && _openTabs.Count > 1)
                 {
-                    e.Handled = true;
                     SwitchToTab((_activeTabIndex + 1) % _openTabs.Count);
-                    return;
+                    return true;
                 }
-                if (_isDesignMode && e.Key == Key.N)
+                if (_isDesignMode && key == Key.N)
                 {
-                    e.Handled = true;
                     OnNewTemplateClick(sender, e);
-                    return;
+                    return true;
                 }
-                if (_isDesignMode && e.Key == Key.S)
+                if (_isDesignMode && key == Key.S)
                 {
-                    e.Handled = true;
                     OnSaveTemplateClick(sender, e);
-                    return;
+                    return true;
                 }
             }
 
             // 4. Design-mode canvas & formatting shortcuts (only when NOT typing in a text box)
-            if (!_isDesignMode) return;
+            if (!_isDesignMode) return false;
 
-            if (mods == ModifierKeys.Alt && (e.SystemKey == Key.Enter || e.Key == Key.Enter))
+            if (mods == ModifierKeys.Alt && (systemKey == Key.Enter || key == Key.Enter))
             {
-                e.Handled = true;
                 OpenSelectedElementPropertiesDialog();
-                return;
+                return true;
             }
 
-            if (e.Key == Key.Escape && _pendingPlacementTool != CanvasPlacementTool.None)
+            if (key == Key.Escape && _pendingPlacementTool != CanvasPlacementTool.None)
             {
-                e.Handled = true;
                 CancelPendingPlacement(updateStatus: true);
-                return;
+                return true;
             }
 
-            if (e.Key == Key.Escape && _canvasInteraction.IsInteracting)
+            if (key == Key.Escape && _canvasInteraction.IsInteracting)
             {
-                e.Handled = true;
                 CancelActiveCanvasInteraction();
-                return;
+                return true;
             }
 
-            if (textFocused) return;
+            if (textFocused) return false;
 
-            if (e.Key == Key.Delete && mods == ModifierKeys.None)
+            if (key == Key.Delete && mods == ModifierKeys.None)
             {
-                if (TryHandleDesignerDeleteKey(isTextInputFocused: false))
-                {
-                    e.Handled = true;
-                }
-                return;
+                return TryHandleDesignerDeleteKey(isTextInputFocused: false);
             }
 
             // Arrow-key precision nudge (0.5 mm; Shift+Arrow = 0.1 mm)
             if (mods == ModifierKeys.None || mods == ModifierKeys.Shift)
             {
                 var step = mods == ModifierKeys.Shift ? 0.1 : 0.5;
-                if (e.Key == Key.Left && TryNudgeSelectedElements(-step, 0)) { e.Handled = true; return; }
-                if (e.Key == Key.Right && TryNudgeSelectedElements(step, 0)) { e.Handled = true; return; }
-                if (e.Key == Key.Up && TryNudgeSelectedElements(0, -step)) { e.Handled = true; return; }
-                if (e.Key == Key.Down && TryNudgeSelectedElements(0, step)) { e.Handled = true; return; }
+                if (key == Key.Left && TryNudgeSelectedElements(-step, 0)) return true;
+                if (key == Key.Right && TryNudgeSelectedElements(step, 0)) return true;
+                if (key == Key.Up && TryNudgeSelectedElements(0, -step)) return true;
+                if (key == Key.Down && TryNudgeSelectedElements(0, step)) return true;
             }
 
             if (mods == ModifierKeys.Control)
             {
-                if (e.Key == Key.A && SelectAllCanvasElements())
+                if (key == Key.A && SelectAllCanvasElements())
                 {
-                    e.Handled = true;
+                    return true;
                 }
-                else if (e.Key == Key.C && TryHandleDesignerCopyKey(isTextInputFocused: false))
+                else if (key == Key.C && TryHandleDesignerCopyKey(isTextInputFocused: false))
                 {
-                    e.Handled = true;
+                    return true;
                 }
-                else if (e.Key == Key.X && TryHandleDesignerCutKey(isTextInputFocused: false))
+                else if (key == Key.X && TryHandleDesignerCutKey(isTextInputFocused: false))
                 {
-                    e.Handled = true;
+                    return true;
                 }
-                else if (e.Key == Key.V && TryHandleDesignerPasteKey(isTextInputFocused: false))
+                else if (key == Key.V && TryHandleDesignerPasteKey(isTextInputFocused: false))
                 {
-                    e.Handled = true;
+                    return true;
                 }
-                else if (e.Key == Key.Z && _undoRedo.CanUndo)
+                else if (key == Key.Z && _undoRedo.CanUndo)
                 {
-                    e.Handled = true;
                     OnUndoClick(sender, e);
+                    return true;
                 }
-                else if (e.Key == Key.Y && _undoRedo.CanRedo)
+                else if (key == Key.Y && _undoRedo.CanRedo)
                 {
-                    e.Handled = true;
                     OnRedoClick(sender, e);
+                    return true;
                 }
-                else if (e.Key == Key.B && QuickBoldToggle != null && QuickBoldToggle.IsEnabled)
+                else if (key == Key.B && QuickBoldToggle != null && QuickBoldToggle.IsEnabled)
                 {
-                    e.Handled = true;
                     QuickBoldToggle.IsChecked = QuickBoldToggle.IsChecked != true;
                     OnQuickBoldClick(sender, e);
+                    return true;
                 }
-                else if (e.Key == Key.I && QuickItalicToggle != null && QuickItalicToggle.IsEnabled)
+                else if (key == Key.I && QuickItalicToggle != null && QuickItalicToggle.IsEnabled)
                 {
-                    e.Handled = true;
                     QuickItalicToggle.IsChecked = QuickItalicToggle.IsChecked != true;
                     OnQuickItalicClick(sender, e);
+                    return true;
                 }
-                else if (e.Key == Key.R && QuickRotate90Btn != null && QuickRotate90Btn.IsEnabled)
+                else if (key == Key.R && QuickRotate90Btn != null && QuickRotate90Btn.IsEnabled)
                 {
-                    e.Handled = true;
                     OnQuickRotate90Click(sender, e);
+                    return true;
                 }
-                else if (e.Key == Key.OemPlus || e.Key == Key.Add)
+                else if (key == Key.OemPlus || key == Key.Add)
                 {
-                    e.Handled = true;
                     OnZoomInClick(sender, e);
+                    return true;
                 }
-                else if (e.Key == Key.OemMinus || e.Key == Key.Subtract)
+                else if (key == Key.OemMinus || key == Key.Subtract)
                 {
-                    e.Handled = true;
                     OnZoomOutClick(sender, e);
+                    return true;
                 }
-                else if (e.Key == Key.D0 || e.Key == Key.NumPad0)
+                else if (key == Key.D0 || key == Key.NumPad0)
                 {
-                    e.Handled = true;
                     OnZoom100Click(sender, e);
+                    return true;
                 }
             }
+
+            return false;
         }
     }
 }

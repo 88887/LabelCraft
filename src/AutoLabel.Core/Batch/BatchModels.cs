@@ -58,12 +58,21 @@ namespace AutoLabel.Core.Batch
         public string RulePrefix { get; set; } = string.Empty;
         public string RuleSuffix { get; set; } = string.Empty;
         public int RuleDigitLength { get; set; }
+        public AutoLabel.Core.Models.SerialDirection RuleDirection { get; set; } = AutoLabel.Core.Models.SerialDirection.Ascending;
+        public int RuleRadix { get; set; } = 10;
+        public long? RuleResetAt { get; set; }
+        public int RuleCopiesPerNumber { get; set; } = 1;
 
         public long ProgressLastUsedNumber { get; set; }
         public string ProgressRulePrefixSnapshot { get; set; } = string.Empty;
         public string ProgressRuleSuffixSnapshot { get; set; } = string.Empty;
         public int ProgressRuleDigitLengthSnapshot { get; set; }
         public bool ProgressRequiresManualConfirmation { get; set; }
+        public int? ProgressCopiesUsed { get; set; }
+        public AutoLabel.Core.Models.SerialDirection? ProgressRuleDirectionSnapshot { get; set; }
+        public int? ProgressRuleRadixSnapshot { get; set; }
+        public long? ProgressRuleResetAtSnapshot { get; set; }
+        public int? ProgressRuleCopiesPerNumberSnapshot { get; set; }
     }
 
     public sealed class ExpandedLabelData
@@ -73,8 +82,14 @@ namespace AutoLabel.Core.Batch
         public Dictionary<string, string> FieldValues { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
         public Dictionary<string, long> SerialNumbersUsed { get; set; } = new Dictionary<string, long>(StringComparer.Ordinal);
 
+        /// <summary>T2.7-P2 (Scheme 2): copies consumed for the current serial number on this logical label, keyed by field Id.</summary>
+        public Dictionary<string, int> SerialCopiesUsed { get; set; } = new Dictionary<string, int>(StringComparer.Ordinal);
+
         /// <summary>Final content per text/barcode element Id (REQ-DES-07~09); computed strictly during expansion.</summary>
         public Dictionary<string, string> ElementValues { get; set; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        /// <summary>T2.8-P2: per-segment final post-suppression strings keyed by element Id (used for barcode segmented HRI).</summary>
+        public Dictionary<string, IReadOnlyList<string>> ElementSegmentValues { get; set; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
     }
 
     public sealed class PrintRow
