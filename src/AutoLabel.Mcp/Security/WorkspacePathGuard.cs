@@ -10,7 +10,9 @@ namespace AutoLabel.Mcp.Security
     public interface IWorkspacePathGuard
     {
         bool IsConfigured { get; }
+        string? CanonicalRoot { get; }
         string ResolveAndValidatePath(string? requestedPath, bool requireExistingFile = false);
+        FileStream OpenVerifiedReadOnlySource(string? requestedPath, out string verifiedCanonicalPath);
     }
 
     /// <summary>
@@ -165,6 +167,154 @@ namespace AutoLabel.Mcp.Security
             }
 
             return canonicalCandidate;
+        }
+
+        /// <summary>
+        /// Opens an existing source file in handle-bound read-only mode (GENERIC_READ, FILE_SHARE_READ only —
+        /// excluding FILE_SHARE_WRITE and FILE_SHARE_DELETE — with FILE_FLAG_OPEN_REPARSE_POINT),
+        /// then validates on the opened handle itself that it is a regular non-reparse file with NumberOfLinks <= 1
+        /// whose final normalized path remains strictly inside the canonical NTFS workspace root.
+        /// Eliminates the post-validation TOCTOU window between path verification and file read.
+        /// </summary>
+        public FileStream OpenVerifiedReadOnlySource(string? requestedPath, out string verifiedCanonicalPath)
+        {
+            var safePath = ResolveAndValidatePath(requestedPath, requireExistingFile: true);
+            if (_canonicalRoot == null || _canonicalRootWithSeparator == null)
+            {
+                throw new AutoLabelException(_initErrorCode, _initErrorMessage);
+            }
+
+            var handle = CreateFileW(
+                safePath,
+                GENERIC_READ,
+                FILE_SHARE_READ,
+                IntPtr.Zero,
+                OPEN_EXISTING,
+                FILE_FLAG_OPEN_REPARSE_POINT,
+                IntPtr.Zero);
+
+            if (handle.IsInvalid)
+            {
+                var err = Marshal.GetLastWin32Error();
+                handle.Dispose();
+                if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.TemplateNotFound,
+                        "模板文件不存在或无法访问。");
+                }
+
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.SerialStateWriteFailed,
+                    "无法以只读受保护方式打开源文件，已拒绝访问。");
+            }
+
+            try
+            {
+                if (!GetFileInformationByHandle(handle, out var info))
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.SerialStateWriteFailed,
+                        "无法确认已打开源文件的属性与硬链接状态，已拒绝访问。");
+                }
+
+                if ((info.FileAttributes & (uint)FileAttributes.Directory) != 0)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        "目标路径指向目录而非文件。");
+                }
+
+                if ((info.FileAttributes & (uint)FileAttributes.ReparsePoint) != 0)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        "拒绝访问符号链接或重解析点文件。");
+                }
+
+                if (info.NumberOfLinks > 1)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.SerialStateWriteFailed,
+                        "拒绝访问存在多个硬链接的源文件。");
+                }
+
+                var finalPath = ResolveFinalPathByHandle(handle);
+
+                // Re-verify root and final path chain for reparse points, whitelist membership, and fixed NTFS.
+                if (!Directory.Exists(_canonicalRoot))
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        "工作区根目录不存在或不可访问。");
+                }
+                ValidateNoReparsePointsInChain(_canonicalRoot);
+                ValidateNoReparsePointsInChain(finalPath);
+
+                if (string.Equals(
+                        finalPath.TrimEnd(Path.DirectorySeparatorChar),
+                        _canonicalRoot.TrimEnd(Path.DirectorySeparatorChar),
+                        StringComparison.OrdinalIgnoreCase) ||
+                    !finalPath.StartsWith(_canonicalRootWithSeparator, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        "已打开源文件的最终路径超出允许的工作区根目录范围，已拒绝访问。");
+                }
+
+                ValidateLocalFixedNtfs(finalPath);
+
+                verifiedCanonicalPath = finalPath;
+                return new FileStream(handle, FileAccess.Read);
+            }
+            catch
+            {
+                handle.Dispose();
+                throw;
+            }
+        }
+
+        private static string ResolveFinalPathByHandle(SafeFileHandle handle)
+        {
+            var sb = new StringBuilder(512);
+            var len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+            if (len == 0)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.SerialStateWriteFailed,
+                    "无法确认已打开源文件的最终规范路径，已拒绝访问。");
+            }
+
+            if (len >= sb.Capacity)
+            {
+                sb.EnsureCapacity((int)len + 2);
+                len = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, FILE_NAME_NORMALIZED | VOLUME_NAME_DOS);
+                if (len == 0 || len >= sb.Capacity)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.SerialStateWriteFailed,
+                        "无法确认已打开源文件的最终规范路径，已拒绝访问。");
+                }
+            }
+
+            var raw = sb.ToString(0, (int)len);
+            if (raw.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ||
+                raw.StartsWith(@"\\?\Volume{", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    "拒绝访问网络共享或非本机驱动器卷路径。");
+            }
+
+            if (raw.StartsWith(@"\\?\", StringComparison.Ordinal) &&
+                raw.Length >= 6 &&
+                char.IsLetter(raw[4]) &&
+                raw[5] == ':')
+            {
+                raw = raw.Substring(4);
+            }
+
+            return Path.GetFullPath(raw);
         }
 
         private static void ValidateRawPathSyntax(string path, bool isRoot)
@@ -382,6 +532,7 @@ namespace AutoLabel.Mcp.Security
         private const uint INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF;
         private const int ERROR_FILE_NOT_FOUND = 2;
         private const int ERROR_PATH_NOT_FOUND = 3;
+        private const uint GENERIC_READ = 0x80000000;
         private const uint FILE_READ_ATTRIBUTES = 0x0080;
         private const uint FILE_SHARE_READ = 0x00000001;
         private const uint FILE_SHARE_WRITE = 0x00000002;
@@ -389,6 +540,8 @@ namespace AutoLabel.Mcp.Security
         private const uint OPEN_EXISTING = 3;
         private const uint FILE_FLAG_BACKUP_SEMANTICS = 0x02000000;
         private const uint FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000;
+        private const uint FILE_NAME_NORMALIZED = 0x0;
+        private const uint VOLUME_NAME_DOS = 0x0;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct FILETIME
@@ -433,5 +586,12 @@ namespace AutoLabel.Mcp.Security
         private static extern bool GetFileInformationByHandle(
             SafeFileHandle hFile,
             out BY_HANDLE_FILE_INFORMATION lpFileInformation);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern uint GetFinalPathNameByHandleW(
+            SafeFileHandle hFile,
+            StringBuilder lpszFilePath,
+            uint cchFilePath,
+            uint dwFlags);
     }
 }

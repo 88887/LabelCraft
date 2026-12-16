@@ -44,6 +44,7 @@
 | **T3.5** | SDK 预览图与缩略图 | `AutoLabel.Sdk` | 单张 PNG、等比缩小、严格/非严格校验、只读并发及双目标 | T1.2, T3.1, T3.2, T3.4 | `TC-SDK-13`~`16` |
 | **T3.6** | MCP 标签服务 | `AutoLabel.Mcp` / `AutoLabel.Mcp.Tests` | stdio 七工具、PNG image、白名单、并发安全保存及复用打印流水线 | T1.2, T1.3, T1.5, T1.7, T1.8 | `TC-MCP-01`~`08` |
 | **T3.7** | 桌面端 MCP 状态与开关（`UI-09`） | `AutoLabel.Core` / `AutoLabel.Mcp` / `AutoLabel.Desktop` / `Tests` | 内嵌本机 `127.0.0.1` Streamable HTTP MCP 承载、默认关闭与 `config.json` 持久化兼容、双模式顶部状态徽章与 `UI-09` 设置弹窗启停、stdio 零回归 | T2.1-RC2, T3.6 | `TC-MCP-09`~`12` |
+| **T3.8** | MCP BarTender 转换功能 | `AutoLabel.Core/Migration`、`AutoLabel.Mcp`、Desktop 薄封装 | 只读分析与直接生成草稿、PNG 和风险；双通道安全与 UI-07 回归 | T1.2, T1.3, T1.5, T3.6, T3.7, T4.3 现有迁移服务 | `TC-MCP-13`~`15` |
 
 ## M4：实机多型号验收与迁移辅助（1~2 周）
 
@@ -309,3 +310,32 @@ L3。用户选 A 并追加「每个子任务也统计出来」。本次由主线
 | T3.7-d / — / M3 / P0 | REQ-MCP-01~05、REQ-SDK-01；依赖 `T3.7-a`~`c` | 验证、手册草稿同步与独立复核：执行 `Core.Tests`、`Mcp.Tests`、`Desktop.Tests`、`Rendering.Tests` 及 `Sdk.Net472Tests`（x64 & x86）自动化回归；同步 `user-manual.md` 与 `deployment-and-migration.md` 草稿并运行 `scripts/check-docs.ps1` 确认 0 issues；提交与实现分离的独立复核并逐项闭环意见；Windows 10/11 交互实窗、物理热敏打印机实打、跨会话/两机及独立整体 `TC-E2E-01/02` 按实际环境分别记录，未执行不得标为完成 | `TC-MCP-09`~`12`、`TC-MCP-01`~`08`、`TC-SDK-12/16`；实窗/实机/`TC-E2E-01/02` 单列 |
 
 - **文档同步评估登记（workflow §6）**：① 需求 `prd.md`：已同步（新增 `REQ-MCP-05`）；② 架构 `architecture.md`：已同步（补充 §1.2.1 HTTP 承载与宿主生命周期、§2.2 `config.json` `mcp` 节点），`ADR-0006` 保持 T3.6 stdio 决策基线；③ UI 设计 `ui-coverage.md`：已同步（登记 `UI-09` Stitch 原图）；④ 计划/案例/追溯 `task-plan.md`/`test-cases.md`/`traceability.md`：本次开发前拆解同步；⑤ 交付手册 `user-manual.md`/`deployment-and-migration.md`：开发阶段待同步（`sdk-guide.md` 无影响，SDK 契约未变）；⑥ 术语与参考资料 `CONTEXT.md`/`docs/reference/`：无影响（无新增业务概念，不改原始参考样本）；⑦ 执行记录与状态三件套：由主线按阶段回写。
+
+
+<a id="t3-8"></a>
+### T3.8 MCP BarTender 转换功能（2026-12-15，已实现与 R5 独立复核通过，待验证）
+
+- **确认及分级**：L3，跨模块与迁移安全；用户于 2026-12-15 确认选项 2：调用直接转换，无 `confirmRisksAndSerial`。已完成实现、全量自动化回归、交付手册草稿同步及 Codex 6.1 Terra (Medium) R1～R5 独立复核（最终 0 阻断通过），证据见 [exec-2026-12-15-t3-8.md](../testing/executions/exec-2026-12-15-t3-8.md)；Windows 10、无 BarTender 冷机、跨会话/两机、物理实打及整体 `TC-E2E-01/02` 待验证。
+- **需求与依赖**：`REQ-MCP-06`，依赖 T3.6/T3.7 双通道与路径防护、Core 仓储锁及原子保存、渲染管线和现有 `UI-07` 迁移服务。无 SDK、容器格式或 UI 变更。
+
+| 子项 / 阶段 | 范围与依赖 | 验收与案例 |
+| --- | --- | --- |
+| T3.8-a / 共享核心 | 下沉无 UI 的 BTXML 分析、BarTender 2016 SDK 只读临时副本探针与草稿构造至 `AutoLabel.Core/Migration`，保持 netstandard2.0；Desktop 保留薄封装 | 源不变，无 SDK 时诚实降级，UI-07 行为及既有测试不变；`TC-MCP-13/15` |
+| T3.8-b / MCP | 基于 a 扩展两个工具和 schema，stdio 与 HTTP 共享；遵循 REQ-MCP-06 的参数、风险、PNG、白名单与锁内复验 | `TC-MCP-13`~`15`，严格参数与同源拒绝、默认不覆盖、错误脱敏 |
+| T3.8-c / 验证与复核 | 依赖 a、b；执行相关测试及回归，独立复核并逐项处置；同步手册草稿和执行证据 | `TC-MCP-01`~`15`、`TC-UI-22`、`TC-FILE-04/05/08/13/14`、相关 Core/Rendering/Desktop/Mcp 与 SDK 兼容回归；真实 BarTender、Win10/11、跨会话及独立整体 `TC-E2E-01/02` 按环境单列，未执行不得结项 |
+
+- **文档同步矩阵**：PRD、架构、计划、案例、追溯已作开发前同步；ADR 待主线评估既有 ADR 是否需补充；UI / Stitch 无影响（无页面及交互设计变更）；术语和只读参考资料无影响（复用已有概念，不修改样本）；`user-manual.md`、`deployment-and-migration.md` 待实现后按实际行为同步草稿并验证，`sdk-guide.md` 无影响（SDK 契约不变）；执行记录与状态三件套由主线按阶段回写；AGENTS / workflow 无影响（流程不变）。待实现、案例、独立复核与手册门禁完成后方可收口。分析零写盘与 SDK 临时副本探针同时成立的具体实现须在开发验证，不得弱化零写盘要求。
+
+<a id="t2-1-rc3"></a>
+## T2.1-RC3 桌面端版本显示与关于弹窗移除（2026-12-15 需求变更）
+
+- **来源与确认**：2026-12-15 用户明确确认仅移除桌面端界面上的版本显示与「关于 / 版本信息」弹窗，完整保留根目录 `Directory.Build.props` 统一版本配置、`src/AutoLabel.Core/Configuration/AppVersionInfo.cs` 及 `AutoLabel.Mcp` 的版本读取。
+- **复杂度分级**：**L2 标准**（桌面单模块 `AutoLabel.Desktop` 界面清理与对应单测更新，不改变持久化格式、SDK/MCP 契约或核心业务流程）。
+- **变更范围**：
+  1. 删除 `src/AutoLabel.Desktop/Views/AboutVersionDialog.xaml` 及 `src/AutoLabel.Desktop/Views/AboutVersionDialog.xaml.cs`。
+  2. 修改 `src/AutoLabel.Desktop/MainWindow.xaml`：移除底部状态栏右下角版本号按钮 `VersionStatusBtn`；将顶部工具栏最左侧蓝色应用图标（原 `AppVersionLogoBtn`）改为纯静态品牌图标（移除点击事件与版本提示，保留图标视觉占位与排版）。
+  3. 修改 `src/AutoLabel.Desktop/MainWindow.xaml.cs`：移除 `_versionSnapshot`、`VersionSnapshotForTest`、`OnOpenAboutVersionClick` 及状态栏/图标版本号绑定；`UpdateWindowTitle()` 标题格式改为 `AutoLabel — {docLabel} [{modeLabel}]`（不再拼接版本号）；启动诊断日志 `AppStartup` 通过局部变量调用 `AppVersionInfo.GetSnapshot(...)` 保留既有诊断输出，解除对界面字段的依赖。
+  4. 修改 `tests/AutoLabel.Desktop.Tests/CanvasSnapAndEditingTests.cs`：更新既有两处版本按钮与标题断言，覆盖 `TC-UI-01b`（设计/日常模式、新建与已打开文档标题格式、无状态栏版本入口、静态品牌图标、无关于弹窗入口）。
+- **保留边界**：不修改 `Directory.Build.props`、`src/AutoLabel.Core/Configuration/AppVersionInfo.cs`、`src/AutoLabel.Mcp/` 及工作区既有未提交文档改动；不改变 `TC-UI-01a/02a` 双模式切换及 MCP 状态徽章布局。
+- **验收标准**：`AutoLabel.Desktop.Tests` 与 `AutoLabel.Mcp.Tests` 全量通过，`scripts/check-docs.ps1` 通过，独立复核（Codex 6.1 Terra Medium）0 阻断通过；Windows 10/11 交互实窗核对与独立整体 `TC-E2E-01/02` 按实际环境单独记为待验证。
+- **文档同步评估**：任务计划、测试案例（`TC-UI-01b`）、双向追溯、`ui-coverage.md`（说明与既有 `UI-01`/`UI-02` Stitch 原图对齐）、执行记录及状态三件套同步；PRD、架构、ADR、SDK 手册、部署迁移、用户手册（无版本界面章节）、术语及只读样本无影响。

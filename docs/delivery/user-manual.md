@@ -57,12 +57,14 @@
 - **桌面端 MCP 状态显示与一键开关（`UI-01` / `UI-02` / `UI-09`）**：
   - **顶部状态徽章（双模式常驻）**：无论处于「模板设计模式」还是「日常打印模式」，主窗体顶部右侧均显示 MCP 状态胶囊徽章（灰点 `MCP 已关闭` / 绿点 `MCP 运行中 · <端口>` / 红点 `MCP 异常`）。首次启动默认关闭，不占用本机端口。
   - **MCP 服务设置弹窗（`UI-09`，双模式均可操作）**：点击状态徽章打开设置弹窗，可随时开启/关闭 MCP 服务、勾选「打开软件时自动启动 MCP 服务」、浏览并设置允许读写的本机固定盘 NTFS 白名单目录、配置本机端口（默认 `18765`），以及一键复制 `Streamable HTTP 地址`（`http://127.0.0.1:<端口>/mcp`）或 `stdio JSON` 接入配置。运行中修改端口或目录后点击「保存并应用」自动热重启生效；关闭软件时自动停止监听并释放端口。在日常打印模式下操作 MCP 开关不会解锁模板或画布编辑。
-- **支持的 7 个 MCP 工具**（HTTP 与 stdio 通道能力一致）：
-  - `get_label_schema`：查询页面、字段、元素与 12 种条码支持的参数结构。
+- **支持的 9 个 MCP 工具**（HTTP 与 stdio 通道能力一致；含 `T3.8` 新增 BarTender 转换工具）：
+  - `get_label_schema`：查询页面、字段、元素、12 种条码及 BarTender 转换支持的参数结构。
   - `inspect_label`：只读查看白名单内 `.albl` 模板的页面、字段、元素、当前运行态摘要及 `designFingerprint`。
   - `create_label`：按规范创建新 `.albl` 模板（默认拒绝覆盖已有文件，需显式 `overwrite: true`），校验并原子落盘后**直接返回标准 MCP `image`（`image/png`）实际渲染图**及模板摘要与 `designFingerprint`。
   - `update_label`：对已有 `.albl` 做增量调整（须传入最新 `expectedDesignFingerprint` 防止并发盲覆），锁内合并磁盘最新流水号与运行态后原子落盘，**直接返回更新后的实际 PNG 渲染图**。
   - `render_label_preview`：按传入字段值、DPI、最大宽高或 1bpp 模式只读渲染并返回实际 PNG 图片，**绝不修改模板文件、上次输入或流水号进度**。
   - `list_printers`：枚举本机可用 Windows 打印机及纸张/DPI 状态。
   - `print_label`：复用共享 `PrintPipeline` 执行固定内容或流水号打印（**不设额外份数上限，无需 `confirm` 参数**），严格执行前置校验、1:1 DPI 与 1bpp 保真输出、先原子落盘流水号再提交队列（队列拒绝不回退进度）。
-- **严格校验与安全提示**：全部 7 个工具严格拒绝未知参数（拼错参数名将直接返回 `INVALID_ARGUMENT` 且不提交打印）；越界路径、重解析点/硬链接、损坏或高版本 `.albl` 均 fail-closed 拦截，错误统一脱敏为稳定 `AutoLabelErrorCode`。
+  - `analyze_bartender_template`（`T3.8` 草稿）：只读分析白名单内 `.btw` 或 BTXML `.xml` 副本，返回 `sourceSha256`、`parseMode`（`btxml`/`bartender_sdk`/`fallback_unparsed`）、`dimensionsExtracted`/`extractedPage`、命名数据源、文字/条码摘要与完整风险清单，绝不向工作区写盘或修改源文件。
+  - `convert_bartender_template`（`T3.8` 草稿）：只读解析白名单内 `.btw`/`.xml` 副本并直接生成 `.albl` 草稿（无需显式确认参数，严禁覆盖源文件，默认 `overwrite: false`），原子落盘后**直接返回标准 MCP `image/png` 实际渲染图**、`designFingerprint` 与完整风险清单，便于继续用 `update_label` 精调版式。
+- **严格校验与安全提示**：全部 9 个工具严格拒绝未知参数（拼错参数名将直接返回 `INVALID_ARGUMENT` 且不提交打印）；越界路径、重解析点/硬链接、损坏或高版本 `.albl` 均 fail-closed 拦截，错误统一脱敏为稳定 `AutoLabelErrorCode`。

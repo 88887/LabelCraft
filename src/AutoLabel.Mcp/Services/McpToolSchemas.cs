@@ -179,6 +179,98 @@ namespace AutoLabel.Mcp.Services
                       "additionalProperties": false
                     }
                     """)
+                },
+                new McpToolDefinition
+                {
+                    Name = "analyze_bartender_template",
+                    Description = "只读分析工作区白名单内的 BarTender 模板副本（.btw 或 BTXML .xml），绝不修改源文件且绝不向工作区写入任何文件（本机 SDK 探测 .btw 时仅在工作区外的隔离临时目录创建只读副本并在完成后清理）；返回源 SHA-256、解析模式（btxml / bartender_sdk / fallback_unparsed）、dimensionsExtracted、extractedPage（未提取时为 null）、defaultDraftPage（80×50 mm）、命名数据源、文字/条码对象摘要及完整风险清单。",
+                    InputSchema = ParseSchema("""
+                    {
+                      "type": "object",
+                      "properties": {
+                        "sourcePath": {
+                          "type": "string",
+                          "description": "工作区内的 BarTender 源文件副本路径（.btw 或 BTXML .xml）。"
+                        }
+                      },
+                      "required": ["sourcePath"],
+                      "additionalProperties": false
+                    }
+                    """)
+                },
+                new McpToolDefinition
+                {
+                    Name = "convert_bartender_template",
+                    Description = "只读解析工作区白名单内的 BarTender 模板副本（.btw 或 BTXML .xml），无需确认参数直接生成并原子保存 .albl 草稿，返回结构化摘要、源 SHA-256、设计态指纹、完整风险清单及真实渲染 PNG 预览图（标准 MCP image 内容块）。禁止覆盖源文件，默认拒绝覆盖已有目标文件。",
+                    InputSchema = ParseSchema("""
+                    {
+                      "type": "object",
+                      "properties": {
+                        "sourcePath": {
+                          "type": "string",
+                          "description": "工作区内的 BarTender 源文件副本路径（.btw 或 BTXML .xml，只读访问）。"
+                        },
+                        "outputPath": {
+                          "type": "string",
+                          "description": "工作区内的目标 .albl 输出路径（严禁与 sourcePath 相同）。"
+                        },
+                        "templateName": {
+                          "type": "string",
+                          "description": "可选：覆盖生成的模板名称。"
+                        },
+                        "labelWidthMm": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "description": "可选：覆盖标签宽度（mm）。"
+                        },
+                        "labelHeightMm": {
+                          "type": "number",
+                          "exclusiveMinimum": 0,
+                          "description": "可选：覆盖标签高度（mm）。"
+                        },
+                        "includeSerialField": {
+                          "type": "boolean",
+                          "description": "可选：是否在草稿中配置流水号字段（未显式传值但传入了任意流水号参数时自动启用）。"
+                        },
+                        "serialFieldName": {
+                          "type": "string",
+                          "description": "可选：流水号字段名称，默认 SN。"
+                        },
+                        "serialPrefix": {
+                          "type": "string",
+                          "description": "可选：流水号前缀，默认空字符串。"
+                        },
+                        "serialSuffix": {
+                          "type": "string",
+                          "description": "可选：流水号后缀，默认空字符串。"
+                        },
+                        "serialDigitLength": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 18,
+                          "description": "可选：流水号数字位数（1~18），默认 4。"
+                        },
+                        "initialSerialStart": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "description": "可选：流水号首批起始号（>=0 且不超过位数上限），默认 1。"
+                        },
+                        "overwrite": {
+                          "type": "boolean",
+                          "default": false,
+                          "description": "是否允许覆盖已有目标 .albl 文件，默认 false。"
+                        },
+                        "previewDpi": {
+                          "type": "integer",
+                          "default": 203,
+                          "minimum": 1,
+                          "description": "返回预览图的渲染 DPI，默认 203。"
+                        }
+                      },
+                      "required": ["sourcePath", "outputPath"],
+                      "additionalProperties": false
+                    }
+                    """)
                 }
             };
         }
@@ -251,6 +343,31 @@ namespace AutoLabel.Mcp.Services
                     "upsertElements",
                     "patchElements",
                     "removeElementIds"
+                },
+                bartenderMigration = new
+                {
+                    tools = new[] { "analyze_bartender_template", "convert_bartender_template" },
+                    supportedSourceExtensions = new[] { ".btw", ".xml" },
+                    parseModes = new[] { "btxml", "bartender_sdk", "fallback_unparsed" },
+                    requiresConfirmationParameter = false,
+                    forbidsSameSourceAndOutputPath = true,
+                    defaultOverwrite = false,
+                    defaultPreviewDpi = 203,
+                    defaultDraftPageMm = new { labelWidthMm = 80.0, labelHeightMm = 50.0 },
+                    convertOptionalParameters = new[]
+                    {
+                        "templateName",
+                        "labelWidthMm",
+                        "labelHeightMm",
+                        "includeSerialField",
+                        "serialFieldName",
+                        "serialPrefix",
+                        "serialSuffix",
+                        "serialDigitLength",
+                        "initialSerialStart",
+                        "overwrite",
+                        "previewDpi"
+                    }
                 },
                 errorCodes = Enum.GetValues(typeof(AutoLabelErrorCode))
                     .Cast<AutoLabelErrorCode>()

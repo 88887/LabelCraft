@@ -1,5 +1,17 @@
 # 项目变更记录
 
+## 2026-12-15：完成 T3.8 MCP BarTender 转换功能实现、安全加固与独立复核 R5 通过（0 阻断，转入待验证）
+
+- **修改内容与原因**：响应用户需求「MCP 增加 BarTender 转换功能」（选定选项 2：`convert_bartender_template` 无需显式确认参数，调用即生成 `.albl` 草稿并返回风险清单与实际 PNG 渲染图）：① 将 `AutoLabel.Desktop` 中无 UI 依赖的 BarTender 只读分析（BTXML `.xml`、本机 BarTender 2016 SDK 隔离临时副本探针、无 SDK 诚实降级 `fallback_unparsed`）与 `.albl` 草稿构造逻辑下沉至 `AutoLabel.Core/Migration/BarTenderTemplateMigrationService.cs`（保持 `netstandard2.0` 与零新增第三方 NuGet 依赖），桌面端 `MigrationWizardService` 保留薄封装确保 `UI-07` 零回归；② `AutoLabel.Mcp` 由 7 工具扩展为 9 工具（新增 `analyze_bartender_template` 与 `convert_bartender_template`，stdio 与 `127.0.0.1` HTTP 双通道共享，同步更新 `get_label_schema`）；③ 落地 `WorkspacePathGuard.OpenVerifiedReadOnlySource` 句柄绑定只读（禁用写/删共享防 TOCTOU）、隔离临时目录重解析点/物理路径 fail-closed 与 `workDir` 禁用 `FILE_SHARE_DELETE` 句柄锁定防联接替换、`DimensionsExtracted` 区分提取尺寸与默认尺寸（降级时 `extractedPage: null`）、严禁覆盖源文件、默认 `overwrite=false`、严格 `additionalProperties: false` 与 `AutoLabelErrorCode` 脱敏。
+- **受影响文件与关联需求/测试**：`BtwXmlMigrationAnalyzer.cs`、`BarTenderTemplateMigrationService.cs`、`MigrationWizardService.cs`、`WorkspacePathGuard.cs`、`McpToolSchemas.cs`、`McpLabelToolDispatcher.cs`、`BarTenderMigrationCoreTests.cs`、`McpBarTenderMigrationTests.cs`、`McpProtocolAndToolsTests.cs`、`McpHttpServerTests.cs`、`prd.md`、`architecture.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`exec-2026-12-15-t3-8.md`、`deployment-and-migration.md`（草稿）、`user-manual.md`（草稿）及状态三件套；关联 `REQ-MCP-06`、`REQ-MIG-01` 与 `TC-MCP-13`～`15`。
+- **验证与复核结果**：Release 全量编译 0 警告 0 错误，`Core.Tests` **84/84**、`Mcp.Tests` **19/19**、`Rendering.Tests` **47/47**、`Desktop.Tests` **166/166**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19** 全通过；经 **Codex 6.1 Terra（Medium）** 独立复核 R1～R5 逐项闭环全部阻断（`R1-01`～`R1-04`、`R2-01`～`R2-02`、`R3-01`、`R4-01`），R5 结论 **通过（0 阻断）**；Windows 10、无 BarTender 实体机冷机、跨会话/两机、物理热敏打印机新旧实打对照及独立整体测试 `TC-E2E-01/02` 待补验，保持「待验证（未结项）」。
+
+## 2026-12-15：完成 T2.1-RC3 桌面端版本显示与关于弹窗移除、自动化回归与 R2 独立复核通过（0 阻断，转入待验证）
+
+- **修改内容与原因**：响应用户确认需求（仅移除桌面端界面上的版本显示与关于弹窗，保留 `Directory.Build.props`、`AppVersionInfo.cs` 及 `AutoLabel.Mcp` 版本读取）：① 删除 `AboutVersionDialog.xaml(.cs)`；② 移除 `MainWindow.xaml` 底部状态栏版本号按钮 `VersionStatusBtn`，将顶部左侧应用图标由可点击的 `AppVersionLogoBtn` 改为纯静态品牌图标 `AppBrandIcon`（无点击事件与版本提示）；③ `MainWindow.xaml.cs` 的 `UpdateWindowTitle()` 去除版本号（改为 `AutoLabel — {docLabel} [{modeLabel}]`），移除 `_versionSnapshot`、`VersionSnapshotForTest` 与弹窗事件，同时通过局部读取保留 `AppStartup` 启动诊断日志；④ 更新 `CanvasSnapAndEditingTests.cs` 覆盖 `TC-UI-01b`。
+- **受影响文件与关联需求/测试**：`AboutVersionDialog.xaml(.cs)`（删除）、`MainWindow.xaml(.cs)`、`CanvasSnapAndEditingTests.cs`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`exec-2026-12-15-t2-1-rc3.md` 及状态三件套；关联 `REQ-AUTH-01`/`02`、`UI-01`/`02` 与 `TC-UI-01b`。
+- **验证与复核结果**：`AutoLabel.Desktop.Tests` **166/166**、`AutoLabel.Mcp.Tests` **19/19**、`scripts/check-docs.ps1` **PASSED（0 issues）**；经 **Codex 6.1 Terra（Medium）** 独立复核 R1（2 项文档口径收紧）及整改后 R2 **通过（0 阻断）**；Windows 10/11 交互实窗与独立整体 `TC-E2E-01/02` 待验证。
+
 ## 2026-12-15 结项与定期报告增加每个子任务的 Token 统计
 
 按方案 A 增加只读统计脚本、专项测试、结项模板与日报周报提示。按运行去重，保留中断、重试和同模型各子任务，实际、估算、未知分列。7 项专项测试与实样核对通过，[执行记录](../testing/executions/exec-2026-12-15-task-tokens.md)注明部分用量及采集边界。无产品变更。未验证定时实际投递。

@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using AutoLabel.Core.Batch;
 using AutoLabel.Core.Diagnostics;
 using AutoLabel.Core.Errors;
+using AutoLabel.Core.Migration;
 using AutoLabel.Core.Models;
 using AutoLabel.Core.Storage;
 using AutoLabel.Core.Validation;
@@ -49,7 +50,24 @@ namespace AutoLabel.Mcp.Services
             ["create_label"] = new HashSet<string>(new[] { "templatePath", "template", "overwrite", "previewDpi", "previewFieldValues" }, StringComparer.Ordinal),
             ["update_label"] = new HashSet<string>(new[] { "templatePath", "expectedDesignFingerprint", "expectedTemplateId", "patch", "previewDpi", "previewFieldValues" }, StringComparer.Ordinal),
             ["render_label_preview"] = new HashSet<string>(new[] { "templatePath", "fieldValues", "dpi", "maxWidthPx", "maxHeightPx", "use1bpp", "strictValidation" }, StringComparer.Ordinal),
-            ["print_label"] = new HashSet<string>(new[] { "templatePath", "printerName", "mode", "fixedQuantity", "serialCount", "copiesPerSerial", "fieldValues", "manualSerialStarts", "serialRuleConfirmations", "persistManualInputs" }, StringComparer.Ordinal)
+            ["print_label"] = new HashSet<string>(new[] { "templatePath", "printerName", "mode", "fixedQuantity", "serialCount", "copiesPerSerial", "fieldValues", "manualSerialStarts", "serialRuleConfirmations", "persistManualInputs" }, StringComparer.Ordinal),
+            ["analyze_bartender_template"] = new HashSet<string>(new[] { "sourcePath" }, StringComparer.Ordinal),
+            ["convert_bartender_template"] = new HashSet<string>(new[]
+            {
+                "sourcePath",
+                "outputPath",
+                "templateName",
+                "labelWidthMm",
+                "labelHeightMm",
+                "includeSerialField",
+                "serialFieldName",
+                "serialPrefix",
+                "serialSuffix",
+                "serialDigitLength",
+                "initialSerialStart",
+                "overwrite",
+                "previewDpi"
+            }, StringComparer.Ordinal)
         };
 
         private static readonly HashSet<string> PatchAllowedProperties = new HashSet<string>(
@@ -99,6 +117,7 @@ namespace AutoLabel.Mcp.Services
         private readonly IPrinterEnumerator _printerEnumerator;
         private readonly IClock _clock;
         private readonly IDiagnosticLogger _logger;
+        private readonly IBarTenderSdkProbe _barTenderSdkProbe;
         private readonly PrintPipeline _printPipeline;
         private readonly TimeSpan _lockTimeout;
         private readonly IReadOnlyList<McpToolDefinition> _toolDefinitions;
@@ -116,7 +135,8 @@ namespace AutoLabel.Mcp.Services
             IPrinterEnumerator? printerEnumerator = null,
             IClock? clock = null,
             IDiagnosticLogger? logger = null,
-            TimeSpan? lockTimeout = null)
+            TimeSpan? lockTimeout = null,
+            IBarTenderSdkProbe? barTenderSdkProbe = null)
         {
             _pathGuard = pathGuard ?? throw new ArgumentNullException(nameof(pathGuard));
             _repository = repository ?? new AlblTemplateRepository();
@@ -129,6 +149,7 @@ namespace AutoLabel.Mcp.Services
             _printerEnumerator = printerEnumerator ?? new WindowsPrinterEnumerator(_printBackend);
             _clock = clock ?? SystemClock.Instance;
             _logger = logger ?? new FileDiagnosticLogger();
+            _barTenderSdkProbe = barTenderSdkProbe ?? LocalBarTender2016SdkProbe.Instance;
             _lockTimeout = lockTimeout ?? TimeSpan.FromSeconds(15);
 
             _printPipeline = new PrintPipeline(
@@ -166,6 +187,8 @@ namespace AutoLabel.Mcp.Services
                     "render_label_preview" => await HandleRenderLabelPreviewAsync(arguments, ct).ConfigureAwait(false),
                     "list_printers" => HandleListPrinters(),
                     "print_label" => await HandlePrintLabelAsync(arguments, ct).ConfigureAwait(false),
+                    "analyze_bartender_template" => HandleAnalyzeBarTenderTemplate(arguments, ct),
+                    "convert_bartender_template" => await HandleConvertBarTenderTemplateAsync(arguments, ct).ConfigureAwait(false),
                     _ => CreateErrorResult(AutoLabelErrorCode.InvalidArgument, $"未知工具：{name}")
                 };
             }
@@ -617,6 +640,352 @@ namespace AutoLabel.Mcp.Services
             });
         }
 
+        private McpToolCallResult HandleAnalyzeBarTenderTemplate(JsonElement? args, CancellationToken ct)
+        {
+            var sourcePath = RequireStringArg(args, "sourcePath");
+            ct.ThrowIfCancellationRequested();
+
+            // Handle-bound read-only open (GENERIC_READ, FILE_SHARE_READ only, no write/delete share,
+            // FILE_FLAG_OPEN_REPARSE_POINT) with GetFileInformationByHandle + GetFinalPathNameByHandleW
+            // validation on the opened handle itself -> eliminates post-validation TOCTOU window and creates zero workspace files.
+            using var verifiedSourceStream = _pathGuard.OpenVerifiedReadOnlySource(sourcePath, out var verifiedSourcePath);
+            ValidateBarTenderSourceExtension(verifiedSourcePath);
+
+            var analysis = BarTenderTemplateMigrationService.AnalyzeReadOnly(
+                verifiedSourceStream,
+                verifiedSourcePath,
+                _barTenderSdkProbe,
+                workspaceRootToExclude: _pathGuard.CanonicalRoot,
+                diagnosticLog: msg => _logger.LogInfo("McpBarTenderAnalyze", msg));
+            var draft = analysis.DraftResult;
+            var page = draft.DraftTemplate.Template.Page;
+
+            return CreateSuccessTextResult(new AnalyzeBarTenderResponsePayload
+            {
+                Succeeded = true,
+                SourceFileName = analysis.SourceFileName,
+                SourceSha256 = analysis.SourceSha256,
+                ParseMode = analysis.ParseMode,
+                DimensionsExtracted = analysis.DimensionsExtracted,
+                ExtractedPage = analysis.DimensionsExtracted
+                    ? new AnalyzeBarTenderPagePayload
+                    {
+                        LabelWidthMm = page.LabelWidthMm,
+                        LabelHeightMm = page.LabelHeightMm,
+                        Columns = page.Columns
+                    }
+                    : null,
+                DefaultDraftPage = new AnalyzeBarTenderPagePayload
+                {
+                    LabelWidthMm = BarTenderTemplateMigrationService.DefaultDraftLabelWidthMm,
+                    LabelHeightMm = BarTenderTemplateMigrationService.DefaultDraftLabelHeightMm,
+                    Columns = 1
+                },
+                ExtractedNamedDataSources = draft.ExtractedNamedDataSources,
+                TextObjectCount = draft.TextObjectCount,
+                BarcodeObjectCount = draft.BarcodeObjectCount,
+                Objects = BuildBarTenderObjectSummaries(draft.DraftTemplate.Template.Elements),
+                Risks = FormatMigrationRisks(draft.Risks)
+            });
+        }
+
+        private sealed class AnalyzeBarTenderPagePayload
+        {
+            public double LabelWidthMm { get; set; }
+            public double LabelHeightMm { get; set; }
+            public int Columns { get; set; }
+        }
+
+        private sealed class AnalyzeBarTenderResponsePayload
+        {
+            public bool Succeeded { get; set; }
+            public string SourceFileName { get; set; } = string.Empty;
+            public string SourceSha256 { get; set; } = string.Empty;
+            public string ParseMode { get; set; } = string.Empty;
+            public bool DimensionsExtracted { get; set; }
+
+            [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+            public AnalyzeBarTenderPagePayload? ExtractedPage { get; set; }
+
+            public AnalyzeBarTenderPagePayload DefaultDraftPage { get; set; } = new AnalyzeBarTenderPagePayload();
+            public IReadOnlyList<string> ExtractedNamedDataSources { get; set; } = Array.Empty<string>();
+            public int TextObjectCount { get; set; }
+            public int BarcodeObjectCount { get; set; }
+            public object[] Objects { get; set; } = Array.Empty<object>();
+            public object[] Risks { get; set; } = Array.Empty<object>();
+        }
+
+        private async Task<McpToolCallResult> HandleConvertBarTenderTemplateAsync(JsonElement? args, CancellationToken ct)
+        {
+            var sourcePath = RequireStringArg(args, "sourcePath");
+            var outputPath = RequireStringArg(args, "outputPath");
+            var templateName = GetOptionalStringArg(args, "templateName");
+            var labelWidthMm = GetOptionalNullableDoubleArg(args, "labelWidthMm");
+            var labelHeightMm = GetOptionalNullableDoubleArg(args, "labelHeightMm");
+            var includeSerialFieldArg = GetOptionalNullableBoolArg(args, "includeSerialField");
+            var serialFieldName = GetOptionalStringArg(args, "serialFieldName");
+            var serialPrefix = GetOptionalStringArg(args, "serialPrefix");
+            var serialSuffix = GetOptionalStringArg(args, "serialSuffix");
+            var serialDigitLengthArg = GetOptionalNullableIntArg(args, "serialDigitLength");
+            var initialSerialStartArg = GetOptionalNullableLongArg(args, "initialSerialStart");
+            var overwrite = GetOptionalBoolArg(args, "overwrite", defaultValue: false);
+            var previewDpi = GetOptionalIntArg(args, "previewDpi", defaultValue: 203);
+
+            if (previewDpi <= 0)
+            {
+                return CreateErrorResult(AutoLabelErrorCode.InvalidArgument, "预览分辨率（previewDpi）必须为大于零的整数。");
+            }
+
+            if (labelWidthMm.HasValue && !BarTenderTemplateMigrationService.IsFinitePositive(labelWidthMm.Value))
+            {
+                return CreateErrorResult(AutoLabelErrorCode.InvalidArgument, "标签宽度（labelWidthMm）必须为大于 0 的有限数值。");
+            }
+
+            if (labelHeightMm.HasValue && !BarTenderTemplateMigrationService.IsFinitePositive(labelHeightMm.Value))
+            {
+                return CreateErrorResult(AutoLabelErrorCode.InvalidArgument, "标签高度（labelHeightMm）必须为大于 0 的有限数值。");
+            }
+
+            var safeSourcePath = _pathGuard.ResolveAndValidatePath(sourcePath, requireExistingFile: true);
+            ValidateBarTenderSourceExtension(safeSourcePath);
+            var safeOutputPath = _pathGuard.ResolveAndValidatePath(outputPath, requireExistingFile: false);
+
+            if (string.Equals(safeSourcePath, safeOutputPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return CreateErrorResult(
+                    AutoLabelErrorCode.InvalidArgument,
+                    "禁止将目标输出路径设为源文件本身，请指定新的 .albl 输出路径。");
+            }
+
+            using (await _lockProvider.AcquireAsync(safeOutputPath, _lockTimeout, ct).ConfigureAwait(false))
+            {
+                // Re-validate output path and open handle-bound verified read-only source INSIDE lock (eliminates TOCTOU).
+                var verifiedOutputPath = RevalidatePathInsideLock(outputPath, safeOutputPath, requireExistingFile: false);
+                using var verifiedSourceStream = _pathGuard.OpenVerifiedReadOnlySource(sourcePath, out var verifiedSourcePath);
+                ValidateBarTenderSourceExtension(verifiedSourcePath);
+
+                if (!string.Equals(verifiedSourcePath, safeSourcePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.SerialStateWriteFailed,
+                        "等待锁期间源文件路径发生变化，已拒绝操作。");
+                }
+
+                if (string.Equals(verifiedSourcePath, verifiedOutputPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return CreateErrorResult(
+                        AutoLabelErrorCode.InvalidArgument,
+                        "禁止将目标输出路径设为源文件本身，请指定新的 .albl 输出路径。");
+                }
+
+                Guid? existingTemplateId = null;
+                DateTime? existingCreatedAtUtc = null;
+                if (File.Exists(verifiedOutputPath))
+                {
+                    if (!overwrite)
+                    {
+                        return CreateErrorResult(
+                            AutoLabelErrorCode.SerialStateWriteFailed,
+                            "目标模板文件已存在，默认拒绝覆盖；如需覆盖请显式设置 overwrite=true。");
+                    }
+
+                    // Fail-closed if existing target file is corrupted or unsupported schema version.
+                    var existing = await _repository.LoadAsync(verifiedOutputPath, ct).ConfigureAwait(false);
+                    var resolvedId = TemplateMergeHelper.ResolveTemplateId(existing);
+                    if (resolvedId != Guid.Empty)
+                    {
+                        existingTemplateId = resolvedId;
+                    }
+                    existingCreatedAtUtc = existing.Manifest.CreatedAtUtc;
+                }
+
+                ct.ThrowIfCancellationRequested();
+                var analysis = BarTenderTemplateMigrationService.AnalyzeReadOnly(
+                    verifiedSourceStream,
+                    verifiedSourcePath,
+                    _barTenderSdkProbe,
+                    workspaceRootToExclude: _pathGuard.CanonicalRoot,
+                    diagnosticLog: msg => _logger.LogInfo("McpBarTenderConvert", msg));
+
+                var hasAnySerialParam =
+                    serialFieldName != null ||
+                    serialPrefix != null ||
+                    serialSuffix != null ||
+                    serialDigitLengthArg.HasValue ||
+                    initialSerialStartArg.HasValue;
+                var includeSerialField = includeSerialFieldArg ?? hasAnySerialParam;
+
+                var buildOptions = new BarTenderDraftBuildOptions
+                {
+                    TemplateName = templateName,
+                    LabelWidthMm = labelWidthMm,
+                    LabelHeightMm = labelHeightMm,
+                    IncludeSerialField = includeSerialField,
+                    SerialFieldName = serialFieldName,
+                    SerialPrefix = serialPrefix,
+                    SerialSuffix = serialSuffix,
+                    SerialDigitLength = serialDigitLengthArg ?? 4,
+                    InitialSerialStart = initialSerialStartArg ?? 1
+                };
+
+                var built = BarTenderTemplateMigrationService.BuildDraft(analysis, buildOptions);
+                if (!built.IsValid || built.Draft == null)
+                {
+                    return CreateErrorResult(
+                        built.ErrorCode != AutoLabelErrorCode.None ? built.ErrorCode : AutoLabelErrorCode.InvalidArgument,
+                        built.ErrorMessage ?? "生成 BarTender 迁移草稿失败。");
+                }
+
+                var loaded = built.Draft;
+                TemplateMergeHelper.NormalizeIdsAndFieldNames(loaded.Template);
+
+                if (IsDpiExceedingSafePixelRange(loaded.Template, previewDpi))
+                {
+                    return CreateErrorResult(AutoLabelErrorCode.InvalidArgument, "预览分辨率（previewDpi）超出可渲染像素尺寸范围。");
+                }
+
+                var effectiveId = existingTemplateId ?? (loaded.Template.TemplateId != Guid.Empty ? loaded.Template.TemplateId : Guid.NewGuid());
+                loaded.Template.TemplateId = effectiveId;
+                var schemaVersion = TemplateManifest.ComputeRequiredSchemaVersion(loaded.Template);
+                loaded.Template.SchemaVersion = schemaVersion;
+                loaded.Manifest = new TemplateManifest
+                {
+                    SchemaVersion = schemaVersion,
+                    TemplateId = effectiveId,
+                    CreatedAtUtc = existingCreatedAtUtc ?? DateTime.UtcNow,
+                    UpdatedAtUtc = DateTime.UtcNow
+                };
+
+                var preview = RenderTemplatePreviewCore(
+                    loaded,
+                    fieldValues: null,
+                    dpi: previewDpi,
+                    maxWidthPx: null,
+                    maxHeightPx: null,
+                    use1bpp: false,
+                    strictValidation: false,
+                    allowDesignEmptyRequired: true,
+                    ct: ct,
+                    allowDraftLayoutWarnings: true);
+
+                if (!preview.Succeeded || preview.PngBytes == null)
+                {
+                    return CreateErrorResult(
+                        preview.ErrorCode,
+                        preview.ErrorMessage ?? "迁移草稿渲染或校验失败，未写入目标文件。",
+                        validationIssues: preview.ValidationIssues);
+                }
+
+                await _repository.SaveTemplateAsync(verifiedOutputPath, loaded, preview.PngBytes, ct).ConfigureAwait(false);
+                var fingerprint = TemplateMergeHelper.ComputeDesignFingerprint(loaded.Template, loaded.Assets);
+                var serialField = loaded.Template.Fields.FirstOrDefault(f => f.SourceType == FieldSourceType.SerialNumber);
+
+                var usedDefaultDimensions = !analysis.DimensionsExtracted && (!labelWidthMm.HasValue || !labelHeightMm.HasValue);
+
+                return CreateSuccessImageResult(new
+                {
+                    succeeded = true,
+                    sourceFileName = analysis.SourceFileName,
+                    sourceSha256 = analysis.SourceSha256,
+                    parseMode = analysis.ParseMode,
+                    dimensionsExtracted = analysis.DimensionsExtracted,
+                    usedDefaultDimensions,
+                    templateId = effectiveId,
+                    schemaVersion,
+                    designFingerprint = fingerprint,
+                    templateName = loaded.Template.Name,
+                    page = new
+                    {
+                        labelWidthMm = loaded.Template.Page.LabelWidthMm,
+                        labelHeightMm = loaded.Template.Page.LabelHeightMm,
+                        columns = loaded.Template.Page.Columns
+                    },
+                    extractedNamedDataSources = analysis.DraftResult.ExtractedNamedDataSources,
+                    textObjectCount = analysis.DraftResult.TextObjectCount,
+                    barcodeObjectCount = analysis.DraftResult.BarcodeObjectCount,
+                    serialField = serialField == null
+                        ? null
+                        : new
+                        {
+                            fieldId = serialField.Id,
+                            displayName = serialField.DisplayName,
+                            prefix = serialField.SerialRule?.Prefix ?? string.Empty,
+                            suffix = serialField.SerialRule?.Suffix ?? string.Empty,
+                            digitLength = serialField.SerialRule?.DigitLength ?? 4,
+                            initialStart = serialField.SerialRule?.InitialStart ?? 1
+                        },
+                    risks = FormatMigrationRisks(analysis.DraftResult.Risks),
+                    widthPx = preview.WidthPx,
+                    heightPx = preview.HeightPx,
+                    dpi = previewDpi,
+                    validationWarnings = preview.ValidationIssues.Count > 0 ? FormatIssues(preview.ValidationIssues) : null
+                }, preview.PngBytes);
+            }
+        }
+
+        private static void ValidateBarTenderSourceExtension(string canonicalPath)
+        {
+            var ext = Path.GetExtension(canonicalPath);
+            if (!string.Equals(ext, ".btw", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(ext, ".xml", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    "仅支持分析或转换 .btw 或 BTXML .xml 格式的 BarTender 源文件。");
+            }
+        }
+
+        private static object[] BuildBarTenderObjectSummaries(IEnumerable<LabelElement> elements)
+        {
+            return elements.Select(el => (object)(el switch
+            {
+                BarcodeElement bc => new
+                {
+                    type = "barcode",
+                    id = bc.Id,
+                    name = bc.Name,
+                    symbology = bc.Symbology.ToString(),
+                    xMm = bc.XMm,
+                    yMm = bc.YMm,
+                    widthMm = bc.WidthMm,
+                    heightMm = bc.HeightMm,
+                    segmentCount = bc.Segments?.Count ?? 0
+                },
+                TextElement txt => new
+                {
+                    type = "text",
+                    id = txt.Id,
+                    name = txt.Name,
+                    xMm = txt.XMm,
+                    yMm = txt.YMm,
+                    widthMm = txt.WidthMm,
+                    heightMm = txt.HeightMm,
+                    segmentCount = txt.Segments?.Count ?? 0
+                },
+                _ => new
+                {
+                    type = el.GetType().Name,
+                    id = el.Id,
+                    name = el.Name,
+                    xMm = el.XMm,
+                    yMm = el.YMm,
+                    widthMm = el.WidthMm,
+                    heightMm = el.HeightMm,
+                    segmentCount = 0
+                }
+            })).ToArray();
+        }
+
+        private static object[] FormatMigrationRisks(IReadOnlyList<MigrationRiskItem> risks)
+        {
+            return risks.Select(r => (object)new
+            {
+                objectName = r.ObjectName,
+                riskType = r.RiskType,
+                description = McpErrorSanitizer.SanitizeMessage(r.Description, "存在需人工复核的迁移风险项。")
+            }).ToArray();
+        }
+
         private PreviewRenderOutcome RenderTemplatePreviewCore(
             LoadedTemplate loaded,
             Dictionary<string, string>? fieldValues,
@@ -626,7 +995,8 @@ namespace AutoLabel.Mcp.Services
             bool use1bpp,
             bool strictValidation,
             bool allowDesignEmptyRequired,
-            CancellationToken ct)
+            CancellationToken ct,
+            bool allowDraftLayoutWarnings = false)
         {
             var nonFatalIssues = new List<ValidationIssue>();
 
@@ -722,8 +1092,8 @@ namespace AutoLabel.Mcp.Services
                 Dpi = dpi,
                 Mode = use1bpp ? RenderMode.Print1bpp : RenderMode.Preview,
                 ThrowOnMissingFont = true,
-                ThrowOnTextOverflow = strictValidation || allowDesignEmptyRequired,
-                ThrowOnLowBarcodeClarity = strictValidation || allowDesignEmptyRequired,
+                ThrowOnTextOverflow = !allowDraftLayoutWarnings && (strictValidation || allowDesignEmptyRequired),
+                ThrowOnLowBarcodeClarity = !allowDraftLayoutWarnings && (strictValidation || allowDesignEmptyRequired),
                 ThrowOnBarcodeDataInvalid = true,
                 AllowEmptyBarcodePlaceholder = !strictValidation || allowDesignEmptyRequired,
                 OnNonFatalIssue = strictValidation
@@ -1381,6 +1751,45 @@ namespace AutoLabel.Mcp.Services
                 throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"参数 {name} 必须为整数。");
             }
             return val;
+        }
+
+        private static long? GetOptionalNullableLongArg(JsonElement? args, string name)
+        {
+            if (!args.HasValue || !TryGetPropertyCaseInsensitive(args.Value, name, out var prop) || prop.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+            if (prop.ValueKind != JsonValueKind.Number || !prop.TryGetInt64(out var val))
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"参数 {name} 必须为整数。");
+            }
+            return val;
+        }
+
+        private static double? GetOptionalNullableDoubleArg(JsonElement? args, string name)
+        {
+            if (!args.HasValue || !TryGetPropertyCaseInsensitive(args.Value, name, out var prop) || prop.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+            if (prop.ValueKind != JsonValueKind.Number || !prop.TryGetDouble(out var val))
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"参数 {name} 必须为数值。");
+            }
+            return val;
+        }
+
+        private static bool? GetOptionalNullableBoolArg(JsonElement? args, string name)
+        {
+            if (!args.HasValue || !TryGetPropertyCaseInsensitive(args.Value, name, out var prop) || prop.ValueKind == JsonValueKind.Null)
+            {
+                return null;
+            }
+            if (prop.ValueKind != JsonValueKind.True && prop.ValueKind != JsonValueKind.False)
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"参数 {name} 必须为布尔值。");
+            }
+            return prop.GetBoolean();
         }
 
         private static Dictionary<string, string>? GetOptionalStringDictArg(JsonElement? args, string name)

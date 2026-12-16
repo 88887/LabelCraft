@@ -760,3 +760,19 @@ L3，用户选择 A、要求每个子任务单列。本次主线亲自修改自�
 - **验证与未执行项**：Win11 `net10.0-windows` x64 下 Release 构建 0 警告 0 错误，`Mcp.Tests` **13/13**、`Core.Tests` **75/75**、`Rendering.Tests` **47/47**、`Desktop.Tests` **166/166**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19** 全通过，证据见 [exec-2026-12-15-t3-7.md](../testing/executions/exec-2026-12-15-t3-7.md)。Windows 10/11 交互实窗与高 DPI 人工核验、物理热敏打印机实打、跨 Windows 会话/两机共享断网及独立整体测试（`TC-E2E-01/02`）未执行，保持「待验证（未结项）」。
 
 2026-12-15 任务 Token 统计｜进行中 → 已完成（用户授权主线自检）。前次运行失败后保留其部分用量，本次恢复。AGENTS、工作流 §8、9、计划、状态三件套、[执行记录](../testing/executions/exec-2026-12-15-task-tokens.md)、只读脚本及测试、日报周报均已同步。第 6 节其他项无影响，理由同启动记录。7 项测试、实际两子任务样本、日期与任务查询一致性通过。文档 72 份零错误，保留其他任务共享线程及存量警告。未委派或独立复核，未手动触发定时报告，产品测试不适用。当前轮未结束，结项快照为已记录部分。
+
+## 2026-12-15 — T2.1-RC3 桌面端版本显示与关于弹窗移除：自动化验证与独立复核 R2 通过（0 阻断），待实窗验证（未结项）
+
+- **范围与保留边界**：`T2.1-RC3`（L2 标准，用户确认仅移除桌面端界面版本显示与关于弹窗）；删除 `AboutVersionDialog.xaml(.cs)`，移除 `MainWindow.xaml` 底部 `VersionStatusBtn` 并将顶部左侧 `AppVersionLogoBtn` 改为静态 `AppBrandIcon`，移除 `MainWindow.xaml.cs` 标题版本号、`_versionSnapshot` 及弹窗事件并保留 `AppStartup` 诊断日志；完整保留 `Directory.Build.props`、`AppVersionInfo.cs` 及 `AutoLabel.Mcp`。
+- **分工与复核**：拆解（Codex 6.1 Terra Medium）→ 实现（Gemini 4 Neon Medium）→ 独立复核 R1（Codex 6.1 Terra Medium，代码 0 阻断，提 2 处文档表述收紧）→ 整改后独立复核 R2（Codex 6.1 Terra Medium，**通过**）。
+- **验证与证据**：Win11 `Release` 下 `AutoLabel.Desktop.Tests` **166/166**、`AutoLabel.Mcp.Tests` **19/19**、`scripts/check-docs.ps1` **0 问题**；证据见 [exec-2026-12-15-t2-1-rc3.md](../testing/executions/exec-2026-12-15-t2-1-rc3.md)。Windows 10/11 交互实窗与独立整体 `TC-E2E-01/02` 待验证。
+
+## 2026-12-15 — T3.8 MCP BarTender 转换功能：自动化验证与独立复核 R5 通过（0 阻断），待冷机与实打对照验证（未结项）
+
+- **任务与变更范围**：`T3.8`（L3 复杂，用户于 2026-12-15 明确选定选项 2：`convert_bartender_template` 无需显式传确认参数，调用即只读解析并直接生成 `.albl` 草稿、返回风险清单与实际 PNG 渲染图）；覆盖 `REQ-MCP-06`、`TC-MCP-13`～`TC-MCP-15`；下沉共享只读 BarTender 迁移核心至 `AutoLabel.Core/Migration`（`BarTenderTemplateMigrationService.cs` + `BtwXmlMigrationAnalyzer.cs`，`netstandard2.0` 兼容），桌面端 `MigrationWizardService` 保留薄封装；`AutoLabel.Mcp` 扩展为 9 工具（新增 `analyze_bartender_template`、`convert_bartender_template`，stdio 与 `127.0.0.1` HTTP 双通道共享）；落地句柄绑定只读（禁用写/删共享）防源 TOCTOU、隔离临时目录重解析点/物理路径 fail-closed 与 `workDir` 禁用 `FILE_SHARE_DELETE` 句柄锁定防联接替换、`DimensionsExtracted` 区分提取尺寸与默认尺寸；未修改 `AutoLabel.Sdk`、`.albl` 格式、原始 `.btw` 样本与桌面 UI。
+- **分工与复核闭环**：
+  - 拆解与基线文档同步：**Codex 6.1 Terra（Medium）**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ab46fefa0-0dfd-4d7d-83c5-b3ae2eb24377%3Adelegate-task%3At3-8-mcp-btw-decompose-01`）；
+  - 实现与 R1 整改：**Gemini 4 Neon（Medium）**（初版 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ab46fefa0-0dfd-4d7d-83c5-b3ae2eb24377%3Adelegate-task%3At3-8-mcp-btw-impl-01`；R1 整改 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A0c766a53-a30f-4591-9a8c-93ac04c7f0ed%3Adelegate-task%3At3-8-mcp-btw-fix-r1`）；R2/R3/R4 局部加固由主线（Gemini 4 Neon Medium）直接修正并复验；
+  - 独立复核 R1～R5：**Codex 6.1 Terra（Medium）** 逐轮核验并闭环 `R1-01`～`R1-04`、`R2-01`～`R2-02`、`R3-01`、`R4-01`，最终 R5（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A5629bd01-8ec5-46fd-b4dc-aa2b8dd3175b%3Adelegate-task%3At3-8-mcp-btw-review-05`）结论 **通过（0 阻断）**。
+- **文档核对**：PRD、架构、task-plan、test-cases、traceability、exec-2026-12-15-t3-8、deployment-and-migration（草稿）、user-manual（草稿）及状态三件套均**已同步**；AGENTS/workflow、docs/reference、CONTEXT、ui-coverage/Stitch、sdk-guide **无影响**。
+- **验证与未执行项**：Win11 Release 构建 0 警告 0 错误，`Core.Tests` **84/84**、`Mcp.Tests` **19/19**、`Rendering.Tests` **47/47**、`Desktop.Tests` **166/166**、`Sdk.Net472Tests`（`net472` x64/x86）各 **19/19** 全通过，证据见 [exec-2026-12-15-t3-8.md](../testing/executions/exec-2026-12-15-t3-8.md)。Windows 10、无 BarTender 实体机、跨 Windows 会话/两机共享断网、物理热敏打印机新旧实打对照及独立整体测试（`TC-E2E-01/02`）未执行，保持「待验证（未结项）」。

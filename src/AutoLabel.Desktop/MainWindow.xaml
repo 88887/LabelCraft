@@ -27,13 +27,11 @@
         <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="14,7">
             <DockPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
-                    <!-- Compact Brand Icon (click for Version Info; mode status moved to Window Title Bar) -->
-                    <Button x:Name="AppVersionLogoBtn" Style="{StaticResource ToolbarButtonStyle}" Padding="0" Width="28" Height="28" Margin="0,0,8,0" ToolTip="AutoLabel — 点击查看软件版本信息" Click="OnOpenAboutVersionClick">
-                        <Border Background="#0066CC" CornerRadius="6" Width="26" Height="26">
-                            <Path Data="M 4,4 H 10 V 10 H 4 Z M 12,4 H 18 V 10 H 12 Z M 4,12 H 10 V 18 H 4 Z M 13,13 H 15 V 15 H 13 Z M 16,13 H 18 V 18 H 16 Z M 13,16 H 15 V 18 H 13 Z"
-                                  Fill="White" Stretch="Uniform" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                    </Button>
+                    <!-- Compact Brand Icon (mode status is displayed in Window Title Bar) -->
+                    <Border x:Name="AppBrandIcon" Background="#0066CC" CornerRadius="6" Width="26" Height="26" Margin="0,0,8,0">
+                        <Path Data="M 4,4 H 10 V 10 H 4 Z M 12,4 H 18 V 10 H 12 Z M 4,12 H 10 V 18 H 4 Z M 13,13 H 15 V 15 H 13 Z M 16,13 H 18 V 18 H 16 Z M 13,16 H 15 V 18 H 13 Z"
+                              Fill="White" Stretch="Uniform" Width="14" Height="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
                     <!-- Hidden legacy badge kept for test compatibility; live mode is displayed in Window.Title -->
                     <Border x:Name="ModeBadge" Visibility="Collapsed">
                         <TextBlock x:Name="ModeBadgeText" Text="模板设计模式"/>
@@ -897,10 +895,7 @@
         <!-- Bottom Status Bar -->
         <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="14,5">
             <DockPanel>
-                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                    <TextBlock Text="Ctrl+S 保存 · Ctrl+P 打印 · Ctrl+N/O/W 标签页 · Ctrl+C/X/V/A · Del 删除 · 方向键微调" Foreground="#64748B" FontSize="11" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <Button x:Name="VersionStatusBtn" Content="v1.0.0" Style="{StaticResource ToolbarButtonStyle}" Height="20" Padding="7,0" FontSize="11" FontWeight="SemiBold" Foreground="#0055AA" ToolTip="点击查看软件版本与运行环境" Click="OnOpenAboutVersionClick"/>
-                </StackPanel>
+                <TextBlock DockPanel.Dock="Right" Text="Ctrl+S 保存 · Ctrl+P 打印 · Ctrl+N/O/W 标签页 · Ctrl+C/X/V/A · Del 删除 · 方向键微调" Foreground="#64748B" FontSize="11" VerticalAlignment="Center"/>
                 <TextBlock x:Name="StatusBarText" Text="就绪 — 请打开或新建 .albl 标签模板" Foreground="#334155" FontSize="11.5" VerticalAlignment="Center"/>
             </DockPanel>
         </Border>

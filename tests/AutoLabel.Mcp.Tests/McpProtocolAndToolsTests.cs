@@ -62,12 +62,12 @@ namespace AutoLabel.Mcp.Tests
                 Assert.True(d1.RootElement.TryGetProperty("result", out _));
             }
 
-            // 3. tools/list => exact 7 tools, print_label has NO confirm and NO quantity maximum
+            // 3. tools/list => exact 9 tools, print_label has NO confirm and NO quantity maximum
             using (var d2 = JsonDocument.Parse(lines[2]))
             {
                 var tools = d2.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
                 var names = tools.Select(t => t.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
-                Assert.Equal(7, names.Count);
+                Assert.Equal(9, names.Count);
                 Assert.Contains("get_label_schema", names);
                 Assert.Contains("inspect_label", names);
                 Assert.Contains("create_label", names);
@@ -75,6 +75,8 @@ namespace AutoLabel.Mcp.Tests
                 Assert.Contains("render_label_preview", names);
                 Assert.Contains("list_printers", names);
                 Assert.Contains("print_label", names);
+                Assert.Contains("analyze_bartender_template", names);
+                Assert.Contains("convert_bartender_template", names);
 
                 var printTool = tools.Single(t => t.GetProperty("name").GetString() == "print_label");
                 var props = printTool.GetProperty("inputSchema").GetProperty("properties");

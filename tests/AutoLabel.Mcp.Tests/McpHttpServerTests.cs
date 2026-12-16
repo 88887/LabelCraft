@@ -111,7 +111,7 @@ namespace AutoLabel.Mcp.Tests
                 Assert.Equal(HttpStatusCode.Accepted, resp.StatusCode);
             }
 
-            // 4. tools/list -> exact 7 tools
+            // 4. tools/list -> exact 9 tools
             using (var resp = await PostJsonAsync(http, server.EndpointUrl,
                 """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", ct))
             {
@@ -119,7 +119,9 @@ namespace AutoLabel.Mcp.Tests
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
                 var names = doc.RootElement.GetProperty("result").GetProperty("tools")
                     .EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
-                Assert.Equal(7, names.Count);
+                Assert.Equal(9, names.Count);
+                Assert.Contains("analyze_bartender_template", names);
+                Assert.Contains("convert_bartender_template", names);
             }
 
             // 5. All 7 tools over HTTP

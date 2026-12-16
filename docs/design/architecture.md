@@ -79,6 +79,12 @@ AutoLabel.sln
 
 以 `--workspace-root`、`AUTOLABEL_MCP_ROOT` 或桌面端配置传入的工作区目录设定白名单（`WorkspacePathGuard`）；访问路径须规范化并验证处于本机固定磁盘 NTFS 根目录内，拒绝路径穿越、同名前缀、硬链接及重解析点等绕过，并遵循 §2.2 路径与存储限制，不能仅凭字符串前缀判断。创建和更新使用既有跨进程锁与原子替换；更新锁内重读最新文件，保护最新运行态并在设计态冲突、损坏或高版本时 fail-closed。打印不增加份数上限或 `confirm` 参数，沿用原有数量校验及先落盘再入队、队列失败不回退。协议错误遵循 JSON-RPC；业务错误通过稳定 `AutoLabelErrorCode` 脱敏返回，不暴露敏感路径或堆栈。stdio 基础决策详见 [ADR-0006](adr/ADR-0006-mcp-server-integration.md)。
 
+#### 1.2.2 BarTender 共享迁移核心与 MCP 扩展（T3.8 已确认，待实现）
+
+将 `MigrationWizardService` 与 UI 无关的 BTXML `.xml` 只读分析、本机 BarTender 2016 SDK 只读临时副本探针和 `.albl` 草稿构造下沉至 `AutoLabel.Core/Migration`，保持 `netstandard2.0`；桌面服务保留薄封装及 `UI-07` 原行为。SDK 不可用时返回 `fallback_unparsed`、`dimensionsExtracted=false`（`extractedPage=null`，另附默认草稿参考尺寸 `defaultDraftPage=80×50 mm`）与完整风险，不伪造解析或将默认尺寸冒充源尺寸。`analyze_bartender_template` 绝不向工作区写入任何文件、绝不修改源文件；仅在调用本机 BarTender 2016 SDK 探测 `.btw` 时，在工作区之外的隔离临时目录（若 `%TEMP%` 落在工作区内则自动回退至 `%LocalAppData%\AutoLabel\temp`，仍重叠则 fail-closed 拒绝启动探针）创建只读临时副本，并在探测完成或超时强杀等待退出后重试清理与记录诊断日志。
+
+原七工具保留，stdio 与桌面内嵌回环 HTTP 增加 `analyze_bartender_template`、`convert_bartender_template`，共九项，更新 `get_label_schema`。分析返回模式、`dimensionsExtracted`、`extractedPage`（未提取时为 `null`）、`defaultDraftPage`、命名数据源、文字/条码摘要、全部风险与源 SHA-256；转换无需确认参数，支持 REQ-MCP-06 所列覆盖选项，返回摘要、`dimensionsExtracted`、`usedDefaultDimensions`、源哈希、设计指纹、完整风险及实际渲染 PNG 标准 MCP image。源读取通过 `WorkspacePathGuard.OpenVerifiedReadOnlySource` 以句柄绑定只读模式（`GENERIC_READ`、`FILE_SHARE_READ` 且禁用写/删共享、`FILE_FLAG_OPEN_REPARSE_POINT`）对已打开句柄直接校验 `GetFileInformationByHandle` 与 `GetFinalPathNameByHandleW`，消除复验后 TOCTOU 窗口；目标经过白名单及获锁后二次路径、重解析点、硬链接检查；禁止同源目标，默认不覆盖已有目标，使用跨进程锁及原子替换。schema 严格 `additionalProperties: false`，错误以 `AutoLabelErrorCode` 脱敏；不改变 SDK、容器格式或桌面 UI。
+
 #### 1.2.1 本机回环 Streamable HTTP 承载与 `AutoLabel.Desktop` 生命周期设计（T3.7，方案 A，已实现与独立复核通过，待实窗/实机验证）
 
 1. **零新增第三方包与传输共享**：在 `AutoLabel.Mcp` 中抽离传输无关的 JSON-RPC 2.0 请求/通知处理核心（供 `McpStdioServer` 与新增 `McpHttpServer` 共用），基于 .NET 内置 `System.Net.HttpListener` 实现本机回环 Streamable HTTP 承载；`AutoLabel.Desktop`（`net10.0-windows`）直接工程引用 `AutoLabel.Mcp` 在进程内托管 `McpHttpServer`，同时完整保留 `AutoLabel.Mcp.exe` 独立 stdio 可执行入口，`AutoLabel.Sdk`（`net472;net10.0-windows`）不引用 `AutoLabel.Mcp`。

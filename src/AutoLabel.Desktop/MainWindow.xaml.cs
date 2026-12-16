@@ -125,12 +125,10 @@ namespace AutoLabel.Desktop
         private bool _suppressNextCanvasContextMenu;
         private bool _suppressNextPlacementDoubleClick;
 
-        private readonly AppVersionSnapshot _versionSnapshot;
         private int _pendingInlineEditCandidateIndex = -1;
         private CanvasSize _pendingInlineEditSurfaceSize;
         private System.Windows.Threading.DispatcherTimer? _inlineEditDelayTimer;
 
-        internal AppVersionSnapshot VersionSnapshotForTest => _versionSnapshot;
         internal Func<bool>? IsCanvasMouseCapturedOverride { get; set; }
         internal Action? ReleaseCanvasMouseCaptureOverride { get; set; }
         internal DesignerCanvasInteractionController CanvasInteraction => _canvasInteraction;
@@ -190,7 +188,7 @@ namespace AutoLabel.Desktop
             _installedPrintersProvider = installedPrintersProvider ?? GetSystemInstalledPrinters;
             _openPrinterPreferencesAction = openPrinterPreferencesAction;
             _suppressModalDialogs = suppressModalDialogs;
-            _versionSnapshot = AppVersionInfo.GetSnapshot(
+            var startupVersion = AppVersionInfo.GetSnapshot(
                 typeof(MainWindow).Assembly,
                 new[]
                 {
@@ -198,16 +196,7 @@ namespace AutoLabel.Desktop
                     typeof(SkiaLabelRenderer).Assembly,
                     typeof(PrintPipeline).Assembly
                 });
-            if (VersionStatusBtn != null)
-            {
-                VersionStatusBtn.Content = _versionSnapshot.ShortTag;
-                VersionStatusBtn.ToolTip = $"{_versionSnapshot.ProductName} {_versionSnapshot.ShortTag} — 点击查看软件版本与运行环境";
-            }
-            if (AppVersionLogoBtn != null)
-            {
-                AppVersionLogoBtn.ToolTip = $"{_versionSnapshot.ProductName} {_versionSnapshot.ShortTag} — 点击查看软件版本信息";
-            }
-            _logger.LogInfo("AppStartup", $"AutoLabel {_versionSnapshot.ShortTag} (File={_versionSnapshot.FileVersion}, Schema=v{_versionSnapshot.TemplateSchemaVersion}) started.");
+            _logger.LogInfo("AppStartup", $"AutoLabel {startupVersion.ShortTag} (File={startupVersion.FileVersion}, Schema=v{startupVersion.TemplateSchemaVersion}) started.");
             _pipeline = new PrintPipeline(
                 repository: _repository,
                 lockProvider: _lockProvider,
@@ -3156,14 +3145,7 @@ namespace AutoLabel.Desktop
                 docLabel = "内部标签条码软件";
             }
 
-            Title = $"{_versionSnapshot.ProductName} {_versionSnapshot.ShortTag} — {docLabel} [{modeLabel}]";
-        }
-
-        private void OnOpenAboutVersionClick(object sender, RoutedEventArgs e)
-        {
-            if (_suppressModalDialogs) return;
-            var dlg = new AboutVersionDialog(_versionSnapshot) { Owner = this };
-            dlg.ShowDialog();
+            Title = $"AutoLabel — {docLabel} [{modeLabel}]";
         }
 
         private void CancelPendingInlineTextEdit()

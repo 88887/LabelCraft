@@ -173,19 +173,31 @@ namespace AutoLabel.Desktop.Tests
                         logger: new FakeDiagnosticLogger(),
                         suppressModalDialogs: true);
 
+                    // TC-UI-01b: Initial default state (no file opened) has no version in Title, no VersionStatusBtn/AboutVersionDialog, and static AppBrandIcon
+                    Assert.Equal("AutoLabel — 空白模板 [模板设计模式]", window.Title);
+                    Assert.DoesNotContain("v1.0.0", window.Title);
+                    window.SetDesignMode(false);
+                    Assert.Equal("AutoLabel — 空白模板 [日常打印模式]", window.Title);
+                    Assert.DoesNotContain("v1.0.0", window.Title);
+                    window.SetDesignMode(true);
+                    Assert.Null(window.FindName("VersionStatusBtn"));
+                    Assert.Null(window.FindName("AppVersionLogoBtn"));
+                    var brandIcon = RequireControl<Border>(window, "AppBrandIcon");
+                    Assert.Null(brandIcon.ToolTip);
+                    Assert.Null(typeof(MainWindow).Assembly.GetType("AutoLabel.Desktop.Views.AboutVersionDialog"));
+
                     Assert.True(window.OpenTemplateFileAsync(tplPath).GetAwaiter().GetResult());
-                    // Centralized software version management & mode indicator in Window.Title
-                    Assert.Equal("1.0.0", window.VersionSnapshotForTest.DisplayVersion);
-                    Assert.Contains("v1.0.0", window.Title);
-                    Assert.Contains("模板设计模式", window.Title);
+                    // TC-UI-01b: Opened template Title format without version & mode indicator in Window.Title
+                    Assert.Equal("AutoLabel — snap_clean_print.albl [模板设计模式]", window.Title);
+                    Assert.DoesNotContain("v1.0.0", window.Title);
                     Assert.DoesNotContain("已解锁", window.Title);
-                    Assert.Equal("v1.0.0", RequireControl<Button>(window, "VersionStatusBtn").Content?.ToString());
                     Assert.Equal(Visibility.Collapsed, RequireControl<Border>(window, "ModeBadge").Visibility);
 
                     window.SetDesignMode(false);
-                    Assert.Contains("日常打印模式", window.Title);
+                    Assert.Equal("AutoLabel — snap_clean_print.albl [日常打印模式]", window.Title);
+                    Assert.DoesNotContain("v1.0.0", window.Title);
                     window.SetDesignMode(true);
-                    Assert.Contains("模板设计模式", window.Title);
+                    Assert.Equal("AutoLabel — snap_clean_print.albl [模板设计模式]", window.Title);
                     Assert.DoesNotContain("已解锁", window.Title);
 
                     // Single-click on unselected TextElement selects without arming inline edit; clicking again when selected arms inline edit
@@ -379,19 +391,30 @@ namespace AutoLabel.Desktop.Tests
                         logger: new FakeDiagnosticLogger(),
                         suppressModalDialogs: true);
 
+                    // TC-UI-01b: Initial default state (no file opened) Title format without version
+                    Assert.Equal("AutoLabel — 空白模板 [模板设计模式]", window.Title);
+                    Assert.DoesNotContain("v1.0.0", window.Title);
+                    window.SetDesignMode(false);
+                    Assert.Equal("AutoLabel — 空白模板 [日常打印模式]", window.Title);
+                    Assert.DoesNotContain("v1.0.0", window.Title);
+                    window.SetDesignMode(true);
+
                     Assert.True(window.OpenTemplateFileAsync(tplPath).GetAwaiter().GetResult());
-                    // Centralized software version management & mode indicator in Window.Title
-                    Assert.Equal("1.0.0", window.VersionSnapshotForTest.DisplayVersion);
-                    Assert.Contains("v1.0.0", window.Title);
-                    Assert.Contains("模板设计模式", window.Title);
+                    // TC-UI-01b: Opened template Title format without version, no VersionStatusBtn/AppVersionLogoBtn, static AppBrandIcon
+                    Assert.Equal("AutoLabel — text_ruler.albl [模板设计模式]", window.Title);
+                    Assert.DoesNotContain("v1.0.0", window.Title);
                     Assert.DoesNotContain("已解锁", window.Title);
-                    Assert.Equal("v1.0.0", RequireControl<Button>(window, "VersionStatusBtn").Content?.ToString());
+                    Assert.Null(window.FindName("VersionStatusBtn"));
+                    Assert.Null(window.FindName("AppVersionLogoBtn"));
+                    var brandIcon = RequireControl<Border>(window, "AppBrandIcon");
+                    Assert.Null(brandIcon.ToolTip);
                     Assert.Equal(Visibility.Collapsed, RequireControl<Border>(window, "ModeBadge").Visibility);
 
                     window.SetDesignMode(false);
-                    Assert.Contains("日常打印模式", window.Title);
+                    Assert.Equal("AutoLabel — text_ruler.albl [日常打印模式]", window.Title);
+                    Assert.DoesNotContain("v1.0.0", window.Title);
                     window.SetDesignMode(true);
-                    Assert.Contains("模板设计模式", window.Title);
+                    Assert.Equal("AutoLabel — text_ruler.albl [模板设计模式]", window.Title);
                     Assert.DoesNotContain("已解锁", window.Title);
 
                     // Single-click on unselected TextElement selects without arming inline edit; clicking again when selected arms inline edit

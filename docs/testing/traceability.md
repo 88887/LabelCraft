@@ -9,8 +9,8 @@
 | **REQ-SCOPE-01** | Windows 10/11 桌面与 C# SDK、分阶段替代 | 全部 | T1.1, T3.4, T4.3 | `TC-SDK-12`, `TC-HW-05`；Windows 10/11 环境回归待补 | 未执行，覆盖不完整 |
 | **REQ-SCOPE-02** | 首期范围与排除项 | 全部 | T1.1, T4.3 | 文档范围审查；无对应独立功能案例 | 未执行 |
 | **REQ-SCOPE-03** | DOC/PDF 自动生成不纳入首期 | — | — | 文档范围审查；无首期实现案例 | 未执行 |
-| **REQ-AUTH-01** | 启动默认直接进入模板设计模式（免密直接制版与试打） | UI-02 | T2.1, T2.1-RC2 | `TC-UI-01`（已废弃）、TC-UI-01a | 未执行 |
-| **REQ-AUTH-02** | 双模式免密一键切换、日常打印只读门禁与历史本地配置兼容 | UI-01, UI-02 | T2.1, T2.2, T2.1-RC2 | `TC-UI-02`（已废弃）、`TC-UI-09`（已废弃）、TC-UI-02a、TC-UI-09a | 未执行 |
+| **REQ-AUTH-01** | 启动默认直接进入模板设计模式（免密直接制版与试打） | UI-02 | T2.1, T2.1-RC2, T2.1-RC3 | `TC-UI-01`（已废弃）、TC-UI-01a、TC-UI-01b | 未执行 |
+| **REQ-AUTH-02** | 双模式免密一键切换、日常打印只读门禁与历史本地配置兼容 | UI-01, UI-02 | T2.1, T2.2, T2.1-RC2, T2.1-RC3 | `TC-UI-02`（已废弃）、`TC-UI-09`（已废弃）、TC-UI-02a、TC-UI-09a、TC-UI-01b | 未执行 |
 | **REQ-FILE-01** | `.albl` 单文件自包含（图片/偏移/上次值/进度） | UI-01, UI-02 | T1.2 | `TC-FILE-01` | 未执行 |
 | **REQ-FILE-02** | 改名/移动续号；另存为独立分叉；外部覆盖直接沿用新文件进度 | UI-02 | T1.2, T1.3 | `TC-FILE-02`, `TC-FILE-03`, `TC-FILE-09` | 未执行 |
 | **REQ-FILE-03** | 保存直覆；本机记住打印机；仅软件内展示缩略图（无 Shell 扩展） | UI-01, UI-02 | T1.2, T2.1 | `TC-FILE-06`, `TC-FILE-07`, `TC-UI-04` | 未执行 |
@@ -43,6 +43,7 @@
 | **REQ-MCP-03** | 打印机枚举及打印流水线 | — | T3.6 | `TC-MCP-05`, `TC-MCP-06` | 部分通过（Win11 `net10` Mock 打印自动化与 R1 整改复验通过，见 `exec-2026-12-15-t3-6.md`；物理打印机实打/R2 独立复核/Win10/整体待验） |
 | **REQ-MCP-04** | 白名单、并发安全及脱敏 | — | T3.6 | `TC-MCP-03`, `TC-MCP-07`, `TC-MCP-08` | 部分通过（Win11 `net10` 自动化含受控并发与 TOCTOU 测试通过，见 `exec-2026-12-15-t3-6.md`；跨会话/两机/R2 独立复核/Win10/整体待验） |
 | **REQ-MCP-05** | 桌面端双模式 MCP 状态徽章、`UI-09` 开关设置、内嵌 `127.0.0.1` HTTP 承载与默认关闭持久化兼容 | UI-01, UI-02, UI-09 | T3.7 | `TC-MCP-09`~`12` | 部分通过（Win11 `net10`/`net472` x64&x86 自动化通过，见 `exec-2026-12-15-t3-7.md`；独立复核/Win10&11交互实窗/物理实打/跨会话/整体待验） |
+| **REQ-MCP-06** | BarTender 只读分析、直接转换草稿、PNG、风险与安全保护 | UI-07 回归 | T3.8 | `TC-MCP-13`, `TC-MCP-14`, `TC-MCP-15` | 部分通过（Win11 `net10`/`net472` x64&x86 自动化通过，见 `exec-2026-12-15-t3-8.md`；独立复核/Win10/无 BarTender 实机/跨会话/整体待验） |
 | **REQ-MIG-01** | BarTender 2016 只读解析辅助迁移与旧进度人工核实 | UI-07 | T4.3 | `TC-HW-05` | 未执行 |
 | **REQ-ACC-01** | ±1 mm 实机打印保真（1bpp 1:1 DPI）与 12 码制扫码 | — | T1.5, T1.6, T1.8, T2.8, T4.1, T4.2 | `TC-VAL-09`, `10`, `14`, `TC-BC-01`~`06`, `TC-BC-08`, `TC-HW-01`~`04` | 未执行 |
 
@@ -70,6 +71,9 @@
 | TC-MCP-10 | REQ-MCP-05、REQ-AUTH-02、REQ-FILE-03；T3.7 |
 | TC-MCP-11 | REQ-MCP-05、REQ-AUTH-01、REQ-AUTH-02；T3.7 / UI-01、UI-02、UI-09 |
 | TC-MCP-12 | REQ-MCP-05、REQ-MCP-01~04；T3.7 |
+| TC-MCP-13 | REQ-MCP-06；T3.8 |
+| TC-MCP-14 | REQ-MCP-06；T3.8 |
+| TC-MCP-15 | REQ-MCP-06；T3.8；UI-07 回归 |
 | TC-UI-01~09 | REQ-AUTH-01~02、REQ-FILE-03、REQ-DES-01、REQ-DES-03、REQ-PRT-01~02、REQ-PRT-05 |
 | TC-HW-01~05 | REQ-ACC-01、REQ-MIG-01、REQ-SCOPE-01；TC-HW-04 为按需触发的工程方案验证 |
 
@@ -278,3 +282,21 @@ TC-BC-09～TC-BC-12 均反查 REQ-DES-02；TC-BC-11/12 同时覆盖 REQ-VAL-02�
 | `TC-MCP-12` | `REQ-MCP-05`、`REQ-MCP-01`~`04` | `T3.7-b`、`T3.7-d` / —：自动化通过（`AutoLabel.Mcp.exe` stdio 零回归与 HTTP+stdio 双入口跨进程并发锁安全）；跨会话/两机/独立复核/Win10/整体待验 |
 
 以上 `TC-MCP-09`~`12` 已完成 Win11 自动化测试，尚未完成独立复核；Windows 10/11 交互实窗、物理打印机实打、跨会话/两机与独立整体 `TC-E2E-01/02` 按实际环境分别验证记录。
+
+## T3.8 MCP BarTender 转换功能执行状态追溯（2026-12-15，Win11 自动化通过，待独立复核与跨环境验证）
+
+证据见 [exec-2026-12-15-t3-8.md](executions/exec-2026-12-15-t3-8.md)（Win11 `net10.0-windows` x64，全仓 Release 编译 0 警告 0 错误，`Mcp.Tests` 17/17、`Core.Tests` 79/79、`Rendering.Tests` 47/47、`Desktop.Tests` 166/166、`Sdk.Net472Tests` x64 & x86 均 19/19 通过）。
+
+| 案例 | 需求 | 关联任务与自动化执行状态 |
+| --- | --- | --- |
+| `TC-MCP-13` | `REQ-MCP-06` | `T3.8-a/b`：自动化通过（BTXML `.xml` 只读分析、本机 BarTender 2016 SDK 临时副本只读探针 `Y00486_61.btw` 副本、无 SDK 诚实降级 `fallback_unparsed`、源 SHA-256 零变化与工作区零写盘）；无 BarTender 独立实体机/独立复核/Win10/整体待验 |
+| `TC-MCP-14` | `REQ-MCP-06` | `T3.8-b`：自动化通过（无需 `confirmRisksAndSerial` 直接转换生成可重开 `.albl` 草稿、全量可选参数与 `initialSerialStart`、真实渲染 `image/png` 解码、完整 `risks`/`sourceSha256`/`designFingerprint`、禁止覆盖源文件与 `overwrite=false` 保护）；独立复核/Win10/实机对照/整体待验 |
+| `TC-MCP-15` | `REQ-MCP-06` | `T3.8-a/b/c`：自动化通过（stdio 与 `127.0.0.1` HTTP 双通道 9 工具发现与一致行为、`get_label_schema` 同步、严格 `additionalProperties: false`、白名单越界/硬链接/获锁后 TOCTOU 复验与脱敏、`UI-07` 零回归）；跨会话/两机/独立复核/Win10/整体待验 |
+
+以上 `TC-MCP-13`~`15` 已完成 Win11 自动化测试，尚未完成独立复核与跨环境/实机/整体 `TC-E2E-01/02` 验证。
+
+## T2.1-RC3 桌面端版本显示移除双向追溯（2026-12-15，开发前补齐）
+
+| 案例 | 需求 | 关联任务 / 页面 | 状态 |
+| --- | --- | --- | --- |
+| TC-UI-01b | REQ-AUTH-01、REQ-AUTH-02 | T2.1-RC3 / UI-01、UI-02 | 部分通过（标题格式、无旧版本入口、静态品牌图标与无关于弹窗类型已通过自动化断言；相邻状态栏/MCP 入口交互与视觉排版待 Win10/11 实窗及独立整体测试） |

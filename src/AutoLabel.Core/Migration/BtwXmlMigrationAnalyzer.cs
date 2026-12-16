@@ -18,6 +18,7 @@ namespace AutoLabel.Core.Migration
     public sealed class BtwMigrationDraftResult
     {
         public string SourceFileName { get; set; } = string.Empty;
+        public bool DimensionsExtracted { get; set; }
         public LoadedTemplate DraftTemplate { get; set; } = new LoadedTemplate();
         public List<string> ExtractedNamedDataSources { get; } = new List<string>();
         public List<MigrationRiskItem> Risks { get; } = new List<MigrationRiskItem>();
@@ -32,18 +33,46 @@ namespace AutoLabel.Core.Migration
     /// </summary>
     public sealed class BtwXmlMigrationAnalyzer
     {
-        public BtwMigrationDraftResult AnalyzeBtxmlResponseFile(string xmlFilePath, double labelWidthMm = 80.0, double labelHeightMm = 50.0)
+        public BtwMigrationDraftResult AnalyzeBtxmlResponseFile(
+            string xmlFilePath,
+            double labelWidthMm = 80.0,
+            double labelHeightMm = 50.0,
+            bool presetDimensionsExtracted = false)
         {
             if (string.IsNullOrWhiteSpace(xmlFilePath) || !File.Exists(xmlFilePath))
             {
                 throw new FileNotFoundException("BTXML 探测响应文件不存在。", xmlFilePath);
             }
 
-            XDocument doc;
             using (var fs = new FileStream(xmlFilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                doc = XDocument.Load(fs);
+                return AnalyzeBtxmlResponseStream(
+                    fs,
+                    Path.GetFileName(xmlFilePath),
+                    labelWidthMm,
+                    labelHeightMm,
+                    presetDimensionsExtracted);
             }
+        }
+
+        public BtwMigrationDraftResult AnalyzeBtxmlResponseStream(
+            Stream xmlStream,
+            string sourceFileName,
+            double defaultWidthMm = 80.0,
+            double defaultHeightMm = 50.0,
+            bool presetDimensionsExtracted = false)
+        {
+            if (xmlStream == null)
+            {
+                throw new ArgumentNullException(nameof(xmlStream));
+            }
+
+            var doc = XDocument.Load(xmlStream);
+
+            var labelWidthMm = defaultWidthMm;
+            var labelHeightMm = defaultHeightMm;
+            var hasSummaryW = false;
+            var hasSummaryH = false;
 
             // Try to extract actual label dimensions from BTXML <Summary><LabelWidth>/<LabelHeight> (units: 1/1000 inch)
             var summary = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "Summary");
@@ -54,21 +83,25 @@ namespace AutoLabel.Core.Migration
                 if (double.TryParse(wText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var wMilliInch) && wMilliInch > 0)
                 {
                     labelWidthMm = Math.Round((wMilliInch / 1000.0) * 25.4, 2, MidpointRounding.AwayFromZero);
+                    hasSummaryW = true;
                 }
                 if (double.TryParse(hText, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var hMilliInch) && hMilliInch > 0)
                 {
                     labelHeightMm = Math.Round((hMilliInch / 1000.0) * 25.4, 2, MidpointRounding.AwayFromZero);
+                    hasSummaryH = true;
                 }
             }
 
+            var safeFileName = string.IsNullOrWhiteSpace(sourceFileName) ? "MigratedDraft.xml" : Path.GetFileName(sourceFileName);
             var result = new BtwMigrationDraftResult
             {
-                SourceFileName = Path.GetFileName(xmlFilePath),
+                SourceFileName = safeFileName,
+                DimensionsExtracted = (hasSummaryW && hasSummaryH) || presetDimensionsExtracted,
                 DraftTemplate = new LoadedTemplate
                 {
                     Template = new LabelTemplate
                     {
-                        Name = Path.GetFileNameWithoutExtension(xmlFilePath),
+                        Name = Path.GetFileNameWithoutExtension(safeFileName),
                         Page = new PageSetup { LabelWidthMm = labelWidthMm, LabelHeightMm = labelHeightMm, Columns = 1 }
                     }
                 }

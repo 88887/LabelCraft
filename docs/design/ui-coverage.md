@@ -11,8 +11,8 @@
 
 | 页面编号 | 页面名称 | Stitch 标识 | 本地高清原图 | 覆盖需求 | 关联任务 |
 | --- | --- | --- | --- | --- | --- |
-| **UI-01** | 日常打印模式 | `screens/4fb3a4f0af5b4cea9c28e9443f206f19`（`files/19b267925efb4f24975c9950182249f1`；初稿 `screens/29cde38bee8b495cba4c1533d8567b92`） | [UI-01-daily-print.png](ui/UI-01-daily-print.png) | `REQ-AUTH-02`, `REQ-PRT-01`~`04` | T2.1, T2.2, T2.1-RC2 |
-| **UI-02** | 模板设计器主界面（默认启动，含形状分类下拉） | `screens/bdcdc989619346ecb087bac72b4653cd`（`files/8bb501923df94cde9c796e00567dae3a`；前序 `screens/60ae3acca3754104acb02e99357fd2c7`、`screens/021a8ee552be464ba1386a5962243be9`、初稿 `screens/1705da7d769b444f9f9ef96371304c41`） | [UI-02-designer.png](ui/UI-02-designer.png) | `REQ-AUTH-01`, `REQ-AUTH-02`, `REQ-DES-02`~`04`, `REQ-DES-10` | T2.1-RC2, T2.4, T2.4-RC6, T2.4-RC7, T2.4-RC8, T2.7-RC1, T2.7-RC4, T2.8, T2.9 |
+| **UI-01** | 日常打印模式 | `screens/4fb3a4f0af5b4cea9c28e9443f206f19`（`files/19b267925efb4f24975c9950182249f1`；初稿 `screens/29cde38bee8b495cba4c1533d8567b92`） | [UI-01-daily-print.png](ui/UI-01-daily-print.png) | `REQ-AUTH-02`, `REQ-PRT-01`~`04` | T2.1, T2.2, T2.1-RC2, T2.1-RC3 |
+| **UI-02** | 模板设计器主界面（默认启动，含形状分类下拉） | `screens/bdcdc989619346ecb087bac72b4653cd`（`files/8bb501923df94cde9c796e00567dae3a`；前序 `screens/60ae3acca3754104acb02e99357fd2c7`、`screens/021a8ee552be464ba1386a5962243be9`、初稿 `screens/1705da7d769b444f9f9ef96371304c41`） | [UI-02-designer.png](ui/UI-02-designer.png) | `REQ-AUTH-01`, `REQ-AUTH-02`, `REQ-DES-02`~`04`, `REQ-DES-10` | T2.1-RC2, T2.1-RC3, T2.4, T2.4-RC6, T2.4-RC7, T2.4-RC8, T2.7-RC1, T2.7-RC4, T2.8, T2.9 |
 | **UI-03** | 页面设置与打印偏移校准 | `files/05a31281145042da94175e251f6d6b68` | [UI-03-page-setup.png](ui/UI-03-page-setup.png) | `REQ-DES-01`, `REQ-VAL-01` | T2.5 |
 | **UI-04** | 数据源与流水号规则管理（原字段管理） | `files/7bd792c1f7f048068e4e83d48057ae06`（变更待补） | [UI-04-field-rules.png](ui/UI-04-field-rules.png) | `REQ-DES-04`, `REQ-DES-05` | T2.6, T2.7-RC1, T2.7-RC4 |
 | **UI-05** | 独立逐号打印预览窗口 | `files/307b2e51821b45c9873c5e6529b353e4` | [UI-05-serial-preview.png](ui/UI-05-serial-preview.png) | `REQ-PRT-05` | T2.3 |
@@ -58,6 +58,10 @@
 2026-12-15 响应 `REQ-DES-10` 需求变更（原「边框」升级为「形状 ▾」分类图形库，支持 5 大类 20 项工业常用图形、1bpp 线型/实心填充及可调几何参数），已通过 Stitch 项目 `projects/958565078278369753` 与统一设计系统 `assets/d1383cc39e114a84b304d636321230ab` 生成并归档两张高清原图：
 - **`UI-02`（模板设计器主界面 — 形状选择器）**：`screens/bdcdc989619346ecb087bac72b4653cd`（`files/8bb501923df94cde9c796e00567dae3a`，覆盖归档为 [UI-02-designer.png](ui/UI-02-designer.png)），展示工具栏「形状 ▾」分类下拉弹出面板（方框 / 基本形状 / 箭头 / 圆弧与正多边形 / 星形）与右侧快速检查器形状属性区；
 - **`UI-08`（元素属性窗 — 形状属性页）**：`screens/c499a86d8f714523a27a56e0c64bc52f`（`files/7cc9806ff7934bc386a81cb45dd9368c`，归档为 [UI-08-shape-properties.png](ui/UI-08-shape-properties.png)），展示左导航（「形状属性」「位置与旋转」）与右侧三卡片（「形状与几何参数」「线条属性 (1bpp)」「填充属性 (1bpp 黑白)」及黑白预览）；注：本次补齐 `UI-08` 形状属性页原图，`UI-08` 条码与数据源子字符串页及 `UI-04` 近期变更稿的既有 Stitch 缺口仍保留待补。
+
+### T2.1-RC3 桌面端版本显示移除说明（2026-12-15）
+
+既有 `UI-01` 与 `UI-02` Stitch 原图本身不包含底部状态栏版本号按钮与「关于 / 版本信息」弹窗。本次 `T2.1-RC3` 移除 WPF 端额外添加的窗口标题版本号、状态栏版本号按钮、`AboutVersionDialog` 弹窗并将顶部左侧蓝色品牌图标改为纯静态图标后，已核实的无版本入口设计要素与既有 `UI-01`/`UI-02` Stitch 原图对齐，无需重新生成 Stitch 屏图；实窗视觉排版与交互一致性仍待 Windows 10/11 交互实窗核对。
 
 ### T3.7 桌面端 MCP 状态与设置弹窗（UI-09）Stitch 同步说明（2026-12-15）
 
