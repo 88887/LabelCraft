@@ -150,3 +150,11 @@ example.albl
 ## 当前项目状态说明
 
 核心引擎、WPF 桌面端、C# SDK（`net472` x86/x64 与 `net10.0`）及 MCP 服务（含 BarTender 模板分析/转换）均已通过 Windows 11 自动化构建与单元测试；**物理热敏打印机实打与扫码验收、Windows 10/11 交互实窗回归、无 BarTender 冷机环境、跨会话/两机共享断网测试及独立整体测试仍待现场环境补验**。实时任务状态与遗留边界请以 [docs/governance/status-now.md](docs/governance/status-now.md) 为准。
+
+---
+
+## 开源协议与第三方版权声明
+
+- **开源协议**：本项目基于 [MIT License](LICENSE) 开源（`Copyright (c) 2026 AutoLabel`）。
+- **第三方开源组件**：运行时引用的开源依赖（`PdfPig`、`ZXing.Net`、`SkiaSharp` / `SkiaSharp.NativeAssets.Win32` 及 Microsoft .NET 组件，均为 MIT 或 Apache-2.0 协议）的完整版权声明、许可原文及原生库第三方归属见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。构建与发布 `AutoLabel.Desktop`、`AutoLabel.Mcp` 及 `AutoLabel.Sdk` 时会自动随产物附带上述两份文件。
+- **商标免责声明**：`BarTender®` 是 Seagull Scientific, Inc. 的注册商标；AutoLabel 与其无隶属、合作或官方背书关系，仅面向用户自有的模板与导出文件提供本地只读迁移辅助。

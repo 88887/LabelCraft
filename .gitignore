@@ -32,6 +32,9 @@ artifacts/
 *.albl.tmp
 *.log
 
+# Local BarTender proprietary sample templates (do not push)
+docs/reference/samples/*.btw
+
 # OS files
 Thumbs.db
 Desktop.ini
