@@ -707,3 +707,27 @@ L3。用户选 A 并追加「每个子任务也统计出来」。本次由主线
 | architecture / ADR | 已同步 | 已在 `docs/design/architecture.md` 补充 `T2.22` 领域模型、Schema `v10`/`0.10.0.0`、`ITextOverflowEvaluator` 与 1bpp 绘制顺序架构说明 |
 | user-manual / sdk-guide / deployment-and-migration | 已同步 | 已在三本交付手册草稿补充 `UI-08` 五分类页操作、`0.10.0.0`/Schema `v10` 契约及旧版拒绝边界，单列 `TC-TXT-09/10` 实窗/实机待验 |
 | executions、status-now、task-status、changelog | 已同步 | 已归档 `docs/testing/executions/exec-2026-12-18-t2-22.md` 并按序回写全局状态三件套 |
+
+<a id="t2-23"></a>
+## T2.23 文件关联、单实例与缩略图
+
+L3：跨进程、持久化和 Shell 集成。用户于 2026-12-22 确认完整版、单实例激活窗口并开新标签、原生 C++ x64 COM DLL，沿用 T2.10 图标扁平化并授权跳过 Stitch 出图。基线 c0c3a91，版本 0.10.0.0；Schema v10 不升版，AutoLabel.Sdk 零改动，保留 net472 x86/x64 兼容。当前 T2.23-a～e 已实现且自动化回归通过，Win10/11 Explorer、多 DPI 实窗、MSVC 构建与独立整体 TC-E2E-01/02 待补验，详情见[执行记录](../testing/executions/exec-2026-12-22-t2-23.md)。
+
+| 子任务 | 需求及依赖 | 范围与验收 | 阶段 |
+| --- | --- | --- | --- |
+| T2.23-a | REQ-SHL-03；现有仓储与渲染器 | 保存及迁移草稿生成预览，运行态更新保留，TC-SHL-01/02 | 实现 |
+| T2.23-b | REQ-SHL-02；现有标签页 | 命令行与单实例转发，TC-SHL-03/04 | 实现 |
+| T2.23-c | REQ-SHL-01/04；依赖 b、d | 当前用户注册、修复、取消及命令行，TC-SHL-05 | 实现 |
+| T2.23-d | REQ-SHL-04；依赖 a | 原生扩展安全读取与解码，TC-SHL-06/07 | 实现 |
+| T2.23-e | REQ-SHL-05；T2.10 资源 | 扁平化及资源同步，TC-SHL-08 | 实现 |
+| T2.23-f | 全部需求；依赖 a–e | 自动化、兼容、Win10/11 实机及独立整体回归与复核 | 验收 |
+
+技术规格：复用 SkiaLabelRenderer 以 203 DPI 渲染，等比缩放最大边 512px，白底及 1px 浅灰边框；不得推进流水号或改变设计态指纹。打印的 SaveRuntimeStateAtomicAsync 保留原 preview.png。用户级命名 Mutex 和具 CurrentUser ACL 的 Named Pipe 转发路径；同路径激活现有标签，错误 fail-closed 且脱敏。
+
+注册写入 HKCU\Software\Classes 下 `.albl`、`AutoLabel.Template`、DefaultIcon、shell\open\command、`.albl\ShellEx\{e357fccd-a995-4576-b01f-234630154e96}` 及 CLSID，变更后调用 SHChangeNotify(SHCNE_ASSOCCHANGED)；桌面提供注册/修复和取消入口及 `--register-shell`、`--unregister-shell`。
+
+`src/AutoLabel.ShellExt` 使用 C++ x64 COM，提供 IClassFactory、IInitializeWithStream 和 IThumbnailProvider；只读 IStream 中 ZIP 的 preview.png，内嵌轻量只读 ZIP/inflate，不访问文件路径或抢锁，单条目上限 4MB、PNG 上限 2048×2048；系统 WIC 解码缩放为 32bpp HBITMAP、WTSAT_ARGB，缺失损坏超限返回 E_FAIL。CMake 支持 MinGW-W64 UCRT x64 与 MSVC；MinGW 静态链接 `-static-libgcc -static-libstdc++`，验证 DLL 无外部运行时依赖。
+
+图标以 AutoLabel.svg 和 AutoLabel-small.svg 为基础保留斜角标签、四芒星与 A，移除 y=5 底座、高光和复杂渐变，使用 #0066CC 与白色，重制 ICO、favicon、PNG 和托盘资源。
+
+文档同步矩阵：PRD 需求、任务计划、测试案例、双向追溯、UI 覆盖清单、架构说明、用户手册草稿、部署手册草稿与执行记录已同步，并严格区分自动化已通过与实机待验范围；全局状态三件套在终审复核通过后由主线按序回写。

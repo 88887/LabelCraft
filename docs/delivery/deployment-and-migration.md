@@ -59,3 +59,8 @@
 ### T2.22 `.albl` Schema v10（文本属性 P0）升级与兼容边界（草稿，待实机补验）
 - **按需升版与旧版隔离**：升级至 `0.10.0.0` 后，仅当模板包含文本 P0 新特性（字体增强、垂直对齐、Auto Fit、文本边框或反白）时按需写入 `.albl` `schemaVersion=10`；未启用新特性的既有 `v1`~`v9` 模板保存重开仍保持原版本与运行态不变。旧版软件（`MaxSupportedSchemaVersion <= 9`）打开 `v10` 模板将按 `TEMPLATE_VERSION_UNSUPPORTED` fail-closed 拒绝，不损坏原文件；现场启用前建议统一升级同产线客户端与 SDK。
 - **待验证范围**：旧版二进制实机打开 `v10` 拒绝验证、Windows 10/11 四档 DPI 实窗（`TC-TXT-09`）与物理打印机实打（`TC-TXT-10`）待补验。
+
+### T2.23 `.albl` 文件关联与原生缩略图扩展部署（草稿，待 Win10/11 实机补验）
+- **部署产物与零外部依赖**：`AutoLabel.ShellExt.dll`（原生 C++ x64 COM DLL，仅依赖 Windows 系统 DLL，无 VC++/MinGW 运行时依赖）随 `AutoLabel.Desktop.exe` 放置于同一目录即可离线内网部署。
+- **免管理员注册与迁移路径修复**：支持在软件「文件」菜单点击「注册/修复 .albl 文件关联」或通过命令行 `AutoLabel.Desktop.exe --register-shell` 写入 `HKCU\Software\Classes`（仅当前用户，无需 UAC 提权）；卸载或移动目录前可执行 `--unregister-shell` 或在菜单点击「取消 .albl 文件关联」（若 `explorer.exe` 占用旧版 DLL，注销后重新登录或重启资源管理器即可释放）。
+- **待验证范围**：Windows 10/11 真实资源管理器双击唤起、大图标缩略图展示、刷新缓存、损坏/旧模板回退默认图标及 MSVC 工具链编译验证待实机补验。

@@ -26,7 +26,7 @@
 
 - **REQ-FILE-01**：模板以单文件形式保存，无需导入即可直接打开；文件内自包含版式、内嵌图片（如 Logo）、整体打印偏移、上次人工输入值及流水号当前进度，通过 U 盘或共享目录复制到其他电脑后可直接使用并接续进度。支持将一个或多个 `.albl` 文件直接拖放至程序主窗口自动打开（模板设计模式与日常打印模式均适用，日常打印模式继续保持防误触只读语义）：扩展名忽略大小写并排除目录，混合拖入时仅按顺序串行打开有效 `.albl` 并忽略非模板项，无有效 `.albl` 时显示禁止拖放光标且不弹窗；重复拖入已打开模板时直接切换至对应标签页并保留其未保存修改与撤销栈，新模板沿用既有标签页规则（替换唯一未修改初始示例或追加新标签页），单文件失败不阻止后续有效模板打开且最终激活最后成功打开/切换的标签页；拖入右侧 AI 助手面板及输入框区域时，若包含 `.albl` 则转交主窗口模板打开路径（忽略同批非模板文件），仅含图片/参考文件时保持原 AI 附件拖放语义；损坏、高版本与缺失字体继续走既有 fail-closed 拦截、稳定错误码与脱敏提示，拖放本身不修改原文件；不涉及 Windows 资源管理器 Shell 关联、双击启动参数或新增独立视觉浮层。
 - **REQ-FILE-02**：同机改名或移动模板文件后延续原流水号进度；软件内「另存为」创建的副本继承当前进度，之后原文件与副本各自独立更新进度（不提供跨电脑防重）；外部直接覆盖替换 `.albl` 文件时，直接沿用新文件自带的流水号进度与上次输入值，不触发人工复核。
-- **REQ-FILE-03**：修改模板后保存直接覆盖，保存后即可打开打印；每台电脑在本地独立记住「模板 → 上次使用的打印机」，若该打印机不存在或不可用时提示操作员重选；打开模板时仅在软件内展示缩略图，首期不注册 Windows 资源管理器 Shell 缩略图扩展。
+- **REQ-FILE-03**：修改模板后保存直接覆盖，保存后即可打开打印；每台电脑在本地独立记住「模板 → 上次使用的打印机」，若该打印机不存在或不可用时提示操作员重选；打开模板时展示缩略图；T2.23 已实现 Windows 资源管理器 Shell 缩略图扩展（自动化通过，实机待验），详见 REQ-SHL-04。
 - **REQ-FILE-04**：流水号打印前必须成功将本次最后号码原子写入模板文件；文件只读、共享断开或写入失败时提示并阻止发送打印任务，且不损坏原文件。
 
 ---
@@ -186,3 +186,11 @@ UI-02「参考底图」旁提供「标尺」开关、「测距」工具和「清
 - **文本 1bpp 边框与严格绘制顺序（REQ-DES-02 / REQ-VAL-02 / REQ-VAL-03 / REQ-ACC-01）**：复用 `BarcodeElement` 成熟的 1bpp 边框字段模型——`BorderEnabled`（默认 `false`）、`BorderWidthMm`（默认 `0.0`，启用边框时须 `> 0`，未启用时 `≥ 0`）、`BorderDashStyle`（复用 `ShapeDashStyle`：`Solid` / `Dash` / `Dot` / `DashDot`，默认 `Solid`）、`BorderCornerRadiusMm`（默认 `0.0`，`0 ≤ r ≤ min(WidthMm, HeightMm) / 2`）、`BorderPaddingMm`（默认 `0.0`，`≥ 0`）。所有毫米尺寸按目标设备原生 DPI 做 `1:1` 整数像素对齐与纯黑白 1bpp 二值输出（严禁灰度抗锯齿）；渲染绘制顺序固定为：**边框外框 → 内边距留白隔离 → 反白黑底填充（若开启 `InvertColors`）→ 1bpp 文本及下划线/删除线**。Windows 驱动（GDI）、TSPL `BITMAP` 与 ZPL（含启用文本 P0 特性时统一走高保真 1bpp `^GFA` 光栅，避免原生 `^A0` 丢失边框/反白/字距/AutoFit）三通道输出几何一致。
 - **`.albl` Schema 按需升版 `v10` 与 4 码版本号 `0.10.0.0`（REQ-FILE-01 / REQ-FILE-04 / REQ-VER-01）**：`TemplateManifest` 新增 `TextFormattingP0SchemaVersion = 10` 并将 `MaxSupportedSchemaVersion` 升至 `10`；默认值属性在 JSON 序列化中省略，仅当任意 `TextElement` 实际启用上述非默认 P0 特性（`UsesTextFormattingP0Features == true`）时 `.albl` 按需写入 `schemaVersion = 10`；未使用新特性的 `v1`~`v9` 模板打开与保存保持原有版本号、JSON 语义与运行态（`LastManualValues`、`SerialProgressMap`）零漂移；旧版软件（`MaxSupportedSchemaVersion ≤ 9`）打开 `v10` 模板或当前软件打开 `v11+` / 损坏模板必须 fail-closed 拒绝（返回 `TEMPLATE_VERSION_UNSUPPORTED` / `TEMPLATE_CORRUPTED`）。单一真相源 `Directory.Build.props` 版本号同步升至 **`0.10.0.0`**（`Major = 0`、`Minor = MaxSupportedSchemaVersion = 10`）。
 - **UI-08 文本属性页、快速检查器与 MCP / AI / SDK 契约同步（REQ-DES-02 / REQ-DES-03 / REQ-MCP-01 / REQ-MCP-02 / REQ-AI-02 / REQ-SDK-01 / REQ-SDK-05）**：遵循已归档的 Stitch `UI-08` 文本属性页设计稿（`screens/c1095e16a3cd414c9de9b2a8b825fe19`，[UI-08-text-properties.png](ui/UI-08-text-properties.png)）与工业冷灰分层设计系统，将 `ElementPropertiesDialog` 文本元素的左侧导航拆分为 **「字体」「文本格式」「边框」「位置与旋转」「数据源（N）」** 五项（保留子字符串树与底部工具栏），实时生效并支持单步 `Ctrl+Z` / `Ctrl+Y` 撤销重做；同步更新主界面快捷格式栏/右侧快速检查器常用文本属性（如下划线、删除线、反白、垂直对齐、Auto Fit 模式等）并维持 `UI-01` 日常打印模式只读守卫；同步扩展 `LabelSchemaBuilder`、`TemplateEditingHelper`（`patchElements` 白名单与增量合并）、`McpToolSchemas` 与 AI 编辑提示契约；`AutoLabel.Sdk` 保持 `.NET Framework 4.7.2`（x86/x64 双原生 `libSkiaSharp.dll`）与 `.NET 10` 无 UI 进程内预览与打印完整兼容。
+
+## T2.23 文件关联与缩略图（已实现，自动化通过，实机待验）
+
+- **REQ-SHL-01**：用户可在桌面端注册、修复或取消当前用户的 `.albl` 关联，也可通过命令行执行；双击文件打开应用。
+- **REQ-SHL-02**：同一用户仅运行一个实例；后续启动激活已有窗口并打开新标签，同路径激活已有标签。不存在、损坏或高版本文件拒绝打开并显示脱敏提示。
+- **REQ-SHL-03**：保存、另存为和迁移向导草稿保存时生成内嵌预览；生成只读且不改变流水号与设计态指纹，打印运行态更新保留原预览。Schema 保持 v10，SDK 不变。
+- **REQ-SHL-04**：资源管理器通过原生 x64 缩略图扩展读取内嵌预览；缺失、损坏或超限时回退默认图标。注册仅作用于当前用户。
+- **REQ-SHL-05**：沿用 T2.10 品牌造型，扁平化图标并统一应用相关图标资源。
