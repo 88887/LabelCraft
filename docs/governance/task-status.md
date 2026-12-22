@@ -1018,3 +1018,10 @@ T2.5-P2 P1 由 Gemini 4 Neon Medium 开发 `t3-thread://v2/0869c7e8-7143-46f6-bd
 - **影响范围与实现**：`AlblToBtwExportService.cs`（`BarTenderTargetVersion` `1100=2016 R1` / `1010=10.1`、`PngDpiMetadataInjector` 300 DPI `pHYs`、`LocalBarTender2016ComExporter` 隔离 COM 子进程与不干预外部 `bartend.exe` 超时清理、双目标原子写入与失败快照回滚）、`AlblTemplateRepository.LoadFromStreamAsync`、`LabelSchemaBuilder.cs`、`MainWindow.xaml.cs`（另存为三选项过滤器、版本路由、扩展名改写额外覆盖确认、日常只读守卫）、`McpToolSchemas.cs` & `McpLabelToolDispatcher.cs`（第 10 工具 `export_albl_to_bartender` 双通道与句柄绑定流加载/TOCTOU 防护）。
 - **验证与复核**：`Core.Tests` **113/113**、`Mcp.Tests` **21/21**（1 既有跳过）、`Desktop.Tests` **191/191**、`Rendering.Tests` **69/69**、`Ai.Tests` **16/16**、`Sdk.Net472Tests`（x64 & x86）各 **23/23** 全通过；本机 BarTender 2016 R3 实机端到端生成 `2016 R1`（29,731 字节，`CompatibleVersion=2016 R1`）与 `10.1`（29,256 字节，`CompatibleVersion=10.1`）均成功且删除临时 PNG 后嵌入图像持久保留。经 **Codex 6.1 Terra（Medium）** 独立复核 R1～R12 逐项闭环全部问题（`R1-01/02/03`、`R2-01`、`R3-01`、`P1-01`），R6 全码审查 + R11/R12 复验结论均为 **通过**。证据见 [exec-2026-12-22-t4-4.md](../testing/executions/exec-2026-12-22-t4-4.md)。
 - **未执行项与下一步**：BarTender 10.1 独立低版本实机打开、无 BarTender 冷机、Win10/11 交互实窗另存为操作、现场纯净单图种子 `BarTenderPictureSeed.btw` 部署及独立整体测试 `TC-E2E-01/02` 待补验。
+
+
+## 2026-12-22 T2.24 标签层（Layers）与条件打印（方案 B · 左侧 3 段可折叠 · Schema v11 / `0.11.0.0`）合入 `main` 并完成与 T2.23 / T4.4 联合回归
+
+- **状态变化**：`待验证`（独立 worktree 完成全链路开发与 **Codex 6.1 Terra Medium** R1–R5 终审通过后，按用户指令将 `T4.4`（`90c28d5`）与本任务顺延重编为 `T2.24`（`aea7272`，与主线 Shell 集成 `T2.23` 编号隔离）依次无代码冲突合入 `main`，并同步修复 `McpToolSchemas.cs` 合并后 `export_albl_to_bartender` 声明同步；联合全量回归 100% 通过）。
+- **联合自动化验证结果（`main`）**：`Core.Tests` **134/134**、`Rendering.Tests` **109/109**、`Desktop.Tests` **255/255**、`Mcp.Tests` **35/35**、`Ai.Tests` **17/17**、`Sdk.Net472Tests` **x64 & x86 各 25/25 + `TC-LYR-08 PASSED`**（共 550 项 `net10.0` 用例 + 50 项 `net472` 双架构断言，0 失败 0 跳过）。
+- **交接四要素**：① 做到哪一步：`T2.23` + `T4.4` + `T2.24` 三项特性已全部合入 `main` 且联合全量回归通过；② 证据在哪：[exec-2026-12-22-t2-24.md](../testing/executions/exec-2026-12-22-t2-24.md)、[exec-2026-12-22-t4-4.md](../testing/executions/exec-2026-12-22-t4-4.md)；③ 下一步唯一动作：按各项执行记录在实窗、物理热敏机、BarTender 10.1/冷机及旧版二进制环境补验；④ 阻塞与恢复条件：需实机/实窗补验后方可标记已完成。

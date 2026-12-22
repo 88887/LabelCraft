@@ -873,8 +873,11 @@ namespace AutoLabel.Mcp.Services
                 },
                 bartenderMigration = new
                 {
-                    tools = new[] { "analyze_bartender_template", "convert_bartender_template" },
+                    tools = new[] { "analyze_bartender_template", "convert_bartender_template", "export_albl_to_bartender" },
                     supportedSourceExtensions = new[] { ".btw", ".xml" },
+                    exportTargetVersions = new[] { "2016R1", "10.1" },
+                    exportDefaultDpi = 300,
+                    exportIsStaticRasterImageOnly = true,
                     parseModes = new[] { "btxml", "bartender_sdk", "fallback_unparsed" },
                     requiresConfirmationParameter = false,
                     forbidsSameSourceAndOutputPath = true,
