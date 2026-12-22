@@ -239,6 +239,11 @@ namespace AutoLabel.Desktop.Services
                 return ResizeHandle.None;
             }
 
+            if (!TemplateLayerResolver.IsElementEditableOnCanvas(template, template.Elements[selectedElementIndex]))
+            {
+                return ResizeHandle.None;
+            }
+
             var centers = GetResizeHandleCenters(template.Elements[selectedElementIndex], template, surfaceSize);
             var bestHandle = ResizeHandle.None;
             var bestDistSq = double.MaxValue;
@@ -274,10 +279,13 @@ namespace AutoLabel.Desktop.Services
             var offsetX = template.CalibrationOffset.OffsetXMm;
             var offsetY = template.CalibrationOffset.OffsetYMm;
 
-            // Match SkiaLabelRenderer draw order (stable OrderBy ZIndex), then hit-test topmost first
+            // Match SkiaLabelRenderer draw order (layer order -> ZIndex -> original index), skipping hidden/locked layers, then hit-test topmost first
             var ordered = template.Elements
                 .Select((element, index) => (element, index))
-                .OrderBy(item => item.element.ZIndex)
+                .Where(item => item.element != null && TemplateLayerResolver.IsElementEditableOnCanvas(template, item.element))
+                .OrderBy(item => TemplateLayerResolver.GetElementLayerOrderIndex(template, item.element))
+                .ThenBy(item => item.element.ZIndex)
+                .ThenBy(item => item.index)
                 .ToList();
 
             // Pass 1: exact element bounds (for diagonal lines, test distance to the actual segment rather than whole bounding box)

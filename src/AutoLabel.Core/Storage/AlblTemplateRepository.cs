@@ -205,6 +205,17 @@ namespace AutoLabel.Core.Storage
                         }
                     }
 
+                    var layerIssues = TemplateLayerResolver.ValidateLayers(template);
+                    if (layerIssues.Count > 0)
+                    {
+                        var firstLayerIssue = layerIssues[0];
+                        throw new AutoLabelException(
+                            firstLayerIssue.ErrorCode,
+                            firstLayerIssue.Message,
+                            firstLayerIssue.FieldName,
+                            firstLayerIssue.ElementId);
+                    }
+
                     var requiredSchemaVersion = TemplateManifest.ComputeRequiredSchemaVersion(template);
                     if (requiredSchemaVersion > manifest.SchemaVersion)
                     {
@@ -522,7 +533,22 @@ namespace AutoLabel.Core.Storage
                     using (var archive = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: true))
                     {
                         WriteJsonEntry(archive, ManifestEntryName, loaded.Manifest);
-                        WriteJsonEntry(archive, TemplateEntryName, loaded.Template);
+                        var templateToSerialize = loaded.Template;
+                        if (templateToSerialize.Layers != null && !TemplateLayerResolver.UsesLayerFeatures(templateToSerialize))
+                        {
+                            templateToSerialize = new LabelTemplate
+                            {
+                                SchemaVersion = templateToSerialize.SchemaVersion,
+                                TemplateId = templateToSerialize.TemplateId,
+                                Name = templateToSerialize.Name,
+                                Page = templateToSerialize.Page,
+                                CalibrationOffset = templateToSerialize.CalibrationOffset,
+                                Fields = templateToSerialize.Fields,
+                                Elements = templateToSerialize.Elements,
+                                Layers = null
+                            };
+                        }
+                        WriteJsonEntry(archive, TemplateEntryName, templateToSerialize);
                         WriteJsonEntry(archive, RuntimeStateEntryName, loaded.RuntimeState);
 
                         if (loaded.PreviewPng != null && loaded.PreviewPng.Length > 0)

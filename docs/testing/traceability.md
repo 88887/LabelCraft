@@ -545,3 +545,24 @@ T2.23-f 汇总全部案例与回归；各案例反向对应以上需求和任务
 | REQ-MIG-02 | T4.4-a、T4.4-b | TC-MIG-01、TC-MIG-02、TC-MIG-03、TC-MIG-04、TC-MIG-05 |
 | REQ-MCP-07 | T4.4-c | TC-MCP-16、TC-MCP-17 |
 
+### T2.24 标签层双向追溯（未执行）
+
+| 需求 | 任务 | 案例 | 状态 |
+| --- | --- | --- | --- |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-01` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-02` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-03` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-04` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-05` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-06` | 未执行：WPF STA 自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-07` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-08` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-09` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-10` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-11` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-12` | 未执行：自动化 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-13` | 未执行：Win10/11 实窗待补验 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-14` | 未执行：物理设备待补验 |
+| `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-15` | 未执行：旧版二进制待补验 |
+
+关联需求：`REQ-FILE-01`、`REQ-FILE-04`、`REQ-VER-01`、`REQ-DES-03`、`REQ-DES-07`、`REQ-VAL-02`、`REQ-VAL-03`、`REQ-SDK-01`、`REQ-SDK-05`、`REQ-MCP-01`、`REQ-MCP-02`、`REQ-AI-02`、`REQ-MIG-01`、`REQ-ACC-01`；具体验收见上述案例及 ADR-0009。

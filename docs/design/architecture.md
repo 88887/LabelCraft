@@ -326,3 +326,10 @@ Core 的分段 HRI、条码反白、点数削减、边框和打印方式以 [ADR
 ## T4.4 `.albl` 导出 BarTender（待实现）
 
 Desktop 系统保存对话框和 MCP 双通道调用 Core 导出服务；服务校验源、目标及覆盖策略，以 300 DPI 1:1 渲染静态图，在隔离临时目录复制预置单图 `.btw` 种子和图片，通过子进程调用本机 BarTender COM 设置页面、图片路径和保存版本，再输出真实 `.btw` 及可选同目录规格 JSON。子进程失败或超时须清理临时目录并安全拒绝；图片外链或嵌入的可迁移性必须实测，不能假定临时路径在清理后仍有效。无 BarTender 不输出伪造结果。方案及待验证边界见 [ADR-0008](adr/ADR-0008-albl-to-btw-export.md)。不改变 SDK 公开契约。
+
+### T2.24 标签层与条件打印架构（ADR-0009，Schema v11 / `0.11.0.0`）
+
+- **领域模型与统一解析器（`AutoLabel.Core.Models`）**：新增 `LabelLayer`、`LayerConditionGroup`、`LayerConditionRule` 及 `LayerPrintMode`/`LayerConditionLogicalOperator`/`LayerConditionOperator` 枚举；`LabelTemplate.Layers` 与 `LabelElement.LayerId` 均使用 `JsonIgnoreCondition.WhenWritingNull` 保持 `v1`~`v10` 零漂移。`TemplateLayerResolver` 为全链路单一真相源，提供隐式默认单层（不修改原模板）、设计/打印排序与过滤、逐张条件评估、活动层签名与共享 `ValidateLayers` fail-closed 校验。
+- **Schema v11 与 4 码版本联动**：`TemplateManifest.LayersSchemaVersion = 11`、`MaxSupportedSchemaVersion = 11`，`Directory.Build.props` 升至 `0.11.0.0`；未启用层特性的默认单层在保存时不强行写出 `layers` 字段且维持原 Schema 版本；`AlblTemplateRepository` 加载期与 `LabelValidator` 打印前统一 fail-closed 拦截非法层定义与无效 `PrintWhen` 规则。
+- **渲染、打印管线与压缩器（`AutoLabel.Rendering` / `AutoLabel.Printing`）**：`SkiaLabelRenderer` 通过 `RenderOptions.IsDesignCanvasPreview` 区分设计态（按 `IsVisible` 过滤并应用 `DesignOpacity`）与打印/预览态（按 `PrintMode` + `PrintWhen` 逐张过滤并强制 1bpp），并提供 `RenderSingleLayerThumbnail` 供层卡片防抖异步生成缩略图；`FontCheckerExtensions.FindMissingFonts` 按可打印层过滤字体；`ZplCommandGenerator` 逐张过滤原生条码杜绝穿透 `Never` 或条件为假层；`PrintRowRunCompressor` 将活动层签名纳入行等价性键防止不同可见层被错误合并。
+- **桌面端、SDK、MCP、AI 与只读迁移**：`MainWindow.xaml` 左侧 252px 升级为 3 段可折叠布局（`MainWindow.Layers.cs` + `LayerManagementService` + `LayerPropertiesDialog`），`DesignerCanvasInteractionController` 按层逆序命中并跳过隐藏/锁定层；`AutoLabel.Sdk`、`LabelSchemaBuilder`、`TemplateEditingHelper`、`McpToolSchemas` 与 `BtwXmlMigrationAnalyzer`（只读 BTXML `<Layers>/<Layer>` 提取与不支持脚本降级风险登记）全部同步。

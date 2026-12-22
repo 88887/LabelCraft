@@ -74,3 +74,9 @@
     3. 或通过环境变量 `AUTOLABEL_BARTENDER_SEED_BTW` 显式指定绝对路径。
   - 无 BarTender 2016 环境或缺少合法单图种子时，导出操作 fail-closed 返回脱敏错误码，不输出伪造 `.btw`，不影响常规 `.albl` 设计、打印与 SDK 运行。
 - **待验证范围**：未安装 BarTender 的干净冷机实测、BarTender 10.1 独立低版本环境实机打开及 Windows 10/11 交互实窗验证尚未执行。
+
+## Schema v11（`0.11.0.0`）标签层升级与迁移兼容说明
+
+- **按需升版与向下兼容**：版本 `0.11.0.0` 将最大支持 `.albl` 格式版本提升至 **Schema `v11`**。打开并重新保存未启用多层、非默认层属性或显式 `layerId` 的 `v1`~`v10` 旧模板时，继续保持原有 `v1`~`v10` 版本且不强行写出 `layers` 字段；启用标签层或条件打印特性的模板将按需写入 `v11`，旧版软件（上限 `< 11`）打开 `v11` 时将 fail-closed 返回 `TemplateVersionUnsupported`。
+- **BarTender `.btw` XML 只读层迁移**：`BtwXmlMigrationAnalyzer` 支持从 BTXML 只读提取 `<Layers>/<Layer>` 结构、对象归属与顺序，遇不支持的条件脚本自动安全降级为「始终打印」并登记 `LayerPrintConditionUnsupported` 风险项供人工复核；原始 `.btw`/`.xml` 样本保持只读不变。
+- **待验证范围**：Windows 10/11 四档 DPI 实窗（`TC-LYR-13`）、物理 GDI/ZPL/TSPL 打印机实打（`TC-LYR-14`）及旧版二进制打开 `v11` 拒绝验证（`TC-LYR-15`）待补验。

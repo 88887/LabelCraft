@@ -71,9 +71,9 @@ namespace AutoLabel.Rendering.Tests
         [Fact]
         public async Task TC_PAGE_04_SchemaV9OnDemandBump_AndFailClosedOnVersionMismatchOrFutureVersion()
         {
-            // Software version matches latest schema version (0.10.0.0)
+            // Software version matches latest schema version (0.11.0.0)
             var snap = AppVersionInfo.GetSnapshot();
-            Assert.Equal(TemplateManifest.TextFormattingP0SchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
+            Assert.Equal(TemplateManifest.LayersSchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
             Assert.True(TemplateManifest.MaxSupportedSchemaVersion >= TemplateManifest.PageLayoutP2SchemaVersion);
             Assert.Equal(TemplateManifest.MaxSupportedSchemaVersion, snap.TemplateSchemaVersion);
             Assert.StartsWith($"0.{TemplateManifest.MaxSupportedSchemaVersion}.", snap.FileVersion);

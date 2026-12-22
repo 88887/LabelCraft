@@ -595,6 +595,10 @@ namespace AutoLabel.Core.Models
         public double HeightMm { get; set; }
         public RotationDegrees Rotation { get; set; } = RotationDegrees.Deg0;
         public int ZIndex { get; set; }
+
+        /// <summary>REQ-DES-12 / ADR-0009: Optional owning layer ID. Null maps to the bottommost/default layer for v1-v10 compatibility.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? LayerId { get; set; }
     }
 
     public sealed class TextElement : LabelElement

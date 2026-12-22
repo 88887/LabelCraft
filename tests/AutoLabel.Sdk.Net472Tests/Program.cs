@@ -102,7 +102,8 @@ namespace AutoLabel.Sdk.Net472Tests
                 if (!nativeOk) return 1;
 
                 RunAllSdkAndPipelineTestsAsync(arch).GetAwaiter().GetResult();
-                Console.WriteLine($"[NET472-{arch}] ALL SDK & PIPELINE TESTS PASSED (TC-SDK-01~16 + TC-UI-06).");
+                RunLayerSdkTestsAsync(arch).GetAwaiter().GetResult();
+                Console.WriteLine($"[NET472-{arch}] ALL SDK & PIPELINE TESTS PASSED (TC-SDK-01~16 + TC-UI-06 + TC-LYR-08).");
                 return 0;
             }
             catch (Exception ex)
@@ -1114,6 +1115,103 @@ namespace AutoLabel.Sdk.Net472Tests
                 {
                     try { Directory.Delete(scratch, recursive: true); } catch { }
                 }
+            }
+        }
+
+        private static async Task RunLayerSdkTestsAsync(string arch)
+        {
+            var scratch = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "sdk-lyr-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(scratch);
+            try
+            {
+                var repo = new AlblTemplateRepository();
+                var tplPath = Path.Combine(scratch, "layered_v11.albl");
+                var loaded = new LoadedTemplate
+                {
+                    Template = new LabelTemplate
+                    {
+                        Name = "SDK_Layered_V11",
+                        Page = new PageSetup { LabelWidthMm = 40, LabelHeightMm = 20, Columns = 1 },
+                        Fields = new List<TemplateField>
+                        {
+                            new TemplateField { Id = "f_show", DisplayName = "ShowBadge", SdkFieldName = "ShowBadge", SourceType = FieldSourceType.ManualInput, DefaultValue = "NO" }
+                        },
+                        Layers = new List<LabelLayer>
+                        {
+                            new LabelLayer { Id = "l_never", Name = "预印参考", PrintMode = LayerPrintMode.Never, DesignOpacity = 0.5 },
+                            new LabelLayer
+                            {
+                                Id = "l_cond",
+                                Name = "条件徽章",
+                                PrintMode = LayerPrintMode.Conditional,
+                                PrintWhen = new LayerConditionGroup
+                                {
+                                    LogicalOperator = LayerConditionLogicalOperator.And,
+                                    Rules = new List<LayerConditionRule>
+                                    {
+                                        new LayerConditionRule { SourceName = "ShowBadge", Operator = LayerConditionOperator.Equals, CompareValue = "YES", IgnoreCase = true }
+                                    }
+                                }
+                            }
+                        },
+                        Elements = new List<LabelElement>
+                        {
+                            new RectElement { Id = "r_never", LayerId = "l_never", XMm = 2, YMm = 2, WidthMm = 12, HeightMm = 12, IsFilled = true, StrokeThicknessMm = 0.5 },
+                            new RectElement { Id = "r_cond", LayerId = "l_cond", XMm = 22, YMm = 2, WidthMm = 12, HeightMm = 12, IsFilled = true, StrokeThicknessMm = 0.5 }
+                        }
+                    }
+                };
+                await repo.SaveTemplateAsync(tplPath, loaded);
+                var reloaded = await repo.LoadAsync(tplPath);
+                Assert(reloaded.Manifest.SchemaVersion == 11, $"Expected schema v11, got {reloaded.Manifest.SchemaVersion}");
+
+                var backend = new FakePrintBackend();
+                var logger = new FileDiagnosticLogger(Path.Combine(scratch, "logs"));
+                using (var client = new AutoLabelClient(repo, new CrossProcessTemplateLockProvider(), backend, new StepClock(), logger: logger))
+                {
+                    var prevNo = await client.RenderPreviewAsync(new SdkPreviewRequest
+                    {
+                        TemplatePath = tplPath,
+                        Dpi = 203,
+                        StrictValidation = true,
+                        FieldValues = new Dictionary<string, string> { ["ShowBadge"] = "NO" }
+                    });
+                    Assert(prevNo.Succeeded && prevNo.PngBytes != null && prevNo.PngBytes.Length > 0, "TC-LYR-08 preview NO failed: " + prevNo.ErrorMessage);
+
+                    var prevYes = await client.RenderPreviewAsync(new SdkPreviewRequest
+                    {
+                        TemplatePath = tplPath,
+                        Dpi = 203,
+                        StrictValidation = true,
+                        FieldValues = new Dictionary<string, string> { ["ShowBadge"] = "YES" }
+                    });
+                    Assert(prevYes.Succeeded && prevYes.PngBytes != null && prevYes.PngBytes.Length > 0, "TC-LYR-08 preview YES failed: " + prevYes.ErrorMessage);
+
+                    using (var bmpNo = SKBitmap.Decode(prevNo.PngBytes))
+                    using (var bmpYes = SKBitmap.Decode(prevYes.PngBytes))
+                    {
+                        var pxNeverNo = bmpNo.GetPixel(SkiaLabelRenderer.MmToDots(6, 203), SkiaLabelRenderer.MmToDots(6, 203));
+                        var pxCondNo = bmpNo.GetPixel(SkiaLabelRenderer.MmToDots(26, 203), SkiaLabelRenderer.MmToDots(6, 203));
+                        var pxCondYes = bmpYes.GetPixel(SkiaLabelRenderer.MmToDots(26, 203), SkiaLabelRenderer.MmToDots(6, 203));
+                        Assert(pxNeverNo.Red == 255, "TC-LYR-08: Never layer leaked into SDK preview");
+                        Assert(pxCondNo.Red == 255, "TC-LYR-08: False conditional layer leaked into SDK preview");
+                        Assert(pxCondYes.Red == 0, "TC-LYR-08: True conditional layer missing from SDK preview");
+                    }
+
+                    var prtRes = await client.PrintAsync(new SdkPrintRequest
+                    {
+                        TemplatePath = tplPath,
+                        PrinterName = "Zebra_Test",
+                        Quantity = 2,
+                        FieldValues = new Dictionary<string, string> { ["ShowBadge"] = "YES" }
+                    });
+                    Assert(prtRes.Submitted && prtRes.TotalLabelsSubmitted == 2, "TC-LYR-08 SDK print failed: " + prtRes.ErrorMessage);
+                }
+                Console.WriteLine($"[NET472-{arch}] TC-LYR-08 PASSED.");
+            }
+            finally
+            {
+                try { if (Directory.Exists(scratch)) Directory.Delete(scratch, true); } catch { }
             }
         }
 

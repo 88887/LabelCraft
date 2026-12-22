@@ -19,12 +19,12 @@ namespace AutoLabel.Core.Tests
         [Fact]
         public async Task TC_TXT_01_OnDemandSchemaV10_ZeroDriftForLegacy_AndFourPartVersionGuard()
         {
-            // 1. Four-part version guard (REQ-VER-01: 0.10.0.0)
+            // 1. Four-part version guard (REQ-VER-01: 0.11.0.0)
             var snap = AppVersionInfo.GetSnapshot();
-            Assert.Equal(TemplateManifest.TextFormattingP0SchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
-            Assert.Equal(10, TemplateManifest.MaxSupportedSchemaVersion);
-            Assert.Equal("0.10.0.0", snap.ShortTag);
-            Assert.Equal(10, snap.TemplateSchemaVersion);
+            Assert.Equal(TemplateManifest.LayersSchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
+            Assert.Equal(11, TemplateManifest.MaxSupportedSchemaVersion);
+            Assert.Equal("0.11.0.0", snap.ShortTag);
+            Assert.Equal(11, snap.TemplateSchemaVersion);
 
             var tempDir = Path.Combine(Path.GetTempPath(), "AutoLabel_TXT01_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);
@@ -145,7 +145,8 @@ namespace AutoLabel.Core.Tests
                         var entry = zip.GetEntry(entryName)!;
                         string text;
                         using (var sr = new StreamReader(entry.Open(), Encoding.UTF8)) text = sr.ReadToEnd();
-                        text = text.Replace("\"schemaVersion\": 10", "\"schemaVersion\": 11").Replace("\"schemaVersion\":10", "\"schemaVersion\":11");
+                        var futureVer = TemplateManifest.MaxSupportedSchemaVersion + 1;
+                        text = text.Replace("\"schemaVersion\": 10", $"\"schemaVersion\": {futureVer}").Replace("\"schemaVersion\":10", $"\"schemaVersion\":{futureVer}");
                         entry.Delete();
                         var newEntry = zip.CreateEntry(entryName);
                         using var sw = new StreamWriter(newEntry.Open(), new UTF8Encoding(false));

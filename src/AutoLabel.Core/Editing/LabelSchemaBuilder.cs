@@ -35,10 +35,18 @@ namespace AutoLabel.Core.Editing
                     {
                         widthMm = "> 0 (finite double)",
                         heightMm = "> 0 (finite double)",
+                        layerId = "optional owning layer ID (schemaVersion=11 when explicitly set; omitted maps to bottommost default layer)",
                         text = "requires segments (list of DataSegment), fontFamily (installed Windows font), fontSizePt > 0; optional T2.22 P0 (schemaVersion=10): isUnderline, isStrikethrough, fontScaleXPercent (25..400, default 100), letterSpacingMm (-5..20, default 0), invertColors, verticalAlignment (Top/Center/Bottom), autoFitMode (None/ShrinkFontSize/ShrinkScaleX/ShrinkFontSizeThenScaleX), autoFitMinFontSizePt, autoFitMinScaleXPercent (25..100), borderEnabled, borderWidthMm, borderDashStyle, borderCornerRadiusMm, borderPaddingMm",
                         barcode = "requires symbology, segments (list of DataSegment); 1D default xDimensionMm=0.30, 2D default xDimensionMm=0.40",
                         line = "uses strokeThicknessMm (> 0), isHorizontal (bool), optional orientation (Horizontal/Vertical/DiagonalTopLeftToBottomRight/DiagonalBottomLeftToTopRight; diagonal requires schemaVersion=7)",
                         rect = "supports 18 ShapeKind geometries, 4 ShapeDashStyle, isFilled (1bpp solid black)"
+                    },
+                    layers = new
+                    {
+                        ordering = "index 0 is bottommost, higher index is topmost; layer order takes precedence over element zIndex",
+                        schemaVersion = "schemaVersion=11 when multiple layers, non-default layer properties, or explicit element layerId are used",
+                        designOpacity = "0.1..1.0 (design canvas preview only; ignored during printing)",
+                        printMode = "Always / Never (pre-printed reference) / Conditional (requires non-empty printWhen rules)"
                     }
                 },
                 textProperties = new[]
@@ -76,13 +84,23 @@ namespace AutoLabel.Core.Editing
                     suppressionMode = Enum.GetNames(typeof(SuppressionMode)),
                     paddingDirection = Enum.GetNames(typeof(PaddingDirection)),
                     serialResetPolicy = Enum.GetNames(typeof(SerialResetPolicy)),
-                    printMode = Enum.GetNames(typeof(PrintMode))
+                    printMode = Enum.GetNames(typeof(PrintMode)),
+                    layerPrintMode = Enum.GetNames(typeof(LayerPrintMode)),
+                    layerConditionLogicalOperator = Enum.GetNames(typeof(LayerConditionLogicalOperator)),
+                    layerConditionOperator = Enum.GetNames(typeof(LayerConditionOperator))
+                },
+                layerProperties = new[]
+                {
+                    "id", "name", "isVisible", "isLocked", "printMode", "designOpacity", "notes", "printWhen"
                 },
                 updatePatchFields = new[]
                 {
                     "name",
                     "page",
                     "calibrationOffset",
+                    "layers",
+                    "upsertLayers",
+                    "removeLayerIds",
                     "upsertFields",
                     "removeFieldIds",
                     "upsertElements",
@@ -191,11 +209,18 @@ namespace AutoLabel.Core.Editing
                     "name",
                     "page",
                     "calibrationOffset",
+                    "layers",
+                    "upsertLayers",
+                    "removeLayerIds",
                     "upsertFields",
                     "removeFieldIds",
                     "upsertElements",
                     "patchElements",
                     "removeElementIds"
+                },
+                layerProperties = new[]
+                {
+                    "id", "name", "isVisible", "isLocked", "printMode", "designOpacity", "notes", "printWhen"
                 },
                 textProperties = new[]
                 {
@@ -214,7 +239,10 @@ namespace AutoLabel.Core.Editing
                     barcodeSymbology = Enum.GetNames(typeof(BarcodeSymbology)),
                     hriPosition = Enum.GetNames(typeof(HriPosition)),
                     shapeKind = Enum.GetNames(typeof(ShapeKind)),
-                    shapeDashStyle = Enum.GetNames(typeof(ShapeDashStyle))
+                    shapeDashStyle = Enum.GetNames(typeof(ShapeDashStyle)),
+                    layerPrintMode = Enum.GetNames(typeof(LayerPrintMode)),
+                    layerConditionLogicalOperator = Enum.GetNames(typeof(LayerConditionLogicalOperator)),
+                    layerConditionOperator = Enum.GetNames(typeof(LayerConditionOperator))
                 },
                 rules = new[]
                 {

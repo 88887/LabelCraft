@@ -1571,6 +1571,7 @@ namespace AutoLabel.Desktop
             UpdateCanvasSelectionOverlay();
             UpdateUndoRedoButtonStates();
             UpdateArrangementButtonStates();
+            RefreshLayersPanel();
 
             if (targetIndex >= 0)
             {
@@ -1604,6 +1605,7 @@ namespace AutoLabel.Desktop
             UpdateCanvasSelectionOverlay();
             UpdateUndoRedoButtonStates();
             UpdateArrangementButtonStates();
+            RefreshLayersPanel();
 
             if (validIndex >= 0)
             {
@@ -2942,6 +2944,7 @@ namespace AutoLabel.Desktop
                 {
                     Dpi = previewDpi,
                     Mode = RenderMode.Preview,
+                    IsDesignCanvasPreview = _isDesignMode,
                     ThrowOnMissingFont = false,
                     ThrowOnTextOverflow = false,
                     ThrowOnLowBarcodeClarity = false,
@@ -4198,6 +4201,12 @@ namespace AutoLabel.Desktop
                 return false;
             }
 
+            if (!TemplateLayerResolver.IsElementEditableOnCanvas(_currentLoaded.Template, textEl))
+            {
+                StatusBarText.Text = "该对象所在层已锁定或隐藏，无法原位编辑。";
+                return false;
+            }
+
             var isPureFixed = textEl.Segments == null ||
                               textEl.Segments.Count == 0 ||
                               (textEl.Segments.Count == 1 &&
@@ -4827,6 +4836,7 @@ namespace AutoLabel.Desktop
             if (TreeCopyMenuItem != null) TreeCopyMenuItem.IsEnabled = hasSelection;
             if (TreePasteMenuItem != null) TreePasteMenuItem.IsEnabled = hasClipboard;
             if (TreeDeleteMenuItem != null) TreeDeleteMenuItem.IsEnabled = hasSelection;
+            PopulateMoveToLayerContextMenus();
         }
 
         private void OnElementsTreeMouseDoubleClick(object sender, MouseButtonEventArgs e)
@@ -6734,7 +6744,7 @@ namespace AutoLabel.Desktop
                     var (snugW, snugH) = MeasureSnugTextBoxMm(defaultText, fontFamily, defaultFontSizePt);
                     var mm = _canvasInteraction.ComputePlacementPositionMm(tpl, pos, surfaceSize, snugW, snugH);
                     _undoRedo.PushSnapshot(tpl);
-                    tpl.Elements.Add(new TextElement
+                    var newTextEl = new TextElement
                     {
                         XMm = mm.XMm,
                         YMm = mm.YMm,
@@ -6743,7 +6753,9 @@ namespace AutoLabel.Desktop
                         FontFamily = fontFamily,
                         FontSizePt = defaultFontSizePt,
                         Segments = new List<DataSegment> { DataSegment.Fixed(defaultText) }
-                    });
+                    };
+                    AssignActiveLayerIfExplicit(newTextEl);
+                    tpl.Elements.Add(newTextEl);
                     placed = true;
                     break;
                 }
@@ -6759,6 +6771,7 @@ namespace AutoLabel.Desktop
                     bc.XMm = mm.XMm;
                     bc.YMm = mm.YMm;
                     _undoRedo.PushSnapshot(tpl);
+                    AssignActiveLayerIfExplicit(bc);
                     tpl.Elements.Add(bc);
                     placed = true;
                     break;
@@ -6770,7 +6783,7 @@ namespace AutoLabel.Desktop
                     const double defaultH = 0.5;
                     var mm = _canvasInteraction.ComputePlacementPositionMm(tpl, pos, surfaceSize, defaultW, defaultH);
                     _undoRedo.PushSnapshot(tpl);
-                    tpl.Elements.Add(new LineElement
+                    var newLineEl = new LineElement
                     {
                         XMm = mm.XMm,
                         YMm = mm.YMm,
@@ -6778,7 +6791,9 @@ namespace AutoLabel.Desktop
                         HeightMm = defaultH,
                         StrokeThicknessMm = 0.2,
                         IsHorizontal = true
-                    });
+                    };
+                    AssignActiveLayerIfExplicit(newLineEl);
+                    tpl.Elements.Add(newLineEl);
                     placed = true;
                     break;
                 }
@@ -6789,6 +6804,7 @@ namespace AutoLabel.Desktop
                     var mm = _canvasInteraction.ComputePlacementPositionMm(tpl, pos, surfaceSize, preset.DefaultWidthMm, preset.DefaultHeightMm);
                     _undoRedo.PushSnapshot(tpl);
                     var shapeEl = ShapeLibraryCatalog.CreateElement(preset, mm.XMm, mm.YMm);
+                    AssignActiveLayerIfExplicit(shapeEl);
                     tpl.Elements.Add(shapeEl);
                     placed = true;
                     break;
@@ -7635,7 +7651,16 @@ namespace AutoLabel.Desktop
         private bool DeleteSelectedElements()
         {
             if (!_isDesignMode || _currentLoaded == null) return false;
-            var indices = GetSelectedElementIndices();
+            var allIndices = GetSelectedElementIndices();
+            var indices = allIndices
+                .Where(i => i >= 0 && i < _currentLoaded.Template.Elements.Count &&
+                            TemplateLayerResolver.IsElementEditableOnCanvas(_currentLoaded.Template, _currentLoaded.Template.Elements[i]))
+                .ToList();
+            if (allIndices.Count > 0 && indices.Count == 0)
+            {
+                StatusBarText.Text = "选中的对象所在层已锁定或隐藏，无法删除。";
+                return false;
+            }
             var deleted = CanvasSnapAndEditService.DeleteSelectedElements(
                 _currentLoaded.Template,
                 indices,
@@ -7666,6 +7691,7 @@ namespace AutoLabel.Desktop
             UpdateCanvasSelectionOverlay();
             UpdateUndoRedoButtonStates();
             UpdateArrangementButtonStates();
+            RefreshLayersPanel();
         }
 
         private void TryApplyInspectorLive()
@@ -8383,8 +8409,17 @@ namespace AutoLabel.Desktop
                 return false;
             }
 
-            var indices = GetSelectedElementIndices();
-            if (indices.Count == 0) return false;
+            var allIndices = GetSelectedElementIndices();
+            if (allIndices.Count == 0) return false;
+            var indices = allIndices
+                .Where(i => i >= 0 && i < _currentLoaded.Template.Elements.Count &&
+                            TemplateLayerResolver.IsElementEditableOnCanvas(_currentLoaded.Template, _currentLoaded.Template.Elements[i]))
+                .ToList();
+            if (indices.Count == 0)
+            {
+                StatusBarText.Text = "选中的对象所在层已锁定或隐藏，无法微调移动。";
+                return false;
+            }
 
             _undoRedo.PushSnapshot(_currentLoaded.Template);
             foreach (var idx in indices)

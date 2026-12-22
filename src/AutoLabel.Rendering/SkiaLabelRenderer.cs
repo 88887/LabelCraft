@@ -43,6 +43,12 @@ namespace AutoLabel.Rendering
         public int PostRotateOffsetYPx { get; set; }
         public Action<AutoLabelErrorCode, string, string?>? OnNonFatalIssue { get; set; }
         public Func<LabelElement, bool>? ElementFilter { get; set; }
+
+        /// <summary>
+        /// REQ-DES-12 / ADR-0009: When true (design canvas preview), filters elements by layer IsVisible and applies DesignOpacity.
+        /// When false (print / serial preview / SDK / MCP), filters elements by PrintMode &amp; PrintWhen and ignores IsVisible/DesignOpacity.
+        /// </summary>
+        public bool IsDesignCanvasPreview { get; set; }
     }
 
     public interface ILabelRenderer
@@ -94,7 +100,10 @@ namespace AutoLabel.Rendering
 
             if (options.ThrowOnMissingFont)
             {
-                var missingFonts = _fontChecker.FindMissingFonts(template);
+                var elementsToCheck = options.IsDesignCanvasPreview
+                    ? TemplateLayerResolver.GetOrderedElementsForDesign(template, includeHidden: false)
+                    : TemplateLayerResolver.GetOrderedElementsForPrint(template, labelData);
+                var missingFonts = _fontChecker.FindMissingFonts(template, elementsToCheck);
                 if (missingFonts.Count > 0)
                 {
                     throw new AutoLabelException(
@@ -164,7 +173,26 @@ namespace AutoLabel.Rendering
 
             if (options.ThrowOnMissingFont)
             {
-                var missingFonts = _fontChecker.FindMissingFonts(template);
+                var activeElements = new List<LabelElement>();
+                var seenIds = new HashSet<string>(StringComparer.Ordinal);
+                for (var slotIdx = 0; slotIdx < row.Slots.Length; slotIdx++)
+                {
+                    var slotData = row.Slots[slotIdx];
+                    if (slotData == null) continue;
+                    var slotElements = options.IsDesignCanvasPreview
+                        ? TemplateLayerResolver.GetOrderedElementsForDesign(template, includeHidden: false)
+                        : TemplateLayerResolver.GetOrderedElementsForPrint(template, slotData);
+                    for (var i = 0; i < slotElements.Count; i++)
+                    {
+                        var el = slotElements[i];
+                        if (seenIds.Add(el.Id))
+                        {
+                            activeElements.Add(el);
+                        }
+                    }
+                }
+
+                var missingFonts = _fontChecker.FindMissingFonts(template, activeElements);
                 if (missingFonts.Count > 0)
                 {
                     throw new AutoLabelException(
@@ -253,6 +281,71 @@ namespace AutoLabel.Rendering
             }
         }
 
+        /// <summary>
+        /// REQ-DES-12: Renders a compact thumbnail containing only elements belonging to the specified layer (for left layer cards).
+        /// </summary>
+        public SKBitmap RenderSingleLayerThumbnail(
+            LabelTemplate template,
+            string layerId,
+            ExpandedLabelData labelData,
+            IReadOnlyDictionary<string, byte[]>? assets,
+            int maxWidthPx = 44,
+            int maxHeightPx = 32)
+        {
+            if (template == null) throw new ArgumentNullException(nameof(template));
+            if (labelData == null) throw new ArgumentNullException(nameof(labelData));
+
+            var labelW = Math.Max(1.0, template.Page.LabelWidthMm);
+            var labelH = Math.Max(1.0, template.Page.LabelHeightMm);
+            var scaleX = Math.Max(1, maxWidthPx) / labelW;
+            var scaleY = Math.Max(1, maxHeightPx) / labelH;
+            var pxPerMm = Math.Min(scaleX, scaleY);
+            var dpi = Math.Max(24, (int)Math.Round(pxPerMm * 25.4, MidpointRounding.AwayFromZero));
+
+            var widthPx = Math.Max(1, MmToDots(labelW, dpi));
+            var heightPx = Math.Max(1, MmToDots(labelH, dpi));
+
+            var options = new RenderOptions
+            {
+                Dpi = dpi,
+                Mode = RenderMode.Preview,
+                IsDesignCanvasPreview = false,
+                ThrowOnMissingFont = false,
+                ThrowOnTextOverflow = false,
+                ThrowOnLowBarcodeClarity = false,
+                ThrowOnBarcodeDataInvalid = false,
+                AllowEmptyBarcodePlaceholder = true
+            };
+
+            var layers = TemplateLayerResolver.GetEffectiveLayers(template);
+            var isDefaultLayer = layers.Count > 0 && string.Equals(layers[0].Id, layerId, StringComparison.Ordinal);
+
+            var bitmap = new SKBitmap(widthPx, heightPx, SKColorType.Bgra8888, SKAlphaType.Premul);
+            try
+            {
+                using (var canvas = new SKCanvas(bitmap))
+                {
+                    canvas.Clear(SKColors.White);
+                    var ordered = TemplateLayerResolver.GetOrderedElementsForDesign(template, includeHidden: true);
+                    foreach (var element in ordered)
+                    {
+                        var matchesLayer = string.IsNullOrEmpty(element.LayerId)
+                            ? isDefaultLayer
+                            : string.Equals(element.LayerId, layerId, StringComparison.Ordinal);
+                        if (!matchesLayer) continue;
+
+                        DrawSingleElement(canvas, template, element, labelData, assets, options, 0, 0);
+                    }
+                }
+                return bitmap;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
+        }
+
         private void DrawLabelElements(
             SKCanvas canvas,
             LabelTemplate template,
@@ -262,7 +355,10 @@ namespace AutoLabel.Rendering
             int originOffsetX,
             int originOffsetY)
         {
-            var ordered = template.Elements.OrderBy(e => e.ZIndex).ToList();
+            var ordered = options.IsDesignCanvasPreview
+                ? TemplateLayerResolver.GetOrderedElementsForDesign(template, includeHidden: false)
+                : TemplateLayerResolver.GetOrderedElementsForPrint(template, labelData);
+
             foreach (var element in ordered)
             {
                 if (options.ElementFilter != null && !options.ElementFilter(element))
@@ -270,39 +366,75 @@ namespace AutoLabel.Rendering
                     continue;
                 }
 
-                var x = originOffsetX + MmToDots(element.XMm, options.Dpi);
-                var y = originOffsetY + MmToDots(element.YMm, options.Dpi);
-                var w = Math.Max(1, MmToDots(element.WidthMm, options.Dpi));
-                var h = Math.Max(1, MmToDots(element.HeightMm, options.Dpi));
-
-                canvas.Save();
-                ApplyElementRotation(canvas, x, y, w, h, element.Rotation, out var drawW, out var drawH);
-
-                if (element is TextElement textEl)
+                double layerOpacity = 1.0;
+                if (options.IsDesignCanvasPreview && options.Mode == RenderMode.Preview)
                 {
-                    DrawText(canvas, textEl, _expander.ResolveElementContent(template, textEl, labelData), drawW, drawH, options);
-                }
-                else if (element is BarcodeElement barcodeEl)
-                {
-                    var data = _expander.ResolveElementContent(template, barcodeEl, labelData);
-                    var segmentValues = SegmentValueResolver.ResolveElementSegmentValues(template, barcodeEl, labelData);
-                    DrawBarcode(canvas, barcodeEl, data, segmentValues, drawW, drawH, options);
-                }
-                else if (element is ImageElement imgEl)
-                {
-                    DrawImage(canvas, imgEl, assets, drawW, drawH, options);
-                }
-                else if (element is LineElement lineEl)
-                {
-                    DrawLine(canvas, lineEl, drawW, drawH, options);
-                }
-                else if (element is RectElement rectEl)
-                {
-                    DrawRect(canvas, rectEl, drawW, drawH, options);
+                    var layer = TemplateLayerResolver.ResolveElementLayer(template, element);
+                    if (layer != null)
+                    {
+                        layerOpacity = Math.Max(LabelLayer.MinDesignOpacity, Math.Min(LabelLayer.MaxDesignOpacity, layer.DesignOpacity));
+                    }
                 }
 
-                canvas.Restore();
+                if (layerOpacity < 0.999)
+                {
+                    byte alpha = (byte)Math.Max(1, Math.Min(255, (int)Math.Round(layerOpacity * 255.0, MidpointRounding.AwayFromZero)));
+                    using (var opacityPaint = new SKPaint { Color = new SKColor(255, 255, 255, alpha) })
+                    {
+                        canvas.SaveLayer(opacityPaint);
+                        DrawSingleElement(canvas, template, element, labelData, assets, options, originOffsetX, originOffsetY);
+                        canvas.Restore();
+                    }
+                }
+                else
+                {
+                    DrawSingleElement(canvas, template, element, labelData, assets, options, originOffsetX, originOffsetY);
+                }
             }
+        }
+
+        private void DrawSingleElement(
+            SKCanvas canvas,
+            LabelTemplate template,
+            LabelElement element,
+            ExpandedLabelData labelData,
+            IReadOnlyDictionary<string, byte[]>? assets,
+            RenderOptions options,
+            int originOffsetX,
+            int originOffsetY)
+        {
+            var x = originOffsetX + MmToDots(element.XMm, options.Dpi);
+            var y = originOffsetY + MmToDots(element.YMm, options.Dpi);
+            var w = Math.Max(1, MmToDots(element.WidthMm, options.Dpi));
+            var h = Math.Max(1, MmToDots(element.HeightMm, options.Dpi));
+
+            canvas.Save();
+            ApplyElementRotation(canvas, x, y, w, h, element.Rotation, out var drawW, out var drawH);
+
+            if (element is TextElement textEl)
+            {
+                DrawText(canvas, textEl, _expander.ResolveElementContent(template, textEl, labelData), drawW, drawH, options);
+            }
+            else if (element is BarcodeElement barcodeEl)
+            {
+                var data = _expander.ResolveElementContent(template, barcodeEl, labelData);
+                var segmentValues = SegmentValueResolver.ResolveElementSegmentValues(template, barcodeEl, labelData);
+                DrawBarcode(canvas, barcodeEl, data, segmentValues, drawW, drawH, options);
+            }
+            else if (element is ImageElement imgEl)
+            {
+                DrawImage(canvas, imgEl, assets, drawW, drawH, options);
+            }
+            else if (element is LineElement lineEl)
+            {
+                DrawLine(canvas, lineEl, drawW, drawH, options);
+            }
+            else if (element is RectElement rectEl)
+            {
+                DrawRect(canvas, rectEl, drawW, drawH, options);
+            }
+
+            canvas.Restore();
         }
 
         private static void ApplyElementRotation(

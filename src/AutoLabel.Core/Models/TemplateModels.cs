@@ -36,8 +36,11 @@ namespace AutoLabel.Core.Models
         /// <summary>Schema version required by T2.22 P0 text formatting (font scale/spacing/underline/strikethrough/invert, vertical alignment, auto-fit, 1bpp border).</summary>
         public const int TextFormattingP0SchemaVersion = 10;
 
+        /// <summary>Schema version required by T2.23 label layers and conditional printing (ADR-0009).</summary>
+        public const int LayersSchemaVersion = 11;
+
         /// <summary>Highest schema version this software can read; higher versions fail-closed.</summary>
-        public const int MaxSupportedSchemaVersion = TextFormattingP0SchemaVersion;
+        public const int MaxSupportedSchemaVersion = LayersSchemaVersion;
 
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
         public Guid TemplateId { get; set; } = Guid.NewGuid();
@@ -50,6 +53,10 @@ namespace AutoLabel.Core.Models
             if (template == null) return CurrentSchemaVersion;
 
             var requiredVersion = CurrentSchemaVersion;
+            if (TemplateLayerResolver.UsesLayerFeatures(template))
+            {
+                requiredVersion = Math.Max(requiredVersion, LayersSchemaVersion);
+            }
             if (template.Page != null)
             {
                 if (template.Page.HasP2LayoutFeatures)
@@ -153,6 +160,10 @@ namespace AutoLabel.Core.Models
         public PrintOffset CalibrationOffset { get; set; } = new PrintOffset();
         public List<TemplateField> Fields { get; set; } = new List<TemplateField>();
         public List<LabelElement> Elements { get; set; } = new List<LabelElement>();
+
+        /// <summary>REQ-DES-12 / ADR-0009: Ordered label layers (index 0 = bottommost). Omitted when null for v1-v10 compatibility.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<LabelLayer>? Layers { get; set; }
     }
 
     [JsonConverter(typeof(JsonStringEnumConverter))]

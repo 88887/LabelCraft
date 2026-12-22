@@ -36,7 +36,7 @@ namespace AutoLabel.Mcp.Tests
                 using (var doc = McpTestHelpers.ParseToolTextPayload(schemaRes))
                 {
                     var schema = doc.RootElement.GetProperty("schema");
-                    Assert.Equal(10, schema.GetProperty("maxSupportedSchemaVersion").GetInt32());
+                    Assert.Equal(TemplateManifest.MaxSupportedSchemaVersion, schema.GetProperty("maxSupportedSchemaVersion").GetInt32());
                     var enums = schema.GetProperty("enums");
                     Assert.Contains("Center", enums.GetProperty("textVerticalAlignment").ToString());
                     Assert.Contains("ShrinkFontSizeThenScaleX", enums.GetProperty("textAutoFitMode").ToString());

@@ -198,3 +198,12 @@ UI-02「参考底图」旁提供「标尺」开关、「测距」工具和「清
 
 - **REQ-MIG-02**：将 `.albl` 以 300 DPI 1:1 渲染为静态底图，借助本机 BarTender 导出真实 `.btw`，可选输出同目录设计规格 JSON。底图内原对象不可在 BarTender 中分别编辑。桌面「另存为」系统对话框保留 `.albl`，增加 `BarTender 文档 - 2016 R1 和更高版本 (*.btw)` 和 `BarTender 文档 - 10.1 和更高版本 (*.btw)`；日常模式遵守既有只读守卫。无 BarTender 或导出失败须安全拒绝，不伪造文件；默认不覆盖目标。
 - **REQ-MCP-07**：stdio 和本机回环 HTTP 提供 `export_albl_to_bartender`，支持版本选择及可选规格 JSON，复用导出引擎；严格参数校验、路径白名单、源目标防覆盖、锁内路径复验和错误脱敏。
+
+## T2.24 标签层（Layers）与条件打印（REQ-DES-12，2026-12-22）
+
+- **REQ-DES-12（标签层与条件打印）**：
+  - 模板支持有序标签层列表（`LabelTemplate.Layers`），索引 0 为最底层、索引越大越靠顶层（层间顺序优先于层内 `ZIndex`）；UI 层面板反序展示（顶部为最顶层，对齐 BarTender / PS 习惯）。至少保留 1 层；画布新建对象落入当前活动层，支持新建、复制、重命名、上移/下移、跨层移动（「移动到层 ▸」右键菜单）及删除非空层（连同对象删除或迁移至其他层），所有层操作支持单步 `Ctrl+Z` / `Ctrl+Y` 撤销重做，`UI-01` 日常打印模式只读。
+  - 层属性支持画布可见性（`IsVisible`，仅影响设计画布显示，不影响打印输出）、锁定（`IsLocked`，阻止画布命中、拖动、缩放、方向键微调、删除与原位编辑，不影响显示与打印）、设计态不透明度（`DesignOpacity` `0.1~1.0`，仅用于设计画布参考，打印始终 1bpp 100%）与备注（`Notes`）。
+  - 打印选项支持 `Always`（始终打印）、`Never`（永不打印，用于预印底图/对齐参考）与 `Conditional`（按每张标签的数据源/变量逐张评估结构化 `PrintWhen` 规则：支持 `AND`/`OR` 逻辑组合及 `Equals`/`NotEquals`/`Contains`/`NotContains`/`IsEmpty`/`IsNotEmpty`/`GreaterThan`/`GreaterThanOrEqual`/`LessThan`/`LessThanOrEqual` 10 种操作符与大小写开关）。不打印层或条件为假层跳过渲染、打印、文本溢出、形状越界及缺失字体阻断；跨层对象引用（`REQ-DES-07`）仍可解析同模板内对象值。
+  - **持久化与旧模板兼容（REQ-FILE-01 / REQ-FILE-04 / REQ-VER-01）**：无 `layers`/`layerId` 的 `v1`~`v10` 模板加载时由 `TemplateLayerResolver` 提供隐式默认单层「层 1」且不置脏、不改原行为；仅在启用多层、非默认层属性或显式 `layerId` 绑定时按需升版至 **Schema `v11`**（软件版本号同步升级至 **`0.11.0.0`**）；非法 `LayerId`/孤立引用/越界不透明度/无效 `PrintWhen` 规则或 `v12+` 统一 fail-closed 返回稳定脱敏 `AutoLabelErrorCode`。
+  - **桌面布局与全链路一致**：左侧 252px 停靠区升级为「数据源 / 层 / 画布对象树」3 段可折叠并可拖动调高的面板（沿用工业冷灰分层配色；Stitch 当前不可用，待恢复后补齐原图与实窗比对）；GDI、ZPL（含原生条码不穿透）、TSPL、`PrintRowRunCompressor`（将每张标签活动层签名纳入等价性防止误合并）、`AutoLabel.Sdk`（`net472` x86/x64 与 `net10.0`）、MCP、AI 与 `BtwXmlMigrationAnalyzer` 只读提取统一遵循该契约。

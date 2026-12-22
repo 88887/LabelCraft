@@ -297,6 +297,168 @@ namespace AutoLabel.Core.Migration
                 }
             }
 
+            // REQ-DES-12 / T2.23-e: Read-only extract layer structure from BTXML <Layers>/<Layer> nodes
+            var extractedLayers = new List<LabelLayer>();
+            var layerIdByName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var layerIdByXmlId = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var layerElements = doc.Descendants().Where(e => string.Equals(e.Name.LocalName, "Layer", StringComparison.OrdinalIgnoreCase)).ToList();
+            for (var li = 0; li < layerElements.Count; li++)
+            {
+                var layerEl = layerElements[li];
+                // Skip simple reference tags like <Layer>Layer 1</Layer> inside an <Object>
+                if (layerEl.Parent != null && string.Equals(layerEl.Parent.Name.LocalName, "Object", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var xmlLayerName = layerEl.Attribute("Name")?.Value
+                    ?? layerEl.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "Name", StringComparison.OrdinalIgnoreCase))?.Value
+                    ?? $"层 {extractedLayers.Count + 1}";
+                xmlLayerName = xmlLayerName.Trim();
+                if (string.IsNullOrWhiteSpace(xmlLayerName))
+                {
+                    xmlLayerName = $"层 {extractedLayers.Count + 1}";
+                }
+
+                var xmlLayerId = layerEl.Attribute("Id")?.Value
+                    ?? layerEl.Attribute("ID")?.Value
+                    ?? $"layer_{extractedLayers.Count + 1}";
+                var safeLayerId = string.IsNullOrWhiteSpace(xmlLayerId) ? $"layer_{extractedLayers.Count + 1}" : xmlLayerId.Trim();
+                while (extractedLayers.Any(l => string.Equals(l.Id, safeLayerId, StringComparison.Ordinal)))
+                {
+                    safeLayerId = $"{safeLayerId}_{extractedLayers.Count + 1}";
+                }
+
+                bool isVisible = ParseXmlBoolAttrOrElement(layerEl, new[] { "Visible", "IsVisible" }, defaultValue: true);
+                bool isLocked = ParseXmlBoolAttrOrElement(layerEl, new[] { "Locked", "IsLocked" }, defaultValue: false);
+                double opacity = 1.0;
+                var opacityText = layerEl.Attribute("Opacity")?.Value
+                    ?? layerEl.Attribute("DesignOpacity")?.Value
+                    ?? layerEl.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "Opacity", StringComparison.OrdinalIgnoreCase))?.Value;
+                if (double.TryParse(opacityText?.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var parsedOpacity) &&
+                    !double.IsNaN(parsedOpacity) && !double.IsInfinity(parsedOpacity))
+                {
+                    if (parsedOpacity > 1.0 && parsedOpacity <= 100.0)
+                    {
+                        parsedOpacity /= 100.0;
+                    }
+                    opacity = Math.Max(LabelLayer.MinDesignOpacity, Math.Min(LabelLayer.MaxDesignOpacity, Math.Round(parsedOpacity, 2)));
+                }
+
+                var printMode = LayerPrintMode.Always;
+                var printAttr = layerEl.Attribute("PrintMode")?.Value
+                    ?? layerEl.Attribute("Print")?.Value
+                    ?? layerEl.Attribute("PrintOption")?.Value
+                    ?? layerEl.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "PrintOption", StringComparison.OrdinalIgnoreCase) || string.Equals(e.Name.LocalName, "PrintMode", StringComparison.OrdinalIgnoreCase))?.Value;
+                var printWhenEl = layerEl.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "PrintWhen", StringComparison.OrdinalIgnoreCase) || string.Equals(e.Name.LocalName, "Condition", StringComparison.OrdinalIgnoreCase));
+
+                bool conditionRiskRecorded = false;
+                if (!string.IsNullOrWhiteSpace(printAttr))
+                {
+                    if (printAttr!.IndexOf("Never", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        string.Equals(printAttr.Trim(), "false", StringComparison.OrdinalIgnoreCase) ||
+                        printAttr.IndexOf("Preprinted", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        printMode = LayerPrintMode.Never;
+                    }
+                    else if (printAttr.IndexOf("Condition", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                             printAttr.IndexOf("Script", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        printMode = LayerPrintMode.Always;
+                        conditionRiskRecorded = true;
+                        result.Risks.Add(new MigrationRiskItem
+                        {
+                            ObjectName = xmlLayerName,
+                            RiskType = "LayerPrintConditionUnsupported",
+                            Description = $"图层「{xmlLayerName}」包含 BarTender 条件/脚本打印选项（{printAttr}），已安全降级为「始终打印」，请在图层属性中重新配置条件规则。"
+                        });
+                    }
+                }
+
+                if (!conditionRiskRecorded && printWhenEl != null)
+                {
+                    result.Risks.Add(new MigrationRiskItem
+                    {
+                        ObjectName = xmlLayerName,
+                        RiskType = "LayerPrintConditionUnsupported",
+                        Description = $"图层「{xmlLayerName}」包含未自动转换的条件打印脚本，已安全降级处理，请在图层属性中人工核对打印条件。"
+                    });
+                }
+
+                var notes = layerEl.Attribute("Notes")?.Value
+                    ?? layerEl.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "Notes", StringComparison.OrdinalIgnoreCase) || string.Equals(e.Name.LocalName, "Comment", StringComparison.OrdinalIgnoreCase))?.Value;
+
+                var labelLayer = new LabelLayer
+                {
+                    Id = safeLayerId,
+                    Name = xmlLayerName,
+                    IsVisible = isVisible,
+                    IsLocked = isLocked,
+                    PrintMode = printMode,
+                    DesignOpacity = opacity,
+                    Notes = string.IsNullOrWhiteSpace(notes) ? null : notes!.Trim()
+                };
+                extractedLayers.Add(labelLayer);
+                layerIdByName[xmlLayerName] = safeLayerId;
+                layerIdByXmlId[safeLayerId] = safeLayerId;
+                if (!string.IsNullOrWhiteSpace(xmlLayerId))
+                {
+                    layerIdByXmlId[xmlLayerId.Trim()] = safeLayerId;
+                }
+            }
+
+            if (extractedLayers.Count > 1 || (extractedLayers.Count == 1 && extractedLayers[0].HasNonDefaultProperties))
+            {
+                result.DraftTemplate.Template.Layers = extractedLayers;
+            }
+
+            string? ResolveObjectLayerId(XElement objElement)
+            {
+                if (result.DraftTemplate.Template.Layers == null || result.DraftTemplate.Template.Layers.Count == 0)
+                {
+                    return null;
+                }
+
+                var refAttr = objElement.Attribute("LayerId")?.Value
+                    ?? objElement.Attribute("Layer")?.Value
+                    ?? objElement.Attribute("LayerName")?.Value
+                    ?? objElement.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "Layer", StringComparison.OrdinalIgnoreCase))?.Value;
+
+                if (string.IsNullOrWhiteSpace(refAttr))
+                {
+                    // Check ancestor <Layer> node if <Object> is nested inside <Layer>
+                    var parentLayer = objElement.Ancestors().FirstOrDefault(a => string.Equals(a.Name.LocalName, "Layer", StringComparison.OrdinalIgnoreCase));
+                    if (parentLayer != null)
+                    {
+                        refAttr = parentLayer.Attribute("Id")?.Value
+                            ?? parentLayer.Attribute("ID")?.Value
+                            ?? parentLayer.Attribute("Name")?.Value;
+                    }
+                }
+
+                var fallbackLayer = result.DraftTemplate.Template.Layers.FirstOrDefault(l => l.PrintMode == LayerPrintMode.Always)
+                    ?? result.DraftTemplate.Template.Layers[0];
+
+                if (!string.IsNullOrWhiteSpace(refAttr))
+                {
+                    var key = refAttr!.Trim();
+                    if (layerIdByXmlId.TryGetValue(key, out var matchedById)) return matchedById;
+                    if (layerIdByName.TryGetValue(key, out var matchedByName)) return matchedByName;
+
+                    var objNameForRisk = objElement.Attribute("Name")?.Value
+                        ?? objElement.Attribute("ID")?.Value
+                        ?? "未命名对象";
+                    result.Risks.Add(new MigrationRiskItem
+                    {
+                        ObjectName = objNameForRisk,
+                        RiskType = "LayerReferenceUnmatched",
+                        Description = $"对象「{objNameForRisk}」引用的图层「{key}」在 BTXML 图层列表中未找到，已暂归入「{fallbackLayer.Name}」，请人工核对图层归属。"
+                    });
+                }
+
+                return fallbackLayer.Id;
+            }
+
             var objects = doc.Descendants().Where(e => e.Name.LocalName == "Object").ToList();
             double xCursor = 3.0;
             double yCursor = 3.0;
@@ -310,6 +472,7 @@ namespace AutoLabel.Core.Migration
             {
                 var objName = obj.Attribute("Name")?.Value ?? "UnnamedObject";
                 var objType = obj.Attribute("Type")?.Value ?? string.Empty;
+                var objLayerId = ResolveObjectLayerId(obj);
                 var objDatasourceValue = obj.Attribute("DatasourceValue")?.Value ?? string.Empty;
                 var objHumanReadableValue = obj.Attribute("HumanReadableValue")?.Value ?? string.Empty;
                 var subStrings = obj.Descendants().Where(e => e.Name.LocalName == "SubString").ToList();
@@ -426,6 +589,7 @@ namespace AutoLabel.Core.Migration
                         var bc = new BarcodeElement
                         {
                             Name = objName,
+                            LayerId = objLayerId,
                             XMm = xMm,
                             YMm = yMm,
                             WidthMm = wMm,
@@ -465,6 +629,7 @@ namespace AutoLabel.Core.Migration
                         var fallbackBc = new BarcodeElement
                         {
                             Name = objName,
+                            LayerId = objLayerId,
                             XMm = xCursor,
                             YMm = yCursor,
                             WidthMm = elW,
@@ -508,6 +673,7 @@ namespace AutoLabel.Core.Migration
                         var matchedTe = new TextElement
                         {
                             Name = objName,
+                            LayerId = objLayerId,
                             XMm = xMm,
                             YMm = yMm,
                             WidthMm = wMm,
@@ -536,6 +702,7 @@ namespace AutoLabel.Core.Migration
                         var fallbackTe = new TextElement
                         {
                             Name = objName,
+                            LayerId = objLayerId,
                             XMm = xCursor,
                             YMm = yCursor,
                             WidthMm = elW,
@@ -931,6 +1098,26 @@ namespace AutoLabel.Core.Migration
             if (s.IndexOf("UPC-E", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.UpcE;
             if (s.IndexOf("ITF-14", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Itf14;
             return BarcodeSymbology.Code128;
+        }
+
+        private static bool ParseXmlBoolAttrOrElement(XElement container, string[] names, bool defaultValue)
+        {
+            foreach (var name in names)
+            {
+                var raw = container.Attribute(name)?.Value
+                    ?? container.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, name, StringComparison.OrdinalIgnoreCase))?.Value;
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                var trimmed = raw!.Trim();
+                if (string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase) || trimmed == "1" || string.Equals(trimmed, "yes", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+                if (string.Equals(trimmed, "false", StringComparison.OrdinalIgnoreCase) || trimmed == "0" || string.Equals(trimmed, "no", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+            return defaultValue;
         }
     }
 }

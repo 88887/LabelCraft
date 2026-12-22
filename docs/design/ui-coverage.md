@@ -7,12 +7,12 @@
 - **Stitch Project**：`projects/958565078278369753`（`AutoLabel - 内部标签条码软件 (参考BarTender)`）
 - **统一设计系统**：`assets/d1383cc39e114a84b304d636321230ab`（Windows 11 工业冷灰分层风格·方案 A：L0 顶栏/标签栏 `#E5EAF0`、状态栏 `#E9EDF3`、L1 工具栏/侧边栏 `#EFF2F6`、标尺 `#E4E9F0`、L2 画布工作台 `#D6DDE6`、L3 纯白标签纸/卡片/输入框 `#FFFFFF`、结构边框 `#C9D2DD`、主高亮色 `#0066CC`，融合 BarTender 2016 效率布局与产线防呆体验）
 
-## 页面覆盖清单（11 项页面均含 Stitch 原图；`UI-04` 变更稿及 `UI-08` 条码/数据源页待补）
+## 页面覆盖清单（12 项页面均含 Stitch 原图；`UI-04` 变更稿及 `UI-08` 条码/数据源页待补）
 
 | 页面编号 | 页面名称 | Stitch 标识 | 本地高清原图 | 覆盖需求 | 关联任务 |
 | --- | --- | --- | --- | --- | --- |
 | **UI-01** | 日常打印模式（工业冷灰分层·方案 A） | `screens/cfc0396d0b944c35b1a4e9f6088148d9`（`files/497772d223404db988f3d3be697fb26c`；前序 `screens/8c9b0e061d404202a67439f85cd430dc`、`screens/4fb3a4f0af5b4cea9c28e9443f206f19`；初稿 `screens/29cde38bee8b495cba4c1533d8567b92`） | [UI-01-daily-print.png](ui/UI-01-daily-print.png) | `REQ-AUTH-02`, `REQ-PRT-01`~`04`, `REQ-VER-01` | T2.1, T2.2, T2.1-RC2, T2.1-RC3, T2.11, T2.17, T2.18, T2.19, T2.21 |
-| **UI-02** | 模板设计器主界面（默认启动，工业冷灰分层·方案 A） | `screens/1a3fb6ad91124d7ba9a492b8a839df87`（`files/ac2c07dabbc24d31bfae68bfd8bed77d`；前序 `screens/bb53c3f4176d4039a20a277135aa5555`、`screens/8eba732b89964d79aff9c4f18c74ebee`、`screens/f16d94ca17d04f7f825bd76a94f0f52b`、`screens/bdcdc989619346ecb087bac72b4653cd`、`screens/60ae3acca3754104acb02e99357fd2c7`、`screens/021a8ee552be464ba1386a5962243be9`、初稿 `screens/1705da7d769b444f9f9ef96371304c41`） | [UI-02-designer.png](ui/UI-02-designer.png) | `REQ-AUTH-01`, `REQ-AUTH-02`, `REQ-DES-02`~`04`, `REQ-DES-10`, `REQ-FILE-03`, `REQ-MIG-01`, `REQ-VER-01` | T2.1-RC2, T2.1-RC3, T2.4, T2.4-RC6, T2.4-RC7, T2.4-RC8, T2.7-RC1, T2.7-RC4, T2.8, T2.9, T2.11, T2.15, T2.17, T2.18, T2.19, T2.21 |
+| **UI-02** | 模板设计器主界面（默认启动，左侧 3 段可折叠与层管理，工业冷灰分层·方案 A） | `screens/e0d1338488904404920fa067d38f7429`（`files/ff8440db3aeb494b95463b8d3f088c4c`；前序 `screens/1a3fb6ad91124d7ba9a492b8a839df87`、`screens/bb53c3f4176d4039a20a277135aa5555`、`screens/8eba732b89964d79aff9c4f18c74ebee`、`screens/f16d94ca17d04f7f825bd76a94f0f52b`、`screens/bdcdc989619346ecb087bac72b4653cd`、`screens/60ae3acca3754104acb02e99357fd2c7`、`screens/021a8ee552be464ba1386a5962243be9`、初稿 `screens/1705da7d769b444f9f9ef96371304c41`） | [UI-02-designer.png](ui/UI-02-designer.png) | `REQ-AUTH-01`, `REQ-AUTH-02`, `REQ-DES-02`~`04`, `REQ-DES-10`, `REQ-DES-12`, `REQ-FILE-03`, `REQ-MIG-01`, `REQ-VER-01` | T2.1-RC2, T2.1-RC3, T2.4, T2.4-RC6, T2.4-RC7, T2.4-RC8, T2.7-RC1, T2.7-RC4, T2.8, T2.9, T2.11, T2.15, T2.17, T2.18, T2.19, T2.21, T2.23 |
 | **UI-03** | 页面设置与打印偏移校准（工业冷灰单页卡片 + 多行网格/形状/序号/动态标尺与不可打印区风险预览） | `screens/b7aa153c687844cd88251d52e23dab33`（`files/5e7ee6db6faf49eabd803b33e45f9f89`；前序 `screens/766bc32c059047ca9da1fd42fc008c6d`、`screens/b0c50cd502ce4cd0b8ec66d62011bb21`、`screens/4512f4008dd14725a8783f9472750bec`；初稿 `files/05a31281145042da94175e251f6d6b68`） | [UI-03-page-setup.png](ui/UI-03-page-setup.png) | `REQ-DES-01`, `REQ-VAL-01`, `REQ-PRT-05` | T2.5, T2.5-P2, T2.20-P1, T2.20-P2 |
 | **UI-04** | 数据源与流水号规则管理（含全局数据源与导入导出） | `screens/117bcd3caf3f406c9e108be6ad2643eb`（`files/0a12fa162c614331b6fc8b1ed1ac69c3`；前序 `files/7bd792c1f7f048068e4e83d48057ae06`） | [UI-04-field-rules.png](ui/UI-04-field-rules.png) | `REQ-DES-04`, `REQ-DES-05`, `REQ-DES-11` | T2.6, T2.7-RC1, T2.7-RC4, T2.13 |
 | **UI-05** | 独立逐号打印预览窗口（含纸张/标签边界与设备不可打印区风险提示） | `screens/510c1330a99346d4a141ec28d897de6a`（`files/79667aa23c894964bb64a0cf1c49aa4f`；前序 `screens/35ac2e7fa1a74735bf71ff4e9a8b3d90` / `files/307b2e51821b45c9873c5e6529b353e4`） | [UI-05-serial-preview.png](ui/UI-05-serial-preview.png) | `REQ-PRT-05`, `REQ-DES-01`, `REQ-VAL-01` | T2.3, T2.5-P2 |
@@ -22,6 +22,7 @@
 | **UI-09** | MCP 服务状态与设置弹窗（含双模式顶部 MCP 状态徽章） | `screens/d3b9d205505f4e6a801699e6e56c0ca6`（`files/6cd9f23adb414b128ee7e62650a12671`） | [UI-09-mcp-settings.png](ui/UI-09-mcp-settings.png) | `REQ-MCP-05` | T3.7 |
 | **UI-10** | 模板设计器右侧 AI 标签编辑助手面板（含模型配置弹窗） | `screens/6f89cebbb41943b696f54e0a83c450a5`（`files/1c48d8532aad473bb71e0e36fa302f55`） | [UI-10-ai-assistant.png](ui/UI-10-ai-assistant.png) | `REQ-AI-01`~`05` | T2.12 |
 | **UI-11** | 关于 AutoLabel — 版本信息弹窗（含主窗体底栏右下角版本入口） | `screens/870d6fcb2b554989922eec57d96d7359`（`files/b59871b62c4f4d3f9efca6cbca03a335`） | [UI-11-about-version.png](ui/UI-11-about-version.png) | `REQ-VER-01` | T2.19 |
+| **UI-12** | 层属性与条件打印弹窗（常规/设计态外观、打印选项与 `PrintWhen` 条件规则） | `screens/e2bfb7e622684fb7aa6776857fc313f0`（`files/92ceab1cc8dd4699ae7d84f3f8db25c6`） | [UI-12-layer-properties.png](ui/UI-12-layer-properties.png) | `REQ-DES-12` | T2.23 |
 
 > **偏离与待补记录（2026-12-12 ~ 2026-12-15）**：以下布局与交互变更均待 Windows 10/11 真实交互桌面实窗核对（其中 `UI-02` 已于 2026-12-15 经 `T2.7-RC4`、`T2.4-RC8`、`T2.9` 持续通过 Stitch 同步最新设计稿，`UI-08` 已于 2026-12-15 `T2.9` 归档形状属性页原图；`UI-04` 近期变更稿与 `UI-08` 条码/数据源页原图仍待 Stitch 回补）：
 > - **UI-02（模板设计器主界面）**：2026-12-15 已在 Stitch 项目 `projects/958565078278369753` 生成并归档同步稿 `screens/021a8ee552be464ba1386a5962243be9`（`files/6e1e05771a7d4d598f984694d8439bd9`），覆盖三层顶部工具栏（主操作栏含「页面与偏移」「数据源管理」及悬停提示「管理共享数据源、日期/时间与流水号规则」「迁移 (.btw)」、元素创建对齐栏、快捷格式栏）、多模板标签页、边缘固定毫米标尺、左侧「数据源」（含「管理...」）与「画布对象树」上下可拖分隔布局及按类型唯一编号对象树（注：Stitch 渲染视口较窄导致顶部个别按钮文字折行，WPF 实现为单行按钮排版，待交互实窗最终核对）。
@@ -159,3 +160,8 @@ UI-01 与 UI-02 的当前本地图已按交接归档为上表 Stitch 原图，�
 ## T2.23 图标与关联入口（已实现，实窗待验）
 
 沿用 T2.10 品牌图标扁平化，并在桌面菜单或设置区提供关联注册/修复与取消入口。用户于 2026-12-22 授权本范围跳过 Stitch 出图；不代表已有 Stitch 设计或实窗验收。验收见 TC-SHL-05、TC-SHL-08，计划见 [T2.23](../governance/task-plan.md#t2-23)。
+### T2.24 标签层与条件打印（UI-02 三段可折叠面板 & UI-12 层属性弹窗）Stitch 同步说明（2026-12-22）
+
+2026-12-22 响应用户确认的 `T2.24`（`REQ-DES-12`，方案 B + 左侧 3 段可折叠 + 旧模板兼容，Schema v11 / `0.11.0.0`），已通过 Stitch 项目 `projects/958565078278369753` 与统一设计系统 `assets/d1383cc39e114a84b304d636321230ab`（工业冷灰分层·方案 A）生成并归档两张高清设计原图：
+- **`UI-02`（模板设计器主界面 — 左侧 3 段可折叠面板与层管理）**：`screens/e0d1338488904404920fa067d38f7429`（`files/ff8440db3aeb494b95463b8d3f088c4c`，覆盖归档为 [UI-02-designer.png](ui/UI-02-designer.png)），展示左侧 252px「数据源 / 层 / 画布对象树」3 段可折叠结构、BarTender 风格层卡片（迷你实时缩略图、名称、可见👁、锁定🔒与预印/条件徽标）及底部层操作工具条，底部状态栏版本号同步至 `0.11.0.0`。
+- **`UI-12`（层属性与条件打印弹窗 `LayerPropertiesDialog`）**：`screens/e2bfb7e622684fb7aa6776857fc313f0`（`files/92ceab1cc8dd4699ae7d84f3f8db25c6`，归档为 [UI-12-layer-properties.png](ui/UI-12-layer-properties.png)），展示「常规与设计态外观」「打印选项（始终/永不预印/按条件）」与「条件打印规则（AND/OR、数据源、10 种操作符、比较值、忽略大小写）」三卡片结构。WPF 落地后的真实多 DPI 实窗布局、缩略图刷新与交互观感待 `TC-LYR-13` 补验；既有 `UI-04` 变更稿与 `UI-08` 条码/数据源页 Stitch 缺口保持不变。

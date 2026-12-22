@@ -266,6 +266,17 @@ namespace AutoLabel.Core.Validation
             }
             else
             {
+            // REQ-DES-12 / ADR-0009: Fail-closed validate all layer definitions & PrintWhen rules upfront
+            foreach (var layerIssue in TemplateLayerResolver.ValidateLayers(template))
+            {
+                result.Add(layerIssue.ErrorCode, layerIssue.Message, layerIssue.FieldName, layerIssue.ElementId);
+            }
+
+            // Determine active layers for pre-expand validation (Never layers always skipped; Conditional layers evaluated with current inputs)
+            var activeLayerIdsForPreCheck = new HashSet<string>(
+                TemplateLayerResolver.GetActiveLayerIdsForPrint(template, resolvedManualInputs),
+                StringComparer.Ordinal);
+
             foreach (var element in template.Elements)
             {
                 if (element == null)
@@ -274,28 +285,34 @@ namespace AutoLabel.Core.Validation
                     continue;
                 }
 
-                if (element is TextElement textEl)
-                {
-                    ValidateTextElementParameters(textEl, effectiveDpi, result);
-                }
-                else if (element is BarcodeElement barcode)
-                {
-                    ValidateBarcodeElementParameters(barcode, result);
-                }
-                else if (element is LineElement line)
-                {
-                    ValidateLineElementParameters(line, result);
-                }
-                else if (element is RectElement rect)
-                {
-                    ValidateRectElementParameters(rect, result);
-                }
+                var owningLayer = TemplateLayerResolver.ResolveElementLayer(template, element);
+                bool isLayerActiveForPrint = owningLayer != null && activeLayerIdsForPreCheck.Contains(owningLayer.Id);
 
-                if (template.Page != null &&
-                    (template.Page.LabelShape == LabelPageShape.RoundedRectangle ||
-                     template.Page.LabelShape == LabelPageShape.Ellipse))
+                if (isLayerActiveForPrint)
                 {
-                    ValidateElementWithinLabelShape(element, template.Page, result);
+                    if (element is TextElement textEl)
+                    {
+                        ValidateTextElementParameters(textEl, effectiveDpi, result);
+                    }
+                    else if (element is BarcodeElement barcode)
+                    {
+                        ValidateBarcodeElementParameters(barcode, result);
+                    }
+                    else if (element is LineElement line)
+                    {
+                        ValidateLineElementParameters(line, result);
+                    }
+                    else if (element is RectElement rect)
+                    {
+                        ValidateRectElementParameters(rect, result);
+                    }
+
+                    if (template.Page != null &&
+                        (template.Page.LabelShape == LabelPageShape.RoundedRectangle ||
+                         template.Page.LabelShape == LabelPageShape.Ellipse))
+                    {
+                        ValidateElementWithinLabelShape(element, template.Page, result);
+                    }
                 }
 
                 var hasSegmentsCollection = element is TextElement || element is BarcodeElement;
@@ -396,7 +413,8 @@ namespace AutoLabel.Core.Validation
 
                     if (firstLabel != null)
                     {
-                        foreach (var element in template.Elements)
+                        var printableElements = TemplateLayerResolver.GetOrderedElementsForPrint(template, firstLabel);
+                        foreach (var element in printableElements)
                         {
                             if (element is not TextElement txt)
                             {

@@ -86,6 +86,40 @@ namespace AutoLabel.Mcp.Services
                                 "offsetYMm": { "type": "number", "default": 0, "description": "垂直偏移（mm）。" }
                               }
                             },
+                            "layers": {
+                              "type": ["array", "null"],
+                              "description": "可选：有序标签层列表（索引 0 为最底层，索引越大越靠顶层；启用多层/非默认属性/显式 layerId 时按需升至 Schema v11）。",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": { "type": "string" },
+                                  "name": { "type": "string" },
+                                  "isVisible": { "type": "boolean", "default": true },
+                                  "isLocked": { "type": "boolean", "default": false },
+                                  "printMode": { "type": "string", "enum": ["Always", "Never", "Conditional"], "default": "Always" },
+                                  "designOpacity": { "type": "number", "minimum": 0.1, "maximum": 1.0, "default": 1.0 },
+                                  "notes": { "type": ["string", "null"] },
+                                  "printWhen": {
+                                    "type": ["object", "null"],
+                                    "properties": {
+                                      "logicalOperator": { "type": "string", "enum": ["And", "Or"] },
+                                      "rules": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "sourceName": { "type": "string" },
+                                            "operator": { "type": "string", "enum": ["Equals", "NotEquals", "Contains", "NotContains", "IsEmpty", "IsNotEmpty", "GreaterThan", "GreaterThanOrEqual", "LessThan", "LessThanOrEqual"] },
+                                            "compareValue": { "type": ["string", "null"] },
+                                            "ignoreCase": { "type": "boolean" }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            },
                             "fields": {
                               "type": "array",
                               "description": "命名数据源/字段定义列表。",
@@ -139,6 +173,7 @@ namespace AutoLabel.Mcp.Services
                                       "heightMm": { "type": "number", "exclusiveMinimum": 0 },
                                       "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
                                       "zIndex": { "type": "integer" },
+                                      "layerId": { "type": ["string", "null"] },
                                       "fontFamily": { "type": "string", "default": "Arial" },
                                       "fontSizePt": { "type": "number", "exclusiveMinimum": 0, "default": 9.0 },
                                       "isBold": { "type": "boolean" },
@@ -194,6 +229,7 @@ namespace AutoLabel.Mcp.Services
                                       "heightMm": { "type": "number", "exclusiveMinimum": 0 },
                                       "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
                                       "zIndex": { "type": "integer" },
+                                      "layerId": { "type": ["string", "null"] },
                                       "symbology": { "type": "string", "enum": ["Code128", "Code39", "Ean13", "Ean8", "UpcA", "UpcE", "Itf14", "Gs1_128", "QrCode", "DataMatrix", "Gs1DataMatrix", "Pdf417"] },
                                       "segments": { "type": "array", "items": { "type": "object" }, "description": "条码数据子字符串列表（同 text.segments，支持 hriVisible）。" },
                                       "showHumanReadableText": { "type": "boolean", "default": true },
@@ -254,6 +290,7 @@ namespace AutoLabel.Mcp.Services
                                       "heightMm": { "type": "number", "exclusiveMinimum": 0 },
                                       "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
                                       "zIndex": { "type": "integer" },
+                                      "layerId": { "type": ["string", "null"] },
                                       "strokeThicknessMm": { "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
                                       "isHorizontal": { "type": "boolean", "default": true }
                                     }
@@ -272,6 +309,7 @@ namespace AutoLabel.Mcp.Services
                                       "heightMm": { "type": "number", "exclusiveMinimum": 0 },
                                       "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
                                       "zIndex": { "type": "integer" },
+                                      "layerId": { "type": ["string", "null"] },
                                       "strokeThicknessMm": { "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
                                       "cornerRadiusMm": { "type": "number", "minimum": 0, "default": 0.0 },
                                       "shapeKind": { "type": "string", "enum": ["Rectangle", "RoundedRectangle", "ChamferedRectangle", "Ellipse", "Ring", "IsoscelesTriangle", "RightTriangle", "Trapezoid", "Parallelogram", "Cross", "Prohibition", "CornerBrackets", "LineArrow", "BlockArrow", "Arc", "Diamond", "RegularPolygon", "Star"] },
@@ -301,6 +339,7 @@ namespace AutoLabel.Mcp.Services
                                       "heightMm": { "type": "number", "exclusiveMinimum": 0 },
                                       "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
                                       "zIndex": { "type": "integer" },
+                                      "layerId": { "type": ["string", "null"] },
                                       "assetFileName": { "type": "string", "description": "模板内已登记的图片资源文件名（如 logo.png），必须在顶层 assets（或 overwrite=true 时的既有资源）中提供对应图片。" },
                                       "keepAspectRatio": { "type": "boolean", "default": true }
                                     }
@@ -375,6 +414,9 @@ namespace AutoLabel.Mcp.Services
                               "type": "object",
                               "description": "局部更新打印偏移（offsetXMm、offsetYMm）。"
                             },
+                            "layers": { "type": ["array", "null"], "items": { "type": "object" }, "description": "整体替换标签层列表（索引 0 为最底层），传 null 恢复隐式默认单层。" },
+                            "upsertLayers": { "type": "array", "items": { "type": "object" }, "description": "按 id 新增或更新标签层定义。" },
+                            "removeLayerIds": { "type": "array", "items": { "type": "string" }, "description": "按图层 id 删除标签层。" },
                             "upsertFields": { "type": "array", "items": { "type": "object" }, "description": "按 id 新增或替换数据源字段定义。" },
                             "removeFieldIds": { "type": "array", "items": { "type": "string" }, "description": "按字段 id 删除数据源字段。" },
                             "upsertElements": { "type": "array", "items": { "type": "object" }, "description": "按 id 新增或整项替换画布元素（须含 type）。" },
@@ -713,7 +755,7 @@ namespace AutoLabel.Mcp.Services
                     },
                     elements = new
                     {
-                        common = new[] { "type", "id", "name", "xMm", "yMm", "widthMm", "heightMm", "rotation", "zIndex" },
+                        common = new[] { "type", "id", "name", "xMm", "yMm", "widthMm", "heightMm", "rotation", "zIndex", "layerId" },
                         text = new[]
                         {
                             "segments", "fontFamily", "fontSizePt", "isBold", "isItalic", "alignment", "lineSpacing", "wordWrap",
@@ -740,6 +782,9 @@ namespace AutoLabel.Mcp.Services
                 },
                 enums = new
                 {
+                    layerPrintMode = Enum.GetNames(typeof(LayerPrintMode)),
+                    layerConditionLogicalOperator = Enum.GetNames(typeof(LayerConditionLogicalOperator)),
+                    layerConditionOperator = Enum.GetNames(typeof(LayerConditionOperator)),
                     fieldSourceType = Enum.GetNames(typeof(FieldSourceType)),
                     rotationDegrees = Enum.GetNames(typeof(RotationDegrees)),
                     textAlignment = Enum.GetNames(typeof(TextAlignment)),

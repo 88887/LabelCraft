@@ -40,10 +40,17 @@ namespace AutoLabel.Printing.Backends
             if (labelData == null) throw new ArgumentNullException(nameof(labelData));
 
             var sb = new StringBuilder(128);
-            var elements = template.Elements;
-            if (elements == null || elements.Count == 0)
+            var activeLayerSig = TemplateLayerResolver.GetActiveLayerSignatureForPrint(template, labelData.FieldValues);
+            sb.Append('L')
+              .Append(activeLayerSig.Length.ToString(CultureInfo.InvariantCulture))
+              .Append(':')
+              .Append(activeLayerSig)
+              .Append(';');
+
+            var elements = TemplateLayerResolver.GetOrderedElementsForPrint(template, labelData);
+            if (elements.Count == 0)
             {
-                return string.Empty;
+                return sb.ToString();
             }
 
             for (var i = 0; i < elements.Count; i++)

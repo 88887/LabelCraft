@@ -195,10 +195,10 @@ namespace AutoLabel.Printing
                             }
                         }
 
-                        var missingFonts = _fontChecker.FindMissingFonts(loaded.Template);
-
                         var isSdkInputMode = request.SdkFieldValues != null || request.Plan.Mode == PrintMode.SdkFixedSerial;
                         var mergedManualInputs = MergeManualInputs(loaded, providedInputs, isSdkInputMode);
+                        var printablePreCheckElements = TemplateLayerResolver.GetOrderedElementsForPrint(loaded.Template, mergedManualInputs);
+                        var missingFonts = _fontChecker.FindMissingFonts(loaded.Template, printablePreCheckElements);
                         var preCheck = _validator.ValidateBeforeExpand(loaded.Template, media, mergedManualInputs, missingFonts);
                         if (!preCheck.IsValid)
                         {

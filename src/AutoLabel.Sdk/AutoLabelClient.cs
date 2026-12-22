@@ -330,7 +330,8 @@ namespace AutoLabel.Sdk
                         }
 
                         var mergedManualInputs = PrintPipeline.MergeManualInputs(loaded, providedInputs, isSdkMode: true);
-                        var missingFonts = _fontChecker.FindMissingFonts(loaded.Template);
+                        var printableElements = TemplateLayerResolver.GetOrderedElementsForPrint(loaded.Template, mergedManualInputs);
+                        var missingFonts = _fontChecker.FindMissingFonts(loaded.Template, printableElements);
 
                         var virtualMedia = new PrinterMediaInfo
                         {

@@ -36,7 +36,7 @@ namespace AutoLabel.Core.Tests
             var coreAsm = typeof(TemplateManifest).Assembly;
             var asmVer = coreAsm.GetName().Version;
             Assert.NotNull(asmVer);
-            Assert.Equal(TemplateManifest.TextFormattingP0SchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
+            Assert.Equal(TemplateManifest.LayersSchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
             Assert.Equal(TemplateManifest.MaxSupportedSchemaVersion, asmVer!.Minor);
             Assert.Equal(new Version(0, TemplateManifest.MaxSupportedSchemaVersion, 0, 0), asmVer);
 

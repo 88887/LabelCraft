@@ -54,7 +54,7 @@ namespace AutoLabel.Core.Editing
         };
 
         private static readonly HashSet<string> PatchAllowedProperties = new HashSet<string>(
-            new[] { "name", "page", "calibrationOffset", "upsertFields", "removeFieldIds", "upsertElements", "patchElements", "removeElementIds" },
+            new[] { "name", "page", "calibrationOffset", "layers", "upsertLayers", "removeLayerIds", "upsertFields", "removeFieldIds", "upsertElements", "patchElements", "removeElementIds" },
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> PatchPageAllowedProperties = new HashSet<string>(
@@ -66,7 +66,7 @@ namespace AutoLabel.Core.Editing
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> CommonElementPatchProperties = new HashSet<string>(
-            new[] { "id", "name", "xMm", "yMm", "widthMm", "heightMm", "zIndex", "rotation" },
+            new[] { "id", "name", "xMm", "yMm", "widthMm", "heightMm", "zIndex", "rotation", "layerId" },
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> TextElementPatchProperties = new HashSet<string>(
@@ -337,6 +337,82 @@ namespace AutoLabel.Core.Editing
                 ValidateAllowedProperties(offProp, PatchCalibrationOffsetAllowedProperties, "patch.calibrationOffset");
                 if (TryGetDouble(offProp, "offsetXMm", out var ox)) target.CalibrationOffset.OffsetXMm = ox;
                 if (TryGetDouble(offProp, "offsetYMm", out var oy)) target.CalibrationOffset.OffsetYMm = oy;
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "layers", out var layersProp))
+            {
+                if (layersProp.ValueKind == JsonValueKind.Null)
+                {
+                    target.Layers = null;
+                }
+                else if (layersProp.ValueKind == JsonValueKind.Array)
+                {
+                    List<LabelLayer>? layers;
+                    try
+                    {
+                        layers = JsonSerializer.Deserialize<List<LabelLayer>>(layersProp.GetRawText(), jsonOpts);
+                    }
+                    catch (JsonException ex)
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"patch.layers 包含未知属性或非法图层字段类型（{ex.Path}）。");
+                    }
+                    if (layers == null || layers.Any(l => l == null))
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "patch.layers 包含空项。");
+                    }
+                    target.Layers = layers;
+                }
+                else
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.layers 必须为数组或 null。");
+                }
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "removeLayerIds", out var remLayersProp))
+            {
+                var ids = DeserializeStringList(remLayersProp, "patch.removeLayerIds");
+                var idSet = new HashSet<string>(ids, StringComparer.Ordinal);
+                target.Layers?.RemoveAll(l => l != null && idSet.Contains(l.Id));
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "upsertLayers", out var upsertLayersProp))
+            {
+                if (upsertLayersProp.ValueKind != JsonValueKind.Array)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.upsertLayers 必须为数组。");
+                }
+                List<LabelLayer>? layers;
+                try
+                {
+                    layers = JsonSerializer.Deserialize<List<LabelLayer>>(upsertLayersProp.GetRawText(), jsonOpts);
+                }
+                catch (JsonException ex)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"patch.upsertLayers 包含未知属性或非法图层字段类型（{ex.Path}）。");
+                }
+                if (layers == null || layers.Any(l => l == null))
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "patch.upsertLayers 包含空项。");
+                }
+
+                target.Layers ??= new List<LabelLayer> { LabelLayer.CreateImplicitDefault() };
+                foreach (var layer in layers)
+                {
+                    var idx = string.IsNullOrWhiteSpace(layer.Id)
+                        ? -1
+                        : target.Layers.FindIndex(l => l != null && string.Equals(l.Id, layer.Id, StringComparison.Ordinal));
+                    if (idx >= 0)
+                    {
+                        target.Layers[idx] = layer;
+                    }
+                    else
+                    {
+                        target.Layers.Add(layer);
+                    }
+                }
                 touched = true;
             }
 
@@ -628,6 +704,21 @@ namespace AutoLabel.Core.Editing
             if (TryGetDouble(patch, "heightMm", out var h)) el.HeightMm = h;
             if (TryGetInt(patch, "zIndex", out var z)) el.ZIndex = z;
             if (TryGetEnum<RotationDegrees>(patch, "rotation", out var rot)) el.Rotation = rot;
+            if (TryGetPropertyCaseInsensitive(patch, "layerId", out var layerIdProp))
+            {
+                if (layerIdProp.ValueKind == JsonValueKind.Null)
+                {
+                    el.LayerId = null;
+                }
+                else if (layerIdProp.ValueKind == JsonValueKind.String)
+                {
+                    el.LayerId = layerIdProp.GetString();
+                }
+                else
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"元素 {el.Id} 的 layerId 必须为字符串或 null。", elementId: el.Id);
+                }
+            }
 
             switch (el)
             {

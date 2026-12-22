@@ -53,3 +53,9 @@
 ### T2.22 `.albl` v10（文本属性 P0）与 `0.10.0.0` 版本联动（草稿，待 Win10/物理机补验）
 - **版本与兼容**：`AutoLabel.Sdk` 随核心升级为 4 码版本号 `0.10.0.0`（`Major = 0`, `Minor == TemplateManifest.MaxSupportedSchemaVersion == 10`）；仅启用文本 P0 特性（下划线/删除线/字宽缩放/字距/反白/垂直对齐/Auto Fit/1bpp 边框）的模板按需升版至 `v10`，未启用时维持 `v1`~`v9` 零漂移，`v11+` 与损坏包 fail-closed 拒绝。
 - **双目标渲染与校验一致**：`AutoLabelClient`（`.NET Framework 4.7.2` x86/x64 与 `.NET 10`）默认接入 `SkiaTextOverflowEvaluator`，对 Auto Fit 触及下限仍溢出或边框内边距导致内容区坍缩在落盘与入队前统一返回 `TextOverflow`（`TEXT_OVERFLOW`），参数越界返回 `TemplateCorrupted`；无 UI 渲染与打印结果同桌面端 1bpp 一致，待物理热敏机实打 `TC-TXT-10` 补验。
+
+
+## 标签层与条件打印兼容（Schema v11 / `0.11.0.0`）
+
+- **零破坏双目标兼容**：`AutoLabel.Sdk`（`.NET Framework 4.7.2` x86/x64 与 `.NET 10`）无新增破坏性公共 API 变更。调用 `RenderPreviewAsync` 与 `PrintAsync` 时，自动遵循模板的层叠放顺序、`Never`（预印跳过）与 `Conditional`（按传入 `FieldValues` 逐张评估 `PrintWhen` 规则）语义；`IsVisible` 与 `DesignOpacity` 仅作用于桌面设计画布，不影响 SDK 预览与打印输出。
+- **校验与只读红线**：不打印层或条件为假层内的缺失字体与元素溢出不阻断 SDK 预览/打印；非法层定义或无效 `PrintWhen` 规则在加载与校验阶段 fail-closed 返回稳定脱敏 `AutoLabelErrorCode`（如 `TemplateCorrupted`），SDK 仍保持只读不写回模板运行态。

@@ -234,7 +234,7 @@ namespace AutoLabel.Printing.Backends
                     var (gridRow, gridCol) = job.Template.Page.ComputeSlotGridPosition(slotIdx);
                     var colX = SkiaLabelRenderer.MmToDots(gridCol * (job.Template.Page.LabelWidthMm + job.Template.Page.ColumnGapMm), dpi);
                     var rowY = SkiaLabelRenderer.MmToDots(gridRow * (job.Template.Page.LabelHeightMm + job.Template.Page.RowGapMm), dpi);
-                    foreach (var el in job.Template.Elements)
+                    foreach (var el in TemplateLayerResolver.GetOrderedElementsForPrint(job.Template, slot))
                     {
                         var x = colX + SkiaLabelRenderer.MmToDots(el.XMm, dpi);
                         var y = rowY + SkiaLabelRenderer.MmToDots(el.YMm, dpi);
@@ -342,6 +342,11 @@ namespace AutoLabel.Printing.Backends
                         CanUseNativeBarcodeCommand(bcEl, out _) &&
                         HasNonNegativeOriginAcrossAllSlots(job.Template.Page, bcEl, totalOffsetX, totalOffsetY, effectiveDpi))
                     {
+                        var owningLayer = TemplateLayerResolver.ResolveElementLayer(job.Template, bcEl);
+                        if (owningLayer == null || owningLayer.PrintMode == LayerPrintMode.Never)
+                        {
+                            continue;
+                        }
                         nativeBarcodes.Add(bcEl);
                         nativeBarcodeSet.Add(bcEl);
                     }
@@ -397,9 +402,17 @@ namespace AutoLabel.Printing.Backends
                         var (gridRow, gridCol) = job.Template.Page.ComputeSlotGridPosition(slotIdx);
                         var colX = SkiaLabelRenderer.MmToDots(gridCol * (job.Template.Page.LabelWidthMm + job.Template.Page.ColumnGapMm), effectiveDpi);
                         var rowY = SkiaLabelRenderer.MmToDots(gridRow * (job.Template.Page.LabelHeightMm + job.Template.Page.RowGapMm), effectiveDpi);
+                        var activeLayerIds = new System.Collections.Generic.HashSet<string>(
+                            TemplateLayerResolver.GetActiveLayerIdsForPrint(job.Template, slot.FieldValues),
+                            StringComparer.Ordinal);
                         for (var b = 0; b < nativeBarcodes.Count; b++)
                         {
                             var bcEl = nativeBarcodes[b];
+                            var owningLayer = TemplateLayerResolver.ResolveElementLayer(job.Template, bcEl);
+                            if (owningLayer == null || !activeLayerIds.Contains(owningLayer.Id))
+                            {
+                                continue;
+                            }
                             var x = colX + totalOffsetX + SkiaLabelRenderer.MmToDots(bcEl.XMm, effectiveDpi);
                             var y = rowY + totalOffsetY + SkiaLabelRenderer.MmToDots(bcEl.YMm, effectiveDpi);
                             var rot = MapRotation(bcEl.Rotation);
