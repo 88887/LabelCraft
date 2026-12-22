@@ -1,7 +1,7 @@
 using System;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using System.Text;
 using AutoLabel.Core.Migration;
 using Xunit;
 
@@ -9,68 +9,94 @@ namespace AutoLabel.Core.Tests
 {
     public sealed class BtwXmlMigrationAnalyzerTests
     {
+        private const string SyntheticSampleYXml = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<Response Version=""2.0"">
+  <Command Name=""ExportFormat"">
+    <Print>
+      <Format>
+        <Object Name=""HeaderText"" Type=""Text"" DatasourceValue=""Example Electronics Co.,Ltd."">
+          <SubString Position=""1"" Sharename=""COMPANY"" Type=""Screen Data"">
+            <Value>Example Electronics Co.,Ltd.</Value>
+          </SubString>
+        </Object>
+        <Object Name=""SerialBarcode"" Type=""Barcode"" Subtype=""Code 128"" DatasourceValue=""SN-2026-0001"">
+          <SubString Position=""1"" Sharename=""SERIAL_PREFIX"" Type=""Screen Data"">
+            <Value>SN-2026-</Value>
+          </SubString>
+          <SubString Position=""2"" Sharename=""SERIAL_SEQ"" Type=""Screen Data"">
+            <Value>0001</Value>
+          </SubString>
+        </Object>
+        <Object Name=""SummaryQr"" Type=""Barcode"" Subtype=""Data Matrix"" DatasourceValue=""PART-001|SN-2026-0001"">
+          <SubString Position=""1"" Type=""Label Object String"">
+            <Value>PART-001|SN-2026-0001</Value>
+          </SubString>
+        </Object>
+      </Format>
+    </Print>
+  </Command>
+</Response>";
+
+        private const string SyntheticSampleMXml = @"<?xml version=""1.0"" encoding=""utf-8""?>
+<Response Version=""2.0"">
+  <Command Name=""ExportFormat"">
+    <Print>
+      <Format>
+        <Object Name=""PartNoText"" Type=""Text"" DatasourceValue=""DEMO-PN-100"">
+          <SubString Position=""1"" Sharename=""PART_NO"" Type=""Screen Data"">
+            <Value>DEMO-PN-100</Value>
+          </SubString>
+        </Object>
+        <Object Name=""DynamicScriptText"" Type=""Text"" DatasourceValue=""LOT-202601"">
+          <SubString Position=""1"" Type=""Visual Basic Script"">
+            <Value>LOT-202601</Value>
+          </SubString>
+        </Object>
+        <Object Name=""PartBarcode"" Type=""Barcode"" Subtype=""Code 128"" DatasourceValue=""DEMO-PN-100"">
+          <SubString Position=""1"" Sharename=""PART_NO"" Type=""Screen Data"">
+            <Value>DEMO-PN-100</Value>
+          </SubString>
+        </Object>
+      </Format>
+    </Print>
+  </Command>
+</Response>";
+
         [Fact]
         public void TC_HW_05_ReadOnlyParse_SampleYAndM_FlagsVbScriptAndMultiSegmentWithoutModifyingOriginals()
         {
-            // Locate docs/reference/samples relative to repo root
-            var repoRoot = ResolveRepoRoot();
-            var sampleY = Path.Combine(repoRoot, "docs", "reference", "samples", "y00001-33-btxml-response.xml");
-            var sampleM = Path.Combine(repoRoot, "docs", "reference", "samples", "m00001-15-btxml-response.xml");
-
-            Assert.True(File.Exists(sampleY), $"Sample Y XML not found at {sampleY}");
-            Assert.True(File.Exists(sampleM), $"Sample M XML not found at {sampleM}");
-
-            var hashYBefore = Sha256(sampleY);
-            var hashMBefore = Sha256(sampleM);
-
-            var analyzer = new BtwXmlMigrationAnalyzer();
-            var resY = analyzer.AnalyzeBtxmlResponseFile(sampleY, 80.01, 50.013);
-            var resM = analyzer.AnalyzeBtxmlResponseFile(sampleM, 80.01, 50.013);
-
-            // Original files strictly untouched
-            Assert.Equal(hashYBefore, Sha256(sampleY));
-            Assert.Equal(hashMBefore, Sha256(sampleM));
-
-            Assert.True(resY.TextObjectCount > 0 && resY.BarcodeObjectCount > 0);
-            Assert.True(resM.TextObjectCount > 0 && resM.BarcodeObjectCount > 0);
-            Assert.NotEmpty(resY.Risks);
-            Assert.Contains(resM.Risks, r => r.RiskType == "VBScript");
-        }
-
-        private static string ResolveRepoRoot([CallerFilePath] string sourceFilePath = "")
-        {
-            var candidates = new[]
+            var tempDir = Path.Combine(Path.GetTempPath(), "autolabel-btxml-test-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
             {
-                AppContext.BaseDirectory,
-                Directory.GetCurrentDirectory(),
-                string.IsNullOrWhiteSpace(sourceFilePath)
-                    ? string.Empty
-                    : (Path.GetDirectoryName(sourceFilePath) ?? string.Empty)
-            };
+                var sampleY = Path.Combine(tempDir, "sample-y-btxml-response.xml");
+                var sampleM = Path.Combine(tempDir, "sample-m-btxml-response.xml");
+                File.WriteAllText(sampleY, SyntheticSampleYXml, Encoding.UTF8);
+                File.WriteAllText(sampleM, SyntheticSampleMXml, Encoding.UTF8);
 
-            foreach (var startDir in candidates)
+                var hashYBefore = Sha256(sampleY);
+                var hashMBefore = Sha256(sampleM);
+
+                var analyzer = new BtwXmlMigrationAnalyzer();
+                var resY = analyzer.AnalyzeBtxmlResponseFile(sampleY, 80.01, 50.013);
+                var resM = analyzer.AnalyzeBtxmlResponseFile(sampleM, 80.01, 50.013);
+
+                // Original files strictly untouched
+                Assert.Equal(hashYBefore, Sha256(sampleY));
+                Assert.Equal(hashMBefore, Sha256(sampleM));
+
+                Assert.True(resY.TextObjectCount > 0 && resY.BarcodeObjectCount > 0);
+                Assert.True(resM.TextObjectCount > 0 && resM.BarcodeObjectCount > 0);
+                Assert.NotEmpty(resY.Risks);
+                Assert.Contains(resM.Risks, r => r.RiskType == "VBScript");
+            }
+            finally
             {
-                if (string.IsNullOrWhiteSpace(startDir))
+                if (Directory.Exists(tempDir))
                 {
-                    continue;
-                }
-
-                var current = new DirectoryInfo(Path.GetFullPath(startDir));
-                while (current != null)
-                {
-                    var slnPath = Path.Combine(current.FullName, "AutoLabel.sln");
-                    var samplesDir = Path.Combine(current.FullName, "docs", "reference", "samples");
-                    if (File.Exists(slnPath) && Directory.Exists(samplesDir))
-                    {
-                        return current.FullName;
-                    }
-
-                    current = current.Parent;
+                    Directory.Delete(tempDir, recursive: true);
                 }
             }
-
-            throw new DirectoryNotFoundException(
-                $"Unable to locate repository root containing AutoLabel.sln and docs\\reference\\samples. BaseDirectory={AppContext.BaseDirectory}, CurrentDirectory={Directory.GetCurrentDirectory()}, SourceFilePath={sourceFilePath}");
         }
 
         private static string Sha256(string path)
