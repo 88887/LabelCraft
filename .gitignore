@@ -31,6 +31,7 @@ artifacts/
 .run/
 *.albl.tmp
 *.log
+src/AutoLabel.ShellExt/build/
 
 # Local BarTender proprietary sample templates and probe outputs (do not push)
 docs/reference/samples/
