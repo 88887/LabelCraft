@@ -27,5 +27,9 @@
   <ItemGroup>
     <None Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\AutoLabel.ShellExt\build\AutoLabel.ShellExt.dll"
+          Link="AutoLabel.ShellExt.dll"
+          Condition="Exists('..\AutoLabel.ShellExt\build\AutoLabel.ShellExt.dll')"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

@@ -157,6 +157,19 @@
                                             <TextBlock Text="迁移 (.btw)" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
+                                    <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
+                                    <Button x:Name="RegisterShellAssocMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="将 .albl 文件与本程序关联并注册资源管理器缩略图（当前用户，免管理员）" Click="OnFileMenuRegisterShellAssocClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 7,12 L 9,14 L 13,9.5" Stroke="#0066CC" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="注册/修复 .albl 文件关联" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="UnregisterShellAssocMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="取消当前用户的 .albl 文件关联与缩略图注册" Click="OnFileMenuUnregisterShellAssocClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 7.5,10 L 12.5,15 M 12.5,10 L 7.5,15" Stroke="#64748B" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="取消 .albl 文件关联" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
                                 </StackPanel>
                             </Border>
                         </Popup>

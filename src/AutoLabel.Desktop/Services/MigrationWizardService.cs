@@ -169,8 +169,9 @@ namespace AutoLabel.Desktop.Services
                 throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "禁止覆盖原始迁移样本文件，请选择新的 .albl 输出路径。");
             }
 
+            var previewPng = TemplateThumbnailGenerator.TryGeneratePreviewPng(draft);
             using var targetLock = await lockProvider.AcquireAsync(outputAlblPath, TimeSpan.FromSeconds(10), ct).ConfigureAwait(false);
-            await repository.SaveTemplateAsync(outputAlblPath, draft, ct: ct).ConfigureAwait(false);
+            await repository.SaveTemplateAsync(outputAlblPath, draft, previewPng: previewPng, ct: ct).ConfigureAwait(false);
             return true;
         }
 

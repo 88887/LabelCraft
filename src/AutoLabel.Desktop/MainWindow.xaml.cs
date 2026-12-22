@@ -555,6 +555,28 @@ namespace AutoLabel.Desktop
             OnOpenMigrationWizardClick(sender, e);
         }
 
+        private void OnFileMenuRegisterShellAssocClick(object sender, RoutedEventArgs e)
+        {
+            CloseFileMenuPopup();
+            var result = WindowsShellAssociationService.RegisterCurrentUser();
+            StatusBarText.Text = result.Message;
+            ShowNotification(
+                result.Message,
+                result.Succeeded ? "文件关联已更新" : "文件关联失败",
+                result.Succeeded ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+
+        private void OnFileMenuUnregisterShellAssocClick(object sender, RoutedEventArgs e)
+        {
+            CloseFileMenuPopup();
+            var result = WindowsShellAssociationService.UnregisterCurrentUser();
+            StatusBarText.Text = result.Message;
+            ShowNotification(
+                result.Message,
+                result.Succeeded ? "已取消文件关联" : "取消关联失败",
+                result.Succeeded ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+
         private void OnStatusPageSpecClick(object sender, RoutedEventArgs e)
         {
             if (!_isDesignMode) return;
@@ -562,6 +584,7 @@ namespace AutoLabel.Desktop
         }
 
         internal int OpenTabCountForTest => _openTabs.Count;
+        internal bool CanUndoForTest => _undoRedo.CanUndo;
         internal int ActiveTabIndexForTest => _activeTabIndex;
         internal bool SwitchToTabForTest(int index) => SwitchToTab(index);
         internal bool CloseTabForTest(int index) => CloseTab(index);
@@ -3319,6 +3342,88 @@ namespace AutoLabel.Desktop
             return openedOrActivatedCount;
         }
 
+        internal void ActivateAndBringToFront()
+        {
+            if (WindowState == WindowState.Minimized)
+            {
+                WindowState = WindowState.Normal;
+            }
+
+            if (!IsVisible)
+            {
+                Show();
+            }
+
+            Activate();
+            var previousTopmost = Topmost;
+            Topmost = true;
+            Topmost = previousTopmost;
+            Focus();
+        }
+
+        internal void HandleInvalidSingleInstancePayload(string reason)
+        {
+            _logger.LogError("SingleInstance", AutoLabelErrorCode.InvalidArgument.ToString(), reason);
+            StatusBarText.Text = "收到非法外部打开请求，已安全忽略。";
+        }
+
+        internal async System.Threading.Tasks.Task<int> OpenExternalTemplateFilesAsync(IEnumerable<string>? rawPaths)
+        {
+            if (rawPaths == null)
+            {
+                return 0;
+            }
+
+            var openedOrActivatedCount = 0;
+            foreach (var rawPath in rawPaths)
+            {
+                if (!ShellCommandLineService.TryNormalizePath(rawPath, out var normalizedPath))
+                {
+                    _logger.LogError("ExternalOpen", AutoLabelErrorCode.InvalidArgument.ToString(), "外部传入模板路径格式非法。");
+                    ShowNotification("无法打开目标文件：路径格式无效。", "打开失败", MessageBoxImage.Warning);
+                    StatusBarText.Text = "外部打开失败：路径格式无效。";
+                    continue;
+                }
+
+                if (!normalizedPath.EndsWith(".albl", StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogError("ExternalOpen", AutoLabelErrorCode.InvalidArgument.ToString(), "外部传入文件扩展名非 .albl。");
+                    ShowNotification("仅支持直接打开 .albl 模板文件。", "打开失败", MessageBoxImage.Warning);
+                    StatusBarText.Text = "外部打开失败：仅支持 .albl 模板文件。";
+                    continue;
+                }
+
+                if (!File.Exists(normalizedPath))
+                {
+                    _logger.LogError("ExternalOpen", AutoLabelErrorCode.TemplateNotFound.ToString(), "外部传入模板文件不存在。");
+                    var safeMsg = DailyPrintWorkbenchService.SanitizeErrorMessage(AutoLabelErrorCode.TemplateNotFound, null);
+                    ShowNotification(safeMsg, "打开失败", MessageBoxImage.Warning);
+                    StatusBarText.Text = $"打开失败（{AutoLabelErrorCode.TemplateNotFound}）：{safeMsg}";
+                    continue;
+                }
+
+                EnsureInitialTabRegistered();
+                var existingIndex = _openTabs.FindIndex(t =>
+                    TemplateFileDropService.PathsEqual(t.FilePath, normalizedPath));
+                if (existingIndex >= 0)
+                {
+                    if (SwitchToTab(existingIndex))
+                    {
+                        StatusBarText.Text = $"已切换模板：{_openTabs[existingIndex].DisplayTitle}";
+                        openedOrActivatedCount++;
+                    }
+                    continue;
+                }
+
+                if (await OpenTemplateFileAsync(normalizedPath))
+                {
+                    openedOrActivatedCount++;
+                }
+            }
+
+            return openedOrActivatedCount;
+        }
+
         internal async System.Threading.Tasks.Task<bool> OpenTemplateFileAsync(string filePath)
         {
             var previousLoaded = _currentLoaded;
@@ -3326,7 +3431,51 @@ namespace AutoLabel.Desktop
             var previousFingerprint = _loadedDesignFingerprint;
             var previousSessionVersion = _templateSessionVersion;
             var previousTitle = Title;
+            var previousUndoRedo = _undoRedo;
+            var previousCanvasZoomFactor = _canvasZoomFactor;
+            var previousActiveTabIndex = _activeTabIndex;
+            var previousTabsSnapshot = _openTabs
+                .Select(t => (
+                    Tab: t,
+                    Loaded: t.Loaded,
+                    FilePath: t.FilePath,
+                    Fingerprint: t.LoadedDesignFingerprint,
+                    UndoRedo: t.UndoRedo,
+                    IsInitialDefaultDemo: t.IsInitialDefaultDemo))
+                .ToList();
             var stateMutated = false;
+
+            void RollbackMutatedState()
+            {
+                if (!stateMutated) return;
+                _currentLoaded = previousLoaded;
+                _currentFilePath = previousFilePath;
+                _loadedDesignFingerprint = previousFingerprint;
+                _templateSessionVersion = previousSessionVersion;
+                _undoRedo = previousUndoRedo;
+                _canvasZoomFactor = previousCanvasZoomFactor;
+                Title = previousTitle;
+                if (MergedTitleText != null) MergedTitleText.Text = previousTitle;
+
+                _openTabs.Clear();
+                foreach (var snap in previousTabsSnapshot)
+                {
+                    snap.Tab.Loaded = snap.Loaded;
+                    snap.Tab.FilePath = snap.FilePath;
+                    snap.Tab.LoadedDesignFingerprint = snap.Fingerprint;
+                    snap.Tab.UndoRedo = snap.UndoRedo;
+                    snap.Tab.IsInitialDefaultDemo = snap.IsInitialDefaultDemo;
+                    _openTabs.Add(snap.Tab);
+                }
+                _activeTabIndex = previousActiveTabIndex;
+
+                if (_currentLoaded != null)
+                {
+                    BindLoadedTemplateToUi();
+                    RefreshDesignerCanvasZoomLayout();
+                }
+                RefreshTemplateTabsBar();
+            }
 
             try
             {
@@ -3430,16 +3579,7 @@ namespace AutoLabel.Desktop
             }
             catch (AutoLabelException ex)
             {
-                if (stateMutated)
-                {
-                    _currentLoaded = previousLoaded;
-                    _currentFilePath = previousFilePath;
-                    _loadedDesignFingerprint = previousFingerprint;
-                    _templateSessionVersion = previousSessionVersion;
-                    Title = previousTitle;
-                    if (MergedTitleText != null) MergedTitleText.Text = previousTitle;
-                    if (_currentLoaded != null) BindLoadedTemplateToUi();
-                }
+                RollbackMutatedState();
 
                 var safeMsg = DailyPrintWorkbenchService.SanitizeErrorMessage(ex.ErrorCode, ex.Message);
                 ShowNotification(safeMsg, $"无法打开模板 ({ex.ErrorCode})", MessageBoxImage.Error);
@@ -3448,16 +3588,7 @@ namespace AutoLabel.Desktop
             }
             catch (Exception ex)
             {
-                if (stateMutated)
-                {
-                    _currentLoaded = previousLoaded;
-                    _currentFilePath = previousFilePath;
-                    _loadedDesignFingerprint = previousFingerprint;
-                    _templateSessionVersion = previousSessionVersion;
-                    Title = previousTitle;
-                    if (MergedTitleText != null) MergedTitleText.Text = previousTitle;
-                    if (_currentLoaded != null) BindLoadedTemplateToUi();
-                }
+                RollbackMutatedState();
 
                 _logger.LogError("DailyWorkbench", AutoLabelErrorCode.InternalError.ToString(), "打开模板时发生未预期异常。", ex);
                 var safeMsg = DailyPrintWorkbenchService.SanitizeErrorMessage(AutoLabelErrorCode.InternalError, null);
@@ -3533,7 +3664,13 @@ namespace AutoLabel.Desktop
                     diskLoaded,
                     _loadedDesignFingerprint);
 
-                await _repository.SaveTemplateAsync(targetPath, mergedPayload, ct: ct);
+                var previewPng = TemplateThumbnailGenerator.TryGeneratePreviewPng(
+                    mergedPayload,
+                    _renderer,
+                    _expander,
+                    _clock,
+                    _globalDataSourceDoc);
+                await _repository.SaveTemplateAsync(targetPath, mergedPayload, previewPng: previewPng, ct: ct);
 
                 _currentLoaded = mergedPayload;
                 _loadedDesignFingerprint = DesignerTemplateSaveService.ComputeDesignFingerprint(
@@ -3624,8 +3761,14 @@ namespace AutoLabel.Desktop
                     _currentLoaded,
                     authoritativeRuntimeState);
 
+                var previewPng = TemplateThumbnailGenerator.TryGeneratePreviewPng(
+                    payloadToSave,
+                    _renderer,
+                    _expander,
+                    _clock,
+                    _globalDataSourceDoc);
                 using var targetLock = await _lockProvider.AcquireAsync(targetFilePath, TimeSpan.FromSeconds(10), ct);
-                await _repository.SaveTemplateAsync(targetFilePath, payloadToSave, ct: ct);
+                await _repository.SaveTemplateAsync(targetFilePath, payloadToSave, previewPng: previewPng, ct: ct);
 
                 _currentLoaded = payloadToSave;
                 _loadedDesignFingerprint = DesignerTemplateSaveService.ComputeDesignFingerprint(
