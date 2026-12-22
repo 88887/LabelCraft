@@ -111,6 +111,16 @@ namespace AutoLabel.Mcp.Services
                 "initialSerialStart",
                 "overwrite",
                 "previewDpi"
+            }, StringComparer.Ordinal),
+            ["export_albl_to_bartender"] = new HashSet<string>(new[]
+            {
+                "sourcePath",
+                "outputPath",
+                "targetVersion",
+                "renderDpi",
+                "exportSpecJson",
+                "overwrite",
+                "fieldValues"
             }, StringComparer.Ordinal)
         };
 
@@ -126,6 +136,7 @@ namespace AutoLabel.Mcp.Services
         private readonly IClock _clock;
         private readonly IDiagnosticLogger _logger;
         private readonly IBarTenderSdkProbe _barTenderSdkProbe;
+        private readonly IBarTenderBtwExporter _barTenderBtwExporter;
         private readonly PrintPipeline _printPipeline;
         private readonly TimeSpan _lockTimeout;
         private readonly IReadOnlyList<McpToolDefinition> _toolDefinitions;
@@ -144,7 +155,8 @@ namespace AutoLabel.Mcp.Services
             IClock? clock = null,
             IDiagnosticLogger? logger = null,
             TimeSpan? lockTimeout = null,
-            IBarTenderSdkProbe? barTenderSdkProbe = null)
+            IBarTenderSdkProbe? barTenderSdkProbe = null,
+            IBarTenderBtwExporter? barTenderBtwExporter = null)
         {
             _pathGuard = pathGuard ?? throw new ArgumentNullException(nameof(pathGuard));
             _repository = repository ?? new AlblTemplateRepository();
@@ -158,6 +170,7 @@ namespace AutoLabel.Mcp.Services
             _printerEnumerator = printerEnumerator ?? new WindowsPrinterEnumerator(_printBackend);
             _clock = clock ?? SystemClock.Instance;
             _barTenderSdkProbe = barTenderSdkProbe ?? LocalBarTender2016SdkProbe.Instance;
+            _barTenderBtwExporter = barTenderBtwExporter ?? LocalBarTender2016ComExporter.Instance;
             _lockTimeout = lockTimeout ?? TimeSpan.FromSeconds(15);
 
             _printPipeline = new PrintPipeline(
@@ -197,6 +210,7 @@ namespace AutoLabel.Mcp.Services
                     "print_label" => await HandlePrintLabelAsync(arguments, ct).ConfigureAwait(false),
                     "analyze_bartender_template" => HandleAnalyzeBarTenderTemplate(arguments, ct),
                     "convert_bartender_template" => await HandleConvertBarTenderTemplateAsync(arguments, ct).ConfigureAwait(false),
+                    "export_albl_to_bartender" => await HandleExportAlblToBarTenderAsync(arguments, ct).ConfigureAwait(false),
                     _ => CreateErrorResult(AutoLabelErrorCode.InvalidArgument, $"未知工具：{name}")
                 };
             }
@@ -973,6 +987,166 @@ namespace AutoLabel.Mcp.Services
                     dpi = previewDpi,
                     validationWarnings = preview.ValidationIssues.Count > 0 ? FormatIssues(preview.ValidationIssues) : null
                 }, preview.PngBytes);
+            }
+        }
+
+        private async Task<McpToolCallResult> HandleExportAlblToBarTenderAsync(JsonElement? args, CancellationToken ct)
+        {
+            var sourcePath = RequireStringArg(args, "sourcePath");
+            var outputPath = RequireStringArg(args, "outputPath");
+            var targetVersionRaw = GetOptionalStringArg(args, "targetVersion");
+            var renderDpi = GetOptionalIntArg(args, "renderDpi", defaultValue: AlblToBtwExportOptions.DefaultRenderDpi);
+            var exportSpecJson = GetOptionalBoolArg(args, "exportSpecJson", defaultValue: false);
+            var overwrite = GetOptionalBoolArg(args, "overwrite", defaultValue: false);
+            var fieldValues = GetOptionalStringDictArg(args, "fieldValues");
+
+            var targetVersion = BarTenderTargetVersion.Version2016R1;
+            if (!string.IsNullOrWhiteSpace(targetVersionRaw))
+            {
+                if (!BarTenderTargetVersionExtensions.TryParse(targetVersionRaw, out targetVersion))
+                {
+                    return CreateErrorResult(
+                        AutoLabelErrorCode.InvalidArgument,
+                        "不支持的 targetVersion，仅允许 2016R1 或 10.1。");
+                }
+            }
+
+            if (renderDpi < AlblToBtwExportOptions.MinRenderDpi || renderDpi > AlblToBtwExportOptions.MaxRenderDpi)
+            {
+                return CreateErrorResult(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"导出分辨率（renderDpi）必须在 {AlblToBtwExportOptions.MinRenderDpi}～{AlblToBtwExportOptions.MaxRenderDpi} 之间。");
+            }
+
+            var safeSourcePath = _pathGuard.ResolveAndValidatePath(sourcePath, requireExistingFile: true);
+            if (!string.Equals(Path.GetExtension(safeSourcePath), ".albl", StringComparison.OrdinalIgnoreCase))
+            {
+                return CreateErrorResult(AutoLabelErrorCode.InvalidArgument, "源文件扩展名必须为 .albl。");
+            }
+
+            var safeOutputPath = _pathGuard.ResolveAndValidatePath(outputPath, requireExistingFile: false);
+            if (!string.Equals(Path.GetExtension(safeOutputPath), ".btw", StringComparison.OrdinalIgnoreCase))
+            {
+                return CreateErrorResult(AutoLabelErrorCode.InvalidArgument, "目标文件扩展名必须为 .btw。");
+            }
+
+            if (string.Equals(safeSourcePath, safeOutputPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return CreateErrorResult(
+                    AutoLabelErrorCode.InvalidArgument,
+                    "禁止将目标输出路径设为源文件本身，请指定新的 .btw 输出路径。");
+            }
+
+            using (await _lockProvider.AcquireAsync(safeOutputPath, _lockTimeout, ct).ConfigureAwait(false))
+            {
+                // Re-validate output path and open handle-bound verified read-only source INSIDE lock (eliminates TOCTOU).
+                var verifiedOutputPath = RevalidatePathInsideLock(outputPath, safeOutputPath, requireExistingFile: false);
+                using var verifiedSourceStream = _pathGuard.OpenVerifiedReadOnlySource(sourcePath, out var verifiedSourcePath);
+
+                if (!string.Equals(verifiedSourcePath, safeSourcePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.SerialStateWriteFailed,
+                        "等待锁期间源文件路径发生变化，已拒绝操作。");
+                }
+
+                if (string.Equals(verifiedSourcePath, verifiedOutputPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    return CreateErrorResult(
+                        AutoLabelErrorCode.InvalidArgument,
+                        "禁止将目标输出路径设为源文件本身，请指定新的 .btw 输出路径。");
+                }
+
+                if (exportSpecJson)
+                {
+                    var expectedSpecPath = AlblToBtwExportService.BuildCompanionSpecJsonPath(verifiedOutputPath);
+                    var validatedSpecPath = _pathGuard.ResolveAndValidatePath(expectedSpecPath, requireExistingFile: false);
+                    if (!string.Equals(validatedSpecPath, expectedSpecPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.SerialStateWriteFailed,
+                            "伴随设计规格 JSON 路径未通过工作区安全校验，已拒绝导出。");
+                    }
+                }
+
+                if (File.Exists(verifiedOutputPath) && !overwrite)
+                {
+                    return CreateErrorResult(
+                        AutoLabelErrorCode.SerialStateWriteFailed,
+                        "目标 .btw 文件已存在，默认拒绝覆盖；如需覆盖请显式设置 overwrite=true。");
+                }
+
+                // Always load directly from handle-bound verifiedSourceStream (eliminates path re-open TOCTOU unconditionally, R1-01).
+                var streamLoader = _repository as AlblTemplateRepository ?? new AlblTemplateRepository();
+                var loaded = await streamLoader.LoadFromStreamAsync(verifiedSourceStream, ct).ConfigureAwait(false);
+                if (IsDpiExceedingSafePixelRange(loaded.Template, renderDpi))
+                {
+                    return CreateErrorResult(AutoLabelErrorCode.InvalidArgument, "导出分辨率（renderDpi）超出可渲染像素尺寸范围。");
+                }
+
+                var exportResult = await AlblToBtwExportService.ExportFromLoadedTemplateAsync(
+                    loaded: loaded,
+                    sourceAlblPath: verifiedSourcePath,
+                    outputBtwPath: verifiedOutputPath,
+                    renderPngProvider: (template, assets, dpi, fv) =>
+                    {
+                        var rendered = RenderTemplatePreviewCore(
+                            loaded,
+                            fv != null ? new Dictionary<string, string>(fv, StringComparer.OrdinalIgnoreCase) : null,
+                            dpi: dpi,
+                            maxWidthPx: null,
+                            maxHeightPx: null,
+                            use1bpp: false,
+                            strictValidation: false,
+                            allowDesignEmptyRequired: true,
+                            ct: ct,
+                            allowDraftLayoutWarnings: true);
+
+                        if (!rendered.Succeeded || rendered.PngBytes == null)
+                        {
+                            throw new AutoLabelException(
+                                rendered.ErrorCode != AutoLabelErrorCode.None ? rendered.ErrorCode : AutoLabelErrorCode.InternalError,
+                                rendered.ErrorMessage ?? "渲染源 .albl 模板失败，无法导出 .btw。");
+                        }
+
+                        return rendered.PngBytes;
+                    },
+                    options: new AlblToBtwExportOptions
+                    {
+                        TargetVersion = targetVersion,
+                        RenderDpi = renderDpi,
+                        Overwrite = overwrite,
+                        ExportSpecJson = exportSpecJson,
+                        WorkspaceRootToExclude = _pathGuard.CanonicalRoot,
+                        FieldValues = fieldValues
+                    },
+                    exporter: _barTenderBtwExporter,
+                    diagnosticLog: msg => _logger.LogInfo("McpAlblToBtwExport", msg),
+                    ct: ct).ConfigureAwait(false);
+
+                return CreateSuccessTextResult(new
+                {
+                    succeeded = true,
+                    sourceFileName = Path.GetFileName(verifiedSourcePath),
+                    outputFileName = Path.GetFileName(exportResult.OutputBtwPath),
+                    outputSha256 = exportResult.OutputSha256,
+                    targetVersion = exportResult.TargetVersion.ToProtocolToken(),
+                    compatibleVersion = exportResult.CompatibleVersionLabel,
+                    renderDpi = exportResult.RenderDpi,
+                    page = new
+                    {
+                        labelWidthMm = exportResult.LabelWidthMm,
+                        labelHeightMm = exportResult.LabelHeightMm,
+                        columns = exportResult.Columns,
+                        columnGapMm = exportResult.ColumnGapMm,
+                        rowGapMm = exportResult.RowGapMm
+                    },
+                    specJsonFileName = string.IsNullOrWhiteSpace(exportResult.SpecJsonPath)
+                        ? null
+                        : Path.GetFileName(exportResult.SpecJsonPath),
+                    isStaticRasterImageOnly = exportResult.IsStaticRasterImageOnly,
+                    warnings = exportResult.Warnings
+                });
             }
         }
 

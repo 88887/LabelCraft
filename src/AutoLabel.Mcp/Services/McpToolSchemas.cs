@@ -607,6 +607,56 @@ namespace AutoLabel.Mcp.Services
                       "additionalProperties": false
                     }
                     """)
+                },
+                new McpToolDefinition
+                {
+                    Name = "export_albl_to_bartender",
+                    Description = "只读加载工作区白名单内的 .albl 模板，按 300 DPI 渲染静态嵌入式底图并调用本机 BarTender 2016 Automation COM 在工作区外隔离临时目录生成真实 .btw 文档（支持 2016R1 与 10.1 两种兼容版本），可选输出同目录设计规格 JSON。绝不修改源 .albl 或推进流水号；禁止覆盖源文件，默认拒绝覆盖已有目标文件；无 BarTender 或缺少单图种子时 fail-closed 返回脱敏错误码。",
+                    InputSchema = ParseSchema("""
+                    {
+                      "type": "object",
+                      "properties": {
+                        "sourcePath": {
+                          "type": "string",
+                          "description": "工作区内的源 .albl 模板路径（只读访问）。"
+                        },
+                        "outputPath": {
+                          "type": "string",
+                          "description": "工作区内的目标 .btw 输出路径（严禁与 sourcePath 相同）。"
+                        },
+                        "targetVersion": {
+                          "type": "string",
+                          "enum": ["2016R1", "10.1"],
+                          "default": "2016R1",
+                          "description": "目标 BarTender 兼容版本：2016R1（BarTender 2016 R1 和更高版本）或 10.1（BarTender 10.1 和更高版本），默认 2016R1。"
+                        },
+                        "renderDpi": {
+                          "type": "integer",
+                          "default": 300,
+                          "minimum": 72,
+                          "maximum": 1200,
+                          "description": "静态底图渲染分辨率 DPI（72~1200），默认 300。"
+                        },
+                        "exportSpecJson": {
+                          "type": "boolean",
+                          "default": false,
+                          "description": "是否同时导出同目录 .albl-spec.json 设计规格清单，默认 false。"
+                        },
+                        "overwrite": {
+                          "type": "boolean",
+                          "default": false,
+                          "description": "是否允许覆盖已有目标 .btw 文件，默认 false。"
+                        },
+                        "fieldValues": {
+                          "type": "object",
+                          "additionalProperties": { "type": "string" },
+                          "description": "可选：仅用于本次只读渲染的字段传值，不写入运行态。"
+                        }
+                      },
+                      "required": ["sourcePath", "outputPath"],
+                      "additionalProperties": false
+                    }
+                    """)
                 }
             };
         }

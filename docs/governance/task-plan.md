@@ -731,3 +731,28 @@ L3：跨进程、持久化和 Shell 集成。用户于 2026-12-22 确认完整�
 图标以 AutoLabel.svg 和 AutoLabel-small.svg 为基础保留斜角标签、四芒星与 A，移除 y=5 底座、高光和复杂渐变，使用 #0066CC 与白色，重制 ICO、favicon、PNG 和托盘资源。
 
 文档同步矩阵：PRD 需求、任务计划、测试案例、双向追溯、UI 覆盖清单、架构说明、用户手册草稿、部署手册草稿与执行记录已同步，并严格区分自动化已通过与实机待验范围；全局状态三件套在终审复核通过后由主线按序回写。
+<a id="t4-4"></a>
+## T4.4 `.albl` 导出 `.btw`（L3，方案 A 已确认）
+
+2026-12-22 用户确认方案 A，并要求系统另存为增加 2016 R1 和 10.1 两项。涉及迁移、跨模块和版本兼容，属 L3。需求 REQ-MIG-02、REQ-MCP-07；依赖渲染、BarTender 2016 R3、合法单图种子及既有 MCP 路径防护。版本映射和图片持久性先实测，未验证不得交付。
+
+| 子项 | 依赖与范围 | 验收 |
+| --- | --- | --- |
+| T4.4-a | Core 导出、种子和隔离 COM 子进程；先实测版本与图片 | TC-MIG-01、TC-MIG-02、TC-MIG-03 |
+| T4.4-b | 依赖 a；Desktop 系统另存为三选项和只读守卫 | TC-MIG-04 |
+| T4.4-c | 依赖 a；MCP 双通道、schema 与安全 | TC-MCP-16、TC-MCP-17 |
+
+整体实机验收 TC-MIG-05；回归现有 `.albl` 保存、只读、渲染、迁移及 TC-MCP-01～15、SDK 双目标与打印保真。实机、跨环境及独立整体测试分别记录，不以模拟替代。
+
+### 文档同步评估
+
+| 项 | 状态与理由 |
+| --- | --- |
+| PRD、architecture、ADR、计划、案例、追溯 | 已同步开发前基线；实现后核对 |
+| UI 覆盖 / Stitch | 无新增页面或自定义界面；仅复用系统保存对话框，故不新增 UI-NN 或 Stitch 图 |
+| AGENTS / workflow、CONTEXT、reference | 无制度或术语变更；原资料只读 |
+| executions | 已同步：见 [exec-2026-12-22-t4-4.md](../testing/executions/exec-2026-12-22-t4-4.md) |
+| user-manual、deployment-and-migration | 已同步（草稿）：已补充操作与单图种子部署说明，正式版待实窗/冷机/10.1 验证后转正 |
+| sdk-guide | 无影响：不变更 SDK 公开契约 |
+| status-now、task-status、changelog | 已同步：主线按固定顺序完成串行回写 |
+

@@ -11,6 +11,8 @@
 | **REQ-SHL-03** | 内嵌预览 | UI-02 | T2.23 | TC-SHL-01、TC-SHL-02 | 自动化通过 |
 | **REQ-SHL-04** | Shell 缩略图 | — | T2.23 | TC-SHL-05、TC-SHL-06、TC-SHL-07 | 自动化通过（MinGW x64）；Win10/11 Explorer 与 MSVC 待验 |
 | **REQ-SHL-05** | 扁平品牌图标 | UI-01、UI-02 | T2.23 | TC-SHL-08 | 资源自动化通过；Win10/11 多 DPI 实窗待验 |
+| **REQ-MIG-02** | 导出 BarTender 静态底图 | UI-02 | T4.4 | TC-MIG-01、TC-MIG-02、TC-MIG-03、TC-MIG-04、TC-MIG-05 | 未执行 |
+| **REQ-MCP-07** | MCP 导出 BarTender | — | T4.4 | TC-MCP-16、TC-MCP-17 | 未执行 |
 | **REQ-BRAND-01** | 智能标签应用图标 | UI-01、UI-02 及共用窗口 | T2.10 | `TC-BRAND-01`、`TC-BRAND-02`、`TC-BRAND-03` | 资源通过，Win11 100% 已查，Win10 与其他缩放待验证 |
 | **REQ-AI-01** | 设计模式助手三栏与日常只读 | UI-02, UI-10 | T2.12 | TC-AI-01 | 未执行 |
 | **REQ-AI-02** | 候选校验、人工应用、撤销与修正 | UI-02, UI-10 | T2.12, T2.22 | TC-AI-02, TC-AI-03, `TC-TXT-08` | 未执行 |
@@ -536,3 +538,10 @@ REQ-FILE-04、REQ-PRT-02/03、REQ-MCP-03 为既有安全与打印回归，见 [T
 | REQ-SHL-05 | T2.23-e | TC-SHL-08 |
 
 T2.23-f 汇总全部案例与回归；各案例反向对应以上需求和任务。
+## T4.4 双向追溯（开发前，未执行）
+
+| 需求 | 任务 | 案例（每项反查同一行需求） |
+| --- | --- | --- |
+| REQ-MIG-02 | T4.4-a、T4.4-b | TC-MIG-01、TC-MIG-02、TC-MIG-03、TC-MIG-04、TC-MIG-05 |
+| REQ-MCP-07 | T4.4-c | TC-MCP-16、TC-MCP-17 |
+

@@ -465,7 +465,8 @@ namespace AutoLabel.Mcp.Tests
             using (var toolsDoc = JsonDocument.Parse(lines[1]))
             {
                 var tools = toolsDoc.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
-                Assert.Equal(9, tools.Count);
+                Assert.Equal(10, tools.Count);
+                Assert.Contains(tools, t => t.GetProperty("name").GetString() == "export_albl_to_bartender");
                 var convertTool = tools.Single(t => t.GetProperty("name").GetString() == "convert_bartender_template");
                 Assert.False(convertTool.GetProperty("inputSchema").GetProperty("properties").TryGetProperty("confirmRisksAndSerial", out _));
                 Assert.False(convertTool.GetProperty("inputSchema").GetProperty("additionalProperties").GetBoolean());
@@ -505,7 +506,7 @@ namespace AutoLabel.Mcp.Tests
             {
                 Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
-                Assert.Equal(9, doc.RootElement.GetProperty("result").GetProperty("tools").GetArrayLength());
+                Assert.Equal(10, doc.RootElement.GetProperty("result").GetProperty("tools").GetArrayLength());
             }
 
             using (var resp = await PostJsonAsync(http, server.EndpointUrl,

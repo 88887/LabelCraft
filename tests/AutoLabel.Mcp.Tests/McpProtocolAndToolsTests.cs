@@ -67,7 +67,8 @@ namespace AutoLabel.Mcp.Tests
             {
                 var tools = d2.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
                 var names = tools.Select(t => t.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
-                Assert.Equal(9, names.Count);
+                Assert.Equal(10, names.Count);
+                Assert.Contains("export_albl_to_bartender", names);
                 Assert.Contains("get_label_schema", names);
                 Assert.Contains("inspect_label", names);
                 Assert.Contains("create_label", names);

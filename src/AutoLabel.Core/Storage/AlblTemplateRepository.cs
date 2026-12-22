@@ -43,7 +43,44 @@ namespace AutoLabel.Core.Storage
             try
             {
                 using (var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false))
+                {
+                    return LoadFromStreamAsync(stream, ct);
+                }
+            }
+            catch (AutoLabelException)
+            {
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    "无法打开或解析模板文件（可能已损坏）。");
+            }
+        }
+
+        public Task<LoadedTemplate> LoadFromStreamAsync(Stream stream, CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            if (stream == null || !stream.CanRead)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    "模板流不可读或已损坏。");
+            }
+
+            try
+            {
+                if (stream.CanSeek)
+                {
+                    stream.Position = 0;
+                }
+                using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
                 {
                     var manifestEntry = archive.GetEntry(ManifestEntryName);
                     var templateEntry = archive.GetEntry(TemplateEntryName);

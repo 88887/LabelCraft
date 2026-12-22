@@ -119,7 +119,8 @@ namespace AutoLabel.Mcp.Tests
                 using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(ct));
                 var names = doc.RootElement.GetProperty("result").GetProperty("tools")
                     .EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToHashSet(StringComparer.Ordinal);
-                Assert.Equal(9, names.Count);
+                Assert.Equal(10, names.Count);
+                Assert.Contains("export_albl_to_bartender", names);
                 Assert.Contains("analyze_bartender_template", names);
                 Assert.Contains("convert_bartender_template", names);
             }

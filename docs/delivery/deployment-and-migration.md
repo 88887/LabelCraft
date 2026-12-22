@@ -64,3 +64,13 @@
 - **部署产物与零外部依赖**：`AutoLabel.ShellExt.dll`（原生 C++ x64 COM DLL，仅依赖 Windows 系统 DLL，无 VC++/MinGW 运行时依赖）随 `AutoLabel.Desktop.exe` 放置于同一目录即可离线内网部署。
 - **免管理员注册与迁移路径修复**：支持在软件「文件」菜单点击「注册/修复 .albl 文件关联」或通过命令行 `AutoLabel.Desktop.exe --register-shell` 写入 `HKCU\Software\Classes`（仅当前用户，无需 UAC 提权）；卸载或移动目录前可执行 `--unregister-shell` 或在菜单点击「取消 .albl 文件关联」（若 `explorer.exe` 占用旧版 DLL，注销后重新登录或重启资源管理器即可释放）。
 - **待验证范围**：Windows 10/11 真实资源管理器双击唤起、大图标缩略图展示、刷新缓存、损坏/旧模板回退默认图标及 MSVC 工具链编译验证待实机补验。
+## 7. `.albl` 导出 BarTender `.btw` 部署与种子资产边界（T4.4 草稿，待冷机与 10.1 实机验证）
+
+- **运行依赖**：`.albl` → `.btw` 导出（桌面端「另存为」与 MCP `export_albl_to_bartender` 工具）依赖本机已安装并授权的 **BarTender 2016 Automation/Enterprise Automation**（通过独立子进程调用 ActiveX COM，在工作区外隔离临时目录执行并在结束后清理，严格遵循不干预用户既有 `bartend.exe` 进程边界）。
+- **单图种子模板（`BarTenderPictureSeed.btw`）部署**：
+  - 因 BarTender 官方 SDK/COM 不支持从零新建设计对象且项目严禁打包第三方版权 `.btw` 样本，现场启用 `.btw` 导出前需在 BarTender 2016 中新建一张空白标签、放置 **1 个图片对象**（仅此 1 个对象）并保存为 `BarTenderPictureSeed.btw`，放置于以下任一位置：
+    1. 程序运行目录下的 `Assets\BarTenderPictureSeed.btw`；
+    2. 当前用户配置目录 `%LocalAppData%\AutoLabel\BarTenderPictureSeed.btw`；
+    3. 或通过环境变量 `AUTOLABEL_BARTENDER_SEED_BTW` 显式指定绝对路径。
+  - 无 BarTender 2016 环境或缺少合法单图种子时，导出操作 fail-closed 返回脱敏错误码，不输出伪造 `.btw`，不影响常规 `.albl` 设计、打印与 SDK 运行。
+- **待验证范围**：未安装 BarTender 的干净冷机实测、BarTender 10.1 独立低版本环境实机打开及 Windows 10/11 交互实窗验证尚未执行。

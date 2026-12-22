@@ -15,6 +15,7 @@ using AutoLabel.Core.Batch;
 using AutoLabel.Core.Configuration;
 using AutoLabel.Core.Diagnostics;
 using AutoLabel.Core.Errors;
+using AutoLabel.Core.Migration;
 using AutoLabel.Core.Models;
 using AutoLabel.Core.Storage;
 using AutoLabel.Core.Validation;
@@ -3700,6 +3701,58 @@ namespace AutoLabel.Desktop
             }
         }
 
+        internal const string SaveAsFileDialogFilter =
+            "AutoLabel 模板 (*.albl)|*.albl|" +
+            "BarTender 文档 - 2016 R1 和更高版本 (*.btw)|*.btw|" +
+            "BarTender 文档 - 10.1 和更高版本 (*.btw)|*.btw";
+
+        internal IBarTenderBtwExporter? BarTenderBtwExporterForTest { get; set; }
+        internal string? BarTenderSeedBtwPathForTest { get; set; }
+
+        internal static bool TryResolveSaveAsBarTenderVersion(
+            int filterIndex,
+            string? selectedFileName,
+            out BarTenderTargetVersion targetVersion)
+        {
+            if (filterIndex == 2)
+            {
+                targetVersion = BarTenderTargetVersion.Version2016R1;
+                return true;
+            }
+            if (filterIndex == 3)
+            {
+                targetVersion = BarTenderTargetVersion.Version10_1;
+                return true;
+            }
+            if (!string.IsNullOrWhiteSpace(selectedFileName) &&
+                string.Equals(Path.GetExtension(selectedFileName.Trim()), ".btw", StringComparison.OrdinalIgnoreCase))
+            {
+                targetVersion = BarTenderTargetVersion.Version2016R1;
+                return true;
+            }
+
+            targetVersion = BarTenderTargetVersion.Version2016R1;
+            return false;
+        }
+
+        internal static string ResolveFinalBtwSaveAsPath(
+            string dialogFileName,
+            out bool requiresAdditionalOverwritePrompt)
+        {
+            var trimmed = (dialogFileName ?? string.Empty).Trim();
+            if (string.Equals(Path.GetExtension(trimmed), ".btw", StringComparison.OrdinalIgnoreCase))
+            {
+                requiresAdditionalOverwritePrompt = false;
+                return trimmed;
+            }
+
+            var rewritten = Path.ChangeExtension(trimmed, ".btw");
+            requiresAdditionalOverwritePrompt =
+                !string.Equals(rewritten, trimmed, StringComparison.OrdinalIgnoreCase) &&
+                File.Exists(rewritten);
+            return rewritten;
+        }
+
         private async void OnSaveAsTemplateClick(object sender, RoutedEventArgs e)
         {
             if (!_isDesignMode || _currentLoaded == null) return;
@@ -3714,20 +3767,138 @@ namespace AutoLabel.Desktop
             }
             var dlg = new SaveFileDialog
             {
-                Filter = "AutoLabel 模板 (*.albl)|*.albl",
+                Filter = SaveAsFileDialogFilter,
+                FilterIndex = 1,
                 DefaultExt = ".albl",
                 AddExtension = true,
+                OverwritePrompt = true,
                 FileName = rawName.EndsWith(".albl", StringComparison.OrdinalIgnoreCase) ? rawName : rawName + ".albl",
                 InitialDirectory = defaultDir,
                 RestoreDirectory = false
             };
             if (dlg.ShowDialog(this) != true) return;
 
+            if (TryResolveSaveAsBarTenderVersion(dlg.FilterIndex, dlg.FileName, out var btwVersion))
+            {
+                var targetBtwPath = ResolveFinalBtwSaveAsPath(dlg.FileName, out var needExtraOverwriteConfirm);
+                if (needExtraOverwriteConfirm)
+                {
+                    var confirm = MessageBox.Show(
+                        this,
+                        $"目标文件“{Path.GetFileName(targetBtwPath)}”已存在，是否覆盖？",
+                        "确认覆盖 BarTender 文档",
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Warning,
+                        MessageBoxResult.No);
+                    if (confirm != MessageBoxResult.Yes)
+                    {
+                        return;
+                    }
+                }
+                await ExportCurrentTemplateToBtwAsync(targetBtwPath, btwVersion, overwrite: true);
+                return;
+            }
+
             await SaveAsTemplateAsync(dlg.FileName);
         }
 
         internal System.Threading.Tasks.Task<bool> SaveAsTemplateForTestAsync(string targetFilePath, System.Threading.CancellationToken ct = default)
             => SaveAsTemplateAsync(targetFilePath, ct);
+
+        internal System.Threading.Tasks.Task<bool> ExportCurrentTemplateToBtwForTestAsync(
+            string targetBtwPath,
+            BarTenderTargetVersion targetVersion = BarTenderTargetVersion.Version2016R1,
+            bool overwrite = false,
+            bool exportSpecJson = false,
+            System.Threading.CancellationToken ct = default)
+            => ExportCurrentTemplateToBtwAsync(targetBtwPath, targetVersion, overwrite, exportSpecJson, ct);
+
+        private async System.Threading.Tasks.Task<bool> ExportCurrentTemplateToBtwAsync(
+            string targetBtwPath,
+            BarTenderTargetVersion targetVersion,
+            bool overwrite,
+            bool exportSpecJson = false,
+            System.Threading.CancellationToken ct = default)
+        {
+            if (!_isDesignMode || _currentLoaded == null || string.IsNullOrWhiteSpace(targetBtwPath))
+            {
+                return false;
+            }
+
+            try
+            {
+                var snapshot = _currentLoaded;
+                var result = await AlblToBtwExportService.ExportFromLoadedTemplateAsync(
+                    loaded: snapshot,
+                    sourceAlblPath: _currentFilePath,
+                    outputBtwPath: targetBtwPath,
+                    renderPngProvider: (template, assets, dpi, _) => RenderSingleLabelPngBytesForBtwExport(
+                        template,
+                        snapshot.RuntimeState,
+                        assets,
+                        dpi),
+                    options: new AlblToBtwExportOptions
+                    {
+                        TargetVersion = targetVersion,
+                        RenderDpi = AlblToBtwExportOptions.DefaultRenderDpi,
+                        Overwrite = overwrite,
+                        ExportSpecJson = exportSpecJson,
+                        SeedBtwPath = BarTenderSeedBtwPathForTest
+                    },
+                    exporter: BarTenderBtwExporterForTest,
+                    diagnosticLog: msg => _logger.LogInfo("DesignerBtwExport", msg),
+                    ct: ct);
+
+                var verLabel = result.CompatibleVersionLabel;
+                var msg = $"已导出 BarTender {verLabel} 文档：{Path.GetFileName(result.OutputBtwPath)}（300 DPI 静态嵌入式底图，在 BarTender 中可直接打开与打印，不可单独编辑原始对象）。";
+                StatusBarText.Text = msg;
+                ShowNotification(msg, "导出 BarTender (.btw) 成功", MessageBoxImage.Information);
+                return true;
+            }
+            catch (AutoLabelException ex)
+            {
+                _logger.LogError("DesignerBtwExport", ex.ErrorCode.ToString(), "导出 BarTender .btw 失败。", ex);
+                var safeMsg = DailyPrintWorkbenchService.SanitizeErrorMessage(ex.ErrorCode, ex.Message);
+                ShowNotification(safeMsg, "导出 BarTender (.btw) 失败", MessageBoxImage.Error);
+                StatusBarText.Text = $"导出 .btw 失败（{ex.ErrorCode}）：{safeMsg}";
+                return false;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError("DesignerBtwExport", AutoLabelErrorCode.InternalError.ToString(), "导出 BarTender .btw 发生未预期异常。", ex);
+                var safeMsg = DailyPrintWorkbenchService.SanitizeErrorMessage(AutoLabelErrorCode.InternalError, null);
+                ShowNotification(safeMsg, "导出 BarTender (.btw) 失败", MessageBoxImage.Error);
+                StatusBarText.Text = $"导出 .btw 失败（{AutoLabelErrorCode.InternalError}）：{safeMsg}";
+                return false;
+            }
+        }
+
+        private byte[] RenderSingleLabelPngBytesForBtwExport(
+            LabelTemplate template,
+            TemplateRuntimeState runtimeState,
+            IReadOnlyDictionary<string, byte[]>? assets,
+            int dpi)
+        {
+            var plan = BuildCurrentPlan();
+            plan.FixedQuantity = 1;
+            plan.SerialCount = 1;
+            plan.CopiesPerSerial = 1;
+            plan.LenientElementResolution = true;
+
+            var first = _expander.Expand(template, runtimeState, plan, _clock).First();
+            using var skBitmap = _renderer.RenderLabel(template, first, assets, new AutoLabel.Rendering.RenderOptions
+            {
+                Dpi = dpi,
+                Mode = RenderMode.Preview,
+                ThrowOnMissingFont = false,
+                ThrowOnTextOverflow = false,
+                ThrowOnLowBarcodeClarity = false,
+                ThrowOnBarcodeDataInvalid = false
+            });
+            using var img = SKImage.FromBitmap(skBitmap);
+            using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+            return data.ToArray();
+        }
 
         private async System.Threading.Tasks.Task<bool> SaveAsTemplateAsync(string targetFilePath, System.Threading.CancellationToken ct = default)
         {

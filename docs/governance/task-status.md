@@ -1004,3 +1004,17 @@ T2.5-P2 P1 由 Gemini 4 Neon Medium 开发 `t3-thread://v2/0869c7e8-7143-46f6-bd
 - **案例与结果**：`TC-SHL-01`～`08` 自动化与静态复核全部 **通过**（`Desktop.Tests` **249/249**、专项 6/6、`Core.Tests` **116/116**、`Rendering.Tests` **106/106**、`Mcp.Tests` **31/31**、`Sdk.Net472Tests` **x64 & x86 各 25/25**、原生 `AutoLabel.ShellExt.Tests.exe` 全部通过且 `objdump -p` 验证零非系统 DLL 依赖）；Win10/11 Explorer 实机、多 DPI 实窗、MSVC 工具链构建及 `TC-E2E-01/02` 待补验。
 - **文档核对**：`prd.md`、`architecture.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）、`deployment-and-migration.md`（草稿）、`exec-2026-12-22-t2-23.md` 及全局状态三件套已按序同步；`AGENTS/workflow`、`docs/reference/`、`CONTEXT`、`sdk-guide.md` 无影响。
 - **交接四要素**：① 做到哪一步：`T2.23-a`～`e` 实现、R1～R6 全部整改、全仓自动化回归、原生 C++ COM DLL 编译与依赖校验、Terra R7 终审通过与文档同步完成；② 证据在哪：[exec-2026-12-22-t2-23.md](../testing/executions/exec-2026-12-22-t2-23.md)；③ 下一步唯一动作：在 Windows 10/11 真实资源管理器执行注册/双击冷热启动/大图标缩略图/缓存刷新/损坏回退实测、多档 DPI 扁平图标实窗核验、MSVC 工具链构建验证及 `TC-E2E-01/02`；④ 阻塞与恢复条件：需真实 Win10/11 交互桌面、Explorer 与 MSVC 环境补验后方可标记已完成。
+## 2026-12-22 — T4.4 `.albl` 导出 `.btw`（方案 A + 另存为 2016 R1 / 10.1 版本选项）：已完成拆解与开发前文档基线，进入隔离实测与实现
+
+- **日期与状态**：2026-12-22，`T4.4`，待开始 → 进行中（用户明确确认方案 A 及另存为增加 2016 R1 / 10.1 两个 `.btw` 保存类型选项；Terra 完成拆解）。
+- **版本与指纹**：分支 `t3/albl-to-btw-conversion`，基线提交 `1aa70fc`。
+- **模型分工与委派**：拆解阶段由 **Codex 6.1 Terra（Medium）** 执行（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A3796a5c1-4289-4377-bd2a-6ffdc401ddae%3Adelegate-task%3At4-4-plan-terra-01`），已完成 [task-plan.md](task-plan.md#t4-4)、[prd.md](../design/prd.md)、[architecture.md](../design/architecture.md)、[ADR-0008](../design/adr/ADR-0008-albl-to-btw-export.md)、[test-cases.md](../testing/test-cases.md) 与 [traceability.md](../testing/traceability.md) 开发前基线（新增 `REQ-MIG-02`、`REQ-MCP-07`、`T4.4-a/b/c`、`TC-MIG-01～05`、`TC-MCP-16～17`、`ADR-0008`）。
+- **下一步**：在工作区外隔离临时目录实测本机 BarTender 2016 R3 的 `SaveAsVersion`（2016 R1 与 10.1）及图片嵌入/外链持久性，再依次实现 `T4.4-a/b/c`。
+
+## 2026-12-22 — T4.4 `.albl` 导出 `.btw`（方案 A + 另存为 2016 R1 / 10.1 版本选项）：实现、自动化回归、本机 2016 R3 实测与 Terra 独立复核 R1～R12 全部闭环通过，转入待验证（未结项）
+
+- **日期与状态**：2026-12-22，`T4.4`，进行中 → 待验证（实现与独立复核全部闭环通过，保留跨环境实机与实窗待验边界）。
+- **版本与指纹**：分支 `t3/albl-to-btw-conversion`，基线提交 `1aa70fc25c17c5394a77aa5f248f321775a8186be`，工作区含本任务新增与修改文件。
+- **影响范围与实现**：`AlblToBtwExportService.cs`（`BarTenderTargetVersion` `1100=2016 R1` / `1010=10.1`、`PngDpiMetadataInjector` 300 DPI `pHYs`、`LocalBarTender2016ComExporter` 隔离 COM 子进程与不干预外部 `bartend.exe` 超时清理、双目标原子写入与失败快照回滚）、`AlblTemplateRepository.LoadFromStreamAsync`、`LabelSchemaBuilder.cs`、`MainWindow.xaml.cs`（另存为三选项过滤器、版本路由、扩展名改写额外覆盖确认、日常只读守卫）、`McpToolSchemas.cs` & `McpLabelToolDispatcher.cs`（第 10 工具 `export_albl_to_bartender` 双通道与句柄绑定流加载/TOCTOU 防护）。
+- **验证与复核**：`Core.Tests` **113/113**、`Mcp.Tests` **21/21**（1 既有跳过）、`Desktop.Tests` **191/191**、`Rendering.Tests` **69/69**、`Ai.Tests` **16/16**、`Sdk.Net472Tests`（x64 & x86）各 **23/23** 全通过；本机 BarTender 2016 R3 实机端到端生成 `2016 R1`（29,731 字节，`CompatibleVersion=2016 R1`）与 `10.1`（29,256 字节，`CompatibleVersion=10.1`）均成功且删除临时 PNG 后嵌入图像持久保留。经 **Codex 6.1 Terra（Medium）** 独立复核 R1～R12 逐项闭环全部问题（`R1-01/02/03`、`R2-01`、`R3-01`、`P1-01`），R6 全码审查 + R11/R12 复验结论均为 **通过**。证据见 [exec-2026-12-22-t4-4.md](../testing/executions/exec-2026-12-22-t4-4.md)。
+- **未执行项与下一步**：BarTender 10.1 独立低版本实机打开、无 BarTender 冷机、Win10/11 交互实窗另存为操作、现场纯净单图种子 `BarTenderPictureSeed.btw` 部署及独立整体测试 `TC-E2E-01/02` 待补验。
