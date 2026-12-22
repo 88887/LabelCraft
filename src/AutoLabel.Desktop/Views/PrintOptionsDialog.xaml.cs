@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using AutoLabel.Core.Models;
+using AutoLabel.Core.Validation;
 using AutoLabel.Desktop.Services;
 using AutoLabel.Printing.Backends;
 
@@ -18,8 +21,19 @@ namespace AutoLabel.Desktop.Views
         private readonly Action<string>? _openPrinterPreferences;
         private readonly Func<IEnumerable<string>>? _installedPrintersProvider;
 
+        private bool _isPopulatingPrinters;
+        private bool _isPrinterDropDownOpen;
+        private bool _isClosed;
+        private int _statusRefreshVersion;
+        private int _listRefreshVersion;
+        private CancellationTokenSource? _statusRefreshCts;
+        private CancellationTokenSource? _listRefreshCts;
+        private List<string>? _pendingPrinterList;
+
         public string SelectedPrinter { get; private set; } = string.Empty;
         public int SelectedCopies { get; private set; } = 1;
+        public IReadOnlyList<string> LatestPrinters { get; private set; } = Array.Empty<string>();
+        public bool HasRefreshedPrinters { get; private set; }
 
         public PrintOptionsDialog(
             LabelTemplate template,
@@ -44,46 +58,152 @@ namespace AutoLabel.Desktop.Views
             DialogCopiesBox.Text = Math.Max(1, initialCopies).ToString(CultureInfo.InvariantCulture);
 
             PopulatePrinters(installedPrinters, currentPrinter);
-            RefreshSelectedPrinterStatus();
+            UpdateInitialStatusPlaceholder();
+
+            DialogPrinterCombo.DropDownOpened += OnDialogPrinterDropDownOpened;
+            DialogPrinterCombo.DropDownClosed += OnDialogPrinterDropDownClosed;
+            Loaded += OnDialogLoaded;
+            Closed += OnDialogClosed;
+        }
+
+        private static List<string> NormalizePrinters(IEnumerable<string>? printers)
+        {
+            return (printers ?? Array.Empty<string>())
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         private void PopulatePrinters(IEnumerable<string>? printers, string? preferredPrinter)
         {
-            var list = (printers ?? Array.Empty<string>())
-                .Where(p => !string.IsNullOrWhiteSpace(p))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var list = NormalizePrinters(printers);
+            LatestPrinters = list;
 
-            DialogPrinterCombo.Items.Clear();
-            foreach (var p in list)
+            _isPopulatingPrinters = true;
+            try
             {
-                DialogPrinterCombo.Items.Add(p);
-            }
+                DialogPrinterCombo.Items.Clear();
+                foreach (var p in list)
+                {
+                    DialogPrinterCombo.Items.Add(p);
+                }
 
-            if (!string.IsNullOrWhiteSpace(preferredPrinter) &&
-                list.Any(p => string.Equals(p, preferredPrinter, StringComparison.OrdinalIgnoreCase)))
-            {
-                DialogPrinterCombo.SelectedItem = list.First(p => string.Equals(p, preferredPrinter, StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrWhiteSpace(preferredPrinter) &&
+                    list.Any(p => string.Equals(p, preferredPrinter, StringComparison.OrdinalIgnoreCase)))
+                {
+                    DialogPrinterCombo.SelectedItem = list.First(p => string.Equals(p, preferredPrinter, StringComparison.OrdinalIgnoreCase));
+                }
+                else if (DialogPrinterCombo.Items.Count > 0)
+                {
+                    DialogPrinterCombo.SelectedIndex = 0;
+                }
+                else
+                {
+                    DialogPrinterCombo.SelectedIndex = -1;
+                }
             }
-            else if (DialogPrinterCombo.Items.Count > 0)
+            finally
             {
-                DialogPrinterCombo.SelectedIndex = 0;
+                _isPopulatingPrinters = false;
+            }
+        }
+
+        private void UpdateInitialStatusPlaceholder()
+        {
+            var printerName = DialogPrinterCombo.SelectedItem as string;
+            OpenPreferencesBtn.IsEnabled = !string.IsNullOrWhiteSpace(printerName);
+
+            if (!string.IsNullOrWhiteSpace(printerName))
+            {
+                DialogPrinterStatusText.Text = "正在检测打印机状态...";
+                DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+            }
+            else if (_installedPrintersProvider != null)
+            {
+                DialogPrinterStatusText.Text = "正在检测本机打印机...";
+                DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+            }
+            else
+            {
+                ShowNoPrinterSelectedStatus();
+            }
+        }
+
+        private void ShowNoPrinterSelectedStatus()
+        {
+            DialogPrinterStatusText.Text = DialogPrinterCombo.Items.Count == 0
+                ? "⚠ 未检测到可用本机打印机，请先安装打印机驱动。"
+                : "请选择目标打印机";
+            DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+        }
+
+        private void OnDialogLoaded(object sender, RoutedEventArgs e)
+        {
+            _ = RefreshSelectedPrinterStatusAsync();
+            if (_installedPrintersProvider != null)
+            {
+                _ = RefreshPrinterListAsync();
+            }
+        }
+
+        private void OnDialogClosed(object? sender, EventArgs e)
+        {
+            _isClosed = true;
+            _pendingPrinterList = null;
+            Interlocked.Increment(ref _statusRefreshVersion);
+            Interlocked.Increment(ref _listRefreshVersion);
+            CancelAndDisposeCts(ref _statusRefreshCts);
+            CancelAndDisposeCts(ref _listRefreshCts);
+        }
+
+        private static void CancelAndDisposeCts(ref CancellationTokenSource? field)
+        {
+            var cts = field;
+            field = null;
+            if (cts != null)
+            {
+                try
+                {
+                    cts.Cancel();
+                }
+                catch (ObjectDisposedException)
+                {
+                    // Ignore already-disposed token source.
+                }
+                finally
+                {
+                    cts.Dispose();
+                }
             }
         }
 
         private void OnDialogPrinterChanged(object sender, SelectionChangedEventArgs e)
         {
-            RefreshSelectedPrinterStatus();
+            if (_isPopulatingPrinters || _isClosed) return;
+            // Only cancel and restart status query; never cancel an in-flight printer list refresh.
+            _ = RefreshSelectedPrinterStatusAsync();
+        }
+
+        private void OnDialogPrinterDropDownOpened(object? sender, EventArgs e)
+        {
+            _isPrinterDropDownOpen = true;
+        }
+
+        private void OnDialogPrinterDropDownClosed(object? sender, EventArgs e)
+        {
+            _isPrinterDropDownOpen = false;
+            if (_isClosed) return;
+            ApplyPendingPrinterListIfReady();
         }
 
         private void OnRefreshStatusClick(object sender, RoutedEventArgs e)
         {
+            if (_isClosed) return;
+            _ = RefreshSelectedPrinterStatusAsync();
             if (_installedPrintersProvider != null)
             {
-                var current = DialogPrinterCombo.SelectedItem as string;
-                PopulatePrinters(_installedPrintersProvider(), current);
+                _ = RefreshPrinterListAsync();
             }
-            RefreshSelectedPrinterStatus();
         }
 
         private void OnOpenPreferencesClick(object sender, RoutedEventArgs e)
@@ -95,21 +215,204 @@ namespace AutoLabel.Desktop.Views
             }
         }
 
-        private void RefreshSelectedPrinterStatus()
+        internal Task RefreshSelectedPrinterStatusForTestAsync(bool refreshPrinterList = false)
         {
-            var printerName = DialogPrinterCombo.SelectedItem as string;
-            OpenPreferencesBtn.IsEnabled = !string.IsNullOrWhiteSpace(printerName);
-            if (string.IsNullOrWhiteSpace(printerName))
+            if (!refreshPrinterList || _installedPrintersProvider == null)
             {
-                DialogPrinterStatusText.Text = DialogPrinterCombo.Items.Count == 0
-                    ? "⚠ 未检测到可用本机打印机，请先安装打印机驱动。"
-                    : "请选择目标打印机";
-                DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+                return RefreshSelectedPrinterStatusAsync();
+            }
+
+            return Task.WhenAll(RefreshPrinterListAsync(), RefreshSelectedPrinterStatusAsync());
+        }
+
+        internal Task RefreshPrinterListForTestAsync() => RefreshPrinterListAsync();
+
+        internal void SetPrinterDropDownOpenForTest(bool isOpen)
+        {
+            _isPrinterDropDownOpen = isOpen;
+            if (!isOpen && !_isClosed)
+            {
+                ApplyPendingPrinterListIfReady();
+            }
+        }
+
+        private async Task RefreshPrinterListAsync()
+        {
+            if (_isClosed || _installedPrintersProvider == null) return;
+
+            var version = Interlocked.Increment(ref _listRefreshVersion);
+            CancelAndDisposeCts(ref _listRefreshCts);
+
+            var cts = new CancellationTokenSource();
+            _listRefreshCts = cts;
+            var ct = cts.Token;
+
+            if (string.IsNullOrWhiteSpace(DialogPrinterCombo.SelectedItem as string))
+            {
+                DialogPrinterStatusText.Text = "正在检测本机打印机...";
+                DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+            }
+
+            try
+            {
+                var provider = _installedPrintersProvider;
+                var freshPrinters = await Task.Run(() =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    return NormalizePrinters(provider());
+                }, ct);
+
+                if (_isClosed || ct.IsCancellationRequested || version != _listRefreshVersion)
+                {
+                    return;
+                }
+
+                HasRefreshedPrinters = true;
+                LatestPrinters = freshPrinters;
+
+                if (DialogPrinterCombo.IsDropDownOpen || _isPrinterDropDownOpen)
+                {
+                    _pendingPrinterList = freshPrinters;
+                    return;
+                }
+
+                _pendingPrinterList = null;
+                ApplyPrinterListToCombo(freshPrinters);
+            }
+            catch (OperationCanceledException)
+            {
+                // Superseded by a newer list refresh or dialog closure.
+            }
+            catch
+            {
+                if (_isClosed || ct.IsCancellationRequested || version != _listRefreshVersion)
+                {
+                    return;
+                }
+
+                if (string.IsNullOrWhiteSpace(DialogPrinterCombo.SelectedItem as string))
+                {
+                    DialogPrinterStatusText.Text = "⚠ 无法获取本机打印机列表，请点击“刷新状态”重试。";
+                    DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+                }
+            }
+        }
+
+        private void ApplyPendingPrinterListIfReady()
+        {
+            if (_isClosed || DialogPrinterCombo.IsDropDownOpen || _isPrinterDropDownOpen || _pendingPrinterList == null)
+            {
                 return;
             }
 
-            var status = _backend.QueryPrinterStatus(printerName);
-            var media = _backend.QueryPrinterMedia(printerName);
+            var pending = _pendingPrinterList;
+            _pendingPrinterList = null;
+            ApplyPrinterListToCombo(pending);
+        }
+
+        private void ApplyPrinterListToCombo(List<string> freshPrinters)
+        {
+            var previousSelection = DialogPrinterCombo.SelectedItem as string;
+            var existing = DialogPrinterCombo.Items.Cast<object>()
+                .Select(item => item?.ToString() ?? string.Empty)
+                .ToList();
+            var listChanged = existing.Count != freshPrinters.Count ||
+                              !existing.SequenceEqual(freshPrinters, StringComparer.OrdinalIgnoreCase);
+
+            if (listChanged)
+            {
+                PopulatePrinters(freshPrinters, previousSelection);
+            }
+
+            var newSelection = DialogPrinterCombo.SelectedItem as string;
+            OpenPreferencesBtn.IsEnabled = !string.IsNullOrWhiteSpace(newSelection);
+
+            if (string.IsNullOrWhiteSpace(newSelection))
+            {
+                // Cancel any stale status query for a removed printer and show empty state.
+                Interlocked.Increment(ref _statusRefreshVersion);
+                CancelAndDisposeCts(ref _statusRefreshCts);
+                ShowNoPrinterSelectedStatus();
+            }
+            else if (!string.Equals(previousSelection, newSelection, StringComparison.OrdinalIgnoreCase))
+            {
+                _ = RefreshSelectedPrinterStatusAsync();
+            }
+        }
+
+        private async Task RefreshSelectedPrinterStatusAsync()
+        {
+            if (_isClosed) return;
+
+            var version = Interlocked.Increment(ref _statusRefreshVersion);
+            CancelAndDisposeCts(ref _statusRefreshCts);
+
+            var cts = new CancellationTokenSource();
+            _statusRefreshCts = cts;
+            var ct = cts.Token;
+
+            var printerName = DialogPrinterCombo.SelectedItem as string;
+            OpenPreferencesBtn.IsEnabled = !string.IsNullOrWhiteSpace(printerName);
+
+            if (string.IsNullOrWhiteSpace(printerName))
+            {
+                if (_installedPrintersProvider != null && !HasRefreshedPrinters)
+                {
+                    DialogPrinterStatusText.Text = "正在检测本机打印机...";
+                    DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+                }
+                else
+                {
+                    ShowNoPrinterSelectedStatus();
+                }
+                return;
+            }
+
+            DialogPrinterStatusText.Text = "正在检测打印机状态...";
+            DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+
+            try
+            {
+                var targetPrinter = printerName;
+                var (status, media) = await Task.Run(() =>
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var queriedStatus = _backend.QueryPrinterStatus(targetPrinter);
+                    ct.ThrowIfCancellationRequested();
+                    var queriedMedia = _backend.QueryPrinterMedia(targetPrinter);
+                    return (queriedStatus, queriedMedia);
+                }, ct);
+
+                if (_isClosed || ct.IsCancellationRequested || version != _statusRefreshVersion)
+                {
+                    return;
+                }
+
+                if (!string.Equals(DialogPrinterCombo.SelectedItem as string, targetPrinter, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                ApplyPrinterStatusResult(status, media);
+            }
+            catch (OperationCanceledException)
+            {
+                // Superseded by a newer refresh or dialog closure.
+            }
+            catch
+            {
+                if (_isClosed || ct.IsCancellationRequested || version != _statusRefreshVersion)
+                {
+                    return;
+                }
+
+                DialogPrinterStatusText.Text = "⚠ 无法读取打印机状态，请点击“刷新状态”重试。";
+                DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+            }
+        }
+
+        private void ApplyPrinterStatusResult(PrinterStatusInfo status, PrinterMediaInfo media)
+        {
             if (!media.IsAvailable)
             {
                 DialogPrinterStatusText.Text = $"⚠ 打印机不可用（{status.StatusText}），请重新选择本机打印机。";

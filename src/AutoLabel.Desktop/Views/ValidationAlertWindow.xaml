@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="打印已阻止 — 前置校验拦截" Width="760" Height="540" MinWidth="620" MinHeight="420"
-        WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip" Background="#FFFFFF">
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResizeWithGrip" Background="#EFF2F6">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
     </Window.Resources>
@@ -14,7 +14,7 @@
         </Grid.RowDefinitions>
 
         <!-- Header (Stitch UI-06) -->
-        <Border Grid.Row="0" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="24,18">
+        <Border Grid.Row="0" Background="#E5EAF0" BorderBrush="#C9D2DD" BorderThickness="0,0,0,1" Padding="24,18">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -31,7 +31,7 @@
         </Border>
 
         <!-- Issue Cards List (Stitch UI-06) -->
-        <ScrollViewer Grid.Row="1" Background="#F8FAFC" VerticalScrollBarVisibility="Auto" Padding="24,16">
+        <ScrollViewer Grid.Row="1" Background="#EFF2F6" VerticalScrollBarVisibility="Auto" Padding="24,16">
             <ItemsControl x:Name="IssuesList">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
@@ -91,7 +91,7 @@
         </ScrollViewer>
 
         <!-- Footer (Stitch UI-06) -->
-        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="24,14">
+        <Border Grid.Row="2" Background="#E9EDF3" BorderBrush="#C9D2DD" BorderThickness="0,1,0,0" Padding="24,14">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>

@@ -8,7 +8,7 @@
 | --- | --- | --- | --- | --- | --- |
 | **REQ-BRAND-01** | 智能标签应用图标 | UI-01、UI-02 及共用窗口 | T2.10 | `TC-BRAND-01`、`TC-BRAND-02`、`TC-BRAND-03` | 资源通过，Win11 100% 已查，Win10 与其他缩放待验证 |
 | **REQ-AI-01** | 设计模式助手三栏与日常只读 | UI-02, UI-10 | T2.12 | TC-AI-01 | 未执行 |
-| **REQ-AI-02** | 候选校验、人工应用、撤销与修正 | UI-02, UI-10 | T2.12 | TC-AI-02, TC-AI-03 | 未执行 |
+| **REQ-AI-02** | 候选校验、人工应用、撤销与修正 | UI-02, UI-10 | T2.12, T2.22 | TC-AI-02, TC-AI-03, `TC-TXT-08` | 未执行 |
 | **REQ-AI-03** | 图片与文件输入 | UI-10 | T2.12 | TC-AI-04, TC-AI-05 | 未执行 |
 | **REQ-AI-04** | BarTender 本地解析及 AI 精修 | UI-10 | T2.12 | TC-AI-06 | 未执行 |
 | **REQ-AI-05** | 连接、配置、密钥与兼容 | UI-10 | T2.12 | TC-AI-07, TC-AI-08 | 未执行 |
@@ -17,13 +17,13 @@
 | **REQ-SCOPE-03** | DOC/PDF 自动生成不纳入首期 | — | — | 文档范围审查；无首期实现案例 | 未执行 |
 | **REQ-AUTH-01** | 启动默认直接进入模板设计模式（免密直接制版与试打） | UI-02 | T2.1, T2.1-RC2, T2.1-RC3 | `TC-UI-01`（已废弃）、TC-UI-01a、TC-UI-01b | 未执行 |
 | **REQ-AUTH-02** | 双模式免密一键切换、日常打印只读门禁与历史本地配置兼容 | UI-01, UI-02 | T2.1, T2.2, T2.1-RC2, T2.1-RC3 | `TC-UI-02`（已废弃）、`TC-UI-09`（已废弃）、TC-UI-02a、TC-UI-09a、TC-UI-01b | 未执行 |
-| **REQ-FILE-01** | `.albl` 单文件自包含（图片/偏移/上次值/进度） | UI-01, UI-02 | T1.2 | `TC-FILE-01` | 未执行 |
+| **REQ-FILE-01** | `.albl` 单文件自包含（图片/偏移/上次值/进度） | UI-01, UI-02 | T1.2, T2.18, T2.20-P2, T2.22 | `TC-FILE-01`, `TC-FILE-15`~`19`, `TC-PAGE-04`, `TC-TXT-01` | 未执行 |
 | **REQ-FILE-02** | 改名/移动续号；另存为独立分叉；外部覆盖直接沿用新文件进度 | UI-02 | T1.2, T1.3 | `TC-FILE-02`, `TC-FILE-03`, `TC-FILE-09` | 未执行 |
 | **REQ-FILE-03** | 保存直覆；本机记住打印机；仅软件内展示缩略图（无 Shell 扩展） | UI-01, UI-02 | T1.2, T2.1 | `TC-FILE-06`, `TC-FILE-07`, `TC-UI-04` | 未执行 |
-| **REQ-FILE-04** | 流水号原子写入、跨进程保护、损坏/高版本 fail-closed | UI-06 | T1.3 | `TC-FILE-04`, `TC-FILE-05`, `TC-FILE-08` | 未执行 |
+| **REQ-FILE-04** | 流水号原子写入、跨进程保护、损坏/高版本 fail-closed | UI-06 | T1.3, T2.22 | `TC-FILE-04`, `TC-FILE-05`, `TC-FILE-08`, `TC-TXT-01` | 未执行 |
 | **REQ-DES-01** | 单张宽高、多列、列间距与整体偏移（不改元素坐标） | UI-03 | T1.5, T2.5 | `TC-VAL-11`, `TC-UI-08` | 未执行 |
-| **REQ-DES-02** | 文字/条码/图片/线框样式与四向旋转、条码 BT 尺寸(X)与 12 码制特殊选项、按类型唯一命名 | UI-02, UI-08 | T1.5, T1.6, T2.4, T2.7-RC1, T2.8, T2.8-RC1 | `TC-VAL-09`~`12`、TC-UI-17b、`TC-BC-01`~`05`、`TC-BC-07`、`TC-BC-08`、`TC-BC-09`、`TC-BC-10`、`TC-BC-11`、`TC-BC-12` | 未执行 |
-| **REQ-DES-03** | 拖拽/mm输入/网格吸附不打印/对齐分布/撤销重做、画布对象定点放置与自定义光标、画布视图自适应缩放跟随、条码尺寸(X)画布联动、对象改名、编辑入口与面板调高 | UI-02, UI-08 | T2.4, T2.4-RC1, T2.4-RC2, T2.4-RC3, T2.4-RC6, T2.4-RC7, T2.4-RC8, T2.7-RC1, T2.7-RC4, T2.8 | `TC-UI-07`, `TC-UI-10`, `TC-UI-11`, `TC-UI-12`, `TC-UI-16`、TC-UI-16a、TC-UI-16b、TC-UI-16c、TC-UI-16d、TC-UI-16e、TC-UI-16f、TC-UI-16g、TC-UI-16h、TC-UI-17a、TC-UI-17b、TC-UI-19a、`TC-BC-07` | 未执行 |
+| **REQ-DES-02** | 文字（含字体增强/垂直对齐/AutoFit/1bpp边框/反白）/条码/图片/线框样式与四向旋转、条码 BT 尺寸(X)与 12 码制特殊选项、按类型唯一命名 | UI-02, UI-08 | T1.5, T1.6, T2.4, T2.7-RC1, T2.8, T2.8-RC1, T2.22 | `TC-VAL-09`~`12`、TC-UI-17b、`TC-BC-01`~`05`、`TC-BC-07`、`TC-BC-08`、`TC-BC-09`、`TC-BC-10`、`TC-BC-11`、`TC-BC-12`、`TC-TXT-01`~`10` | 未执行 |
+| **REQ-DES-03** | 拖拽/mm输入/网格吸附不打印/对齐分布/撤销重做、画布对象定点放置与自定义光标、画布视图自适应缩放跟随、条码尺寸(X)画布联动、对象改名、编辑入口与面板调高 | UI-02, UI-08 | T2.4, T2.4-RC1, T2.4-RC2, T2.4-RC3, T2.4-RC6, T2.4-RC7, T2.4-RC8, T2.7-RC1, T2.7-RC4, T2.8, T2.21, T2.22 | `TC-UI-07`, `TC-UI-10`, `TC-UI-11`, `TC-UI-12`, `TC-UI-16`、TC-UI-16a、TC-UI-16b、TC-UI-16c、TC-UI-16d、TC-UI-16e、TC-UI-16f、TC-UI-16g、TC-UI-16h、TC-UI-17a、TC-UI-17b、TC-UI-19a、`TC-BC-07`、`TC-UI-54`~`56`、`TC-TXT-07`、`TC-TXT-09` | 未执行 |
 | **REQ-DES-04** | 字段规则与多段数据组合、统一日期时间入口、名称与默认输入值、条码可读性页配置 | UI-02, UI-04, UI-08 | T1.4, T1.6, T2.6, T2.7-RC1, T2.7-RC4, T2.8 | `TC-VAL-04`, `TC-VAL-05`, `TC-VAL-13`、TC-UI-19a、TC-UI-19b、TC-DS-08a、TC-UI-20a、`TC-BC-06`、`TC-BC-07` | 未执行 |
 | **REQ-DES-05** | 流水号前后缀/位数上限及改前后缀/增位/缩位/初始号规则 | UI-04 | T1.3, T1.4, T2.6 | `TC-BATCH-01`, `02`, `04`, `05`, `06` | 未执行 |
 | **REQ-DES-06** | 数据源子字符串树：新建/删除/复制粘贴/排序、类型切换、自动建字段（2026-12-12 新增）、名称共享与类型分离、控制符及实时预览 | UI-08 | T2.7, T2.7-RC1 | `TC-DS-01`, `TC-DS-07`、TC-DS-07a、TC-DS-07b、TC-UI-19b、TC-UI-20a 、TC-DS-09、TC-DS-12、TC-DS-16 | 未执行 |
@@ -31,27 +31,29 @@
 | **REQ-DES-08** | 子字符串转换（默认值/查找替换/大小写/截断/前后缀）（2026-12-12 新增） | UI-08 | T2.7, T2.7-RC3, T2.7-RC4 | `TC-DS-04`, `TC-DS-06`, `TC-DS-08` 、TC-DS-09、TC-DS-11、TC-DS-12、TC-DS-13、TC-DS-14、TC-DS-15 | 未执行 |
 | **REQ-DES-09** | 子字符串数据类型（字符过滤/数值格式）及不符拦截（2026-12-12 新增） | UI-08, UI-06 | T2.7 | `TC-DS-05`, `TC-DS-06` 、TC-DS-09、TC-DS-10、TC-DS-11 | 未执行 |
 | **REQ-DES-10** | 形状分类预设、几何参数、1bpp 样式与属性交互 | UI-02, UI-08 | T2.9 | TC-SHP-01, TC-SHP-02, TC-SHP-03, TC-SHP-04, TC-SHP-05, TC-SHP-06, TC-SHP-07, TC-SHP-08 | 未执行 |
+| **REQ-DES-11** | 全局数据源独立管理、跨标签共享、导入导出与缺失恢复 | UI-02, UI-04, UI-08 | T2.13 | `TC-GDS-01`~`08`, `TC-GDS-10` | 未执行 |
+| **REQ-VER-01** | 4 码版本号与 `.albl` Schema 版本联动、底栏右下角版本入口及关于弹窗 | UI-01, UI-02, UI-11 | T2.13, T2.16, T2.19, T2.20-P2, T2.22 | `TC-GDS-09`、`TC-DRAW-04`、`TC-DRAW-05`、`TC-UI-39`、`TC-UI-40`、`TC-PAGE-04`、`TC-TXT-01` | 待验证 |
 | **REQ-PRT-01** | 带出上次值、扫码枪回车跳转、直接打印免预览 | UI-01 | T2.2 | `TC-UI-03` | 未执行 |
 | **REQ-PRT-02** | 固定/流水号打印、手改起始号覆盖、队列失败不回退 | UI-01 | T1.4, T1.8, T2.2 | `TC-BATCH-03`, `08`, `TC-UI-06` | 未执行 |
 | **REQ-PRT-03** | 单张单次系统时钟快照（跨午夜日期时间一致） | UI-01, UI-05 | T1.4 | `TC-BATCH-07` | 未执行 |
 | **REQ-PRT-04** | 多列排布（同号连续、末排留空、新排起打） | UI-01, UI-05 | T1.4, T1.8 | `TC-BATCH-09`~`11` | 未执行 |
 | **REQ-PRT-05** | 独立逐号预览（不推进流水号进度） | UI-05 | T2.3 | `TC-UI-05` | 未执行 |
 | **REQ-VAL-01** | 缺失字体、无效打印机、驱动纸张核对与错误码脱敏 | UI-03, UI-06 | T1.5, T1.7, T1.8, T2.3 | `TC-VAL-01`~`03`, `TC-VAL-15` | 未执行 |
-| **REQ-VAL-02** | 必填/定长/数量/位数上限/码制及特殊选项合法性拦截 | UI-06 | T1.6, T1.7, T2.3, T2.8, T2.8-RC1 | `TC-VAL-04`, `05`, `TC-BATCH-02`, `08`, `TC-BC-02`~`05`, `TC-BC-08`, `TC-BC-11`, `TC-BC-12` | 未执行 |
-| **REQ-VAL-03** | 文字换行溢出与目标 DPI 条码尺寸(X)清晰度拦截 | UI-06 | T1.5, T1.6, T1.7, T2.3, T2.8 | `TC-VAL-06`~`08`, `TC-BC-01` | 未执行 |
-| **REQ-SDK-01** | `net472`(x86/x64) & `net10.0` 无 UI 进程内调用 | — | T3.1, T3.4, T2.8 | `TC-SDK-01`, `TC-SDK-12`, `TC-BC-08` | 未执行 |
+| **REQ-VAL-02** | 必填/定长/数量/位数上限/文本属性与条码码制及特殊选项合法性拦截 | UI-06 | T1.6, T1.7, T2.3, T2.8, T2.8-RC1, T2.22 | `TC-VAL-04`, `05`, `TC-BATCH-02`, `08`, `TC-BC-02`~`05`, `TC-BC-08`, `TC-BC-11`, `TC-BC-12`, `TC-TXT-02`, `TC-TXT-08` | 未执行 |
+| **REQ-VAL-03** | 文字换行与 AutoFit 下限/边框内容区溢出及目标 DPI 条码尺寸(X)清晰度拦截 | UI-06 | T1.5, T1.6, T1.7, T2.3, T2.8, T2.22 | `TC-VAL-06`~`08`, `TC-BC-01`, `TC-TXT-02`, `TC-TXT-05`, `TC-TXT-08` | 未执行 |
+| **REQ-SDK-01** | `net472`(x86/x64) & `net10.0` 无 UI 进程内调用 | — | T3.1, T3.4, T2.8, T2.22 | `TC-SDK-01`, `TC-SDK-12`, `TC-BC-08`, `TC-TXT-08` | 未执行 |
 | **REQ-SDK-02** | 独立字段查询（含同名多字段逐个返回） | — | T3.1 | `TC-SDK-02` | 未执行 |
 | **REQ-SDK-03** | 大小写/查重/未知字段/同名校验/不写回/流水号不递增 | — | T3.2 | `TC-SDK-03`~`09` | 未执行 |
 | **REQ-SDK-04** | 同模板并发排队（前错不阻后）与 10 万张分批回调 | — | T3.3 | `TC-SDK-10`, `TC-SDK-11` | 未执行 |
-| **REQ-SDK-05** | SDK 单张预览、缩略图、严格校验与只读并发 | — | T3.5 | `TC-SDK-13`~`16` | 部分通过（Win11 `net10`/`net472` x86/x64 自动化与二次独立复核通过；Win10/跨会话/整体待验） |
-| **REQ-MCP-01** | stdio MCP 协议与七工具 | — | T3.6 | `TC-MCP-01`, `TC-MCP-02` | 部分通过（Win11 `net10` 自动化与 R1 整改复验通过，见 `exec-2026-12-15-t3-6.md`；R2 独立复核/Win10/整体待验） |
-| **REQ-MCP-02** | 模板检查、创建、调整及 PNG 预览 | — | T3.6 | `TC-MCP-02`, `TC-MCP-03`, `TC-MCP-04`, `TC-MCP-08` | 部分通过（Win11 `net10` 自动化与 R1 整改复验通过，见 `exec-2026-12-15-t3-6.md`；R2 独立复核/Win10/跨会话/整体待验） |
+| **REQ-SDK-05** | SDK 单张预览、缩略图、严格校验与只读并发 | — | T3.5, T2.22 | `TC-SDK-13`~`16`, `TC-TXT-08` | 部分通过（Win11 `net10`/`net472` x86/x64 自动化与二次独立复核通过；T2.22 v10 文本特性、Win10/跨会话/整体待验） |
+| **REQ-MCP-01** | stdio MCP 协议与七工具 | — | T3.6, T2.22 | `TC-MCP-01`, `TC-MCP-02`, `TC-TXT-08` | 部分通过（Win11 `net10` 自动化与 R1 整改复验通过，见 `exec-2026-12-15-t3-6.md`；T2.22 Schema 同步、R2 独立复核/Win10/整体待验） |
+| **REQ-MCP-02** | 模板检查、创建、调整及 PNG 预览 | — | T3.6, T2.22 | `TC-MCP-02`, `TC-MCP-03`, `TC-MCP-04`, `TC-MCP-08`, `TC-TXT-08` | 部分通过（Win11 `net10` 自动化与 R1 整改复验通过，见 `exec-2026-12-15-t3-6.md`；T2.22 Patch 同步、R2 独立复核/Win10/跨会话/整体待验） |
 | **REQ-MCP-03** | 打印机枚举及打印流水线 | — | T3.6 | `TC-MCP-05`, `TC-MCP-06` | 部分通过（Win11 `net10` Mock 打印自动化与 R1 整改复验通过，见 `exec-2026-12-15-t3-6.md`；物理打印机实打/R2 独立复核/Win10/整体待验） |
 | **REQ-MCP-04** | 白名单、并发安全及脱敏 | — | T3.6 | `TC-MCP-03`, `TC-MCP-07`, `TC-MCP-08` | 部分通过（Win11 `net10` 自动化含受控并发与 TOCTOU 测试通过，见 `exec-2026-12-15-t3-6.md`；跨会话/两机/R2 独立复核/Win10/整体待验） |
 | **REQ-MCP-05** | 桌面端双模式 MCP 状态徽章、`UI-09` 开关设置、内嵌 `127.0.0.1` HTTP 承载与默认关闭持久化兼容 | UI-01, UI-02, UI-09 | T3.7 | `TC-MCP-09`~`12` | 部分通过（Win11 `net10`/`net472` x64&x86 自动化通过，见 `exec-2026-12-15-t3-7.md`；独立复核/Win10&11交互实窗/物理实打/跨会话/整体待验） |
 | **REQ-MCP-06** | BarTender 只读分析、直接转换草稿、PNG、风险与安全保护 | UI-07 回归 | T3.8 | `TC-MCP-13`, `TC-MCP-14`, `TC-MCP-15` | 部分通过（Win11 `net10`/`net472` x64&x86 自动化通过，见 `exec-2026-12-15-t3-8.md`；独立复核/Win10/无 BarTender 实机/跨会话/整体待验） |
 | **REQ-MIG-01** | BarTender 2016 只读解析辅助迁移与旧进度人工核实 | UI-07 | T4.3 | `TC-HW-05` | 未执行 |
-| **REQ-ACC-01** | ±1 mm 实机打印保真（1bpp 1:1 DPI）与 12 码制扫码 | — | T1.5, T1.6, T1.8, T2.8, T4.1, T4.2 | `TC-VAL-09`, `10`, `14`, `TC-BC-01`~`06`, `TC-BC-08`, `TC-HW-01`~`04`, `TC-HW-04a`~`04h` | 部分通过（自动化通过，实机待验） |
+| **REQ-ACC-01** | ±1 mm 实机打印保真（1bpp 1:1 DPI）与 12 码制扫码 | — | T1.5, T1.6, T1.8, T2.8, T2.22, T4.1, T4.2 | `TC-VAL-09`, `10`, `14`, `TC-BC-01`~`06`, `TC-BC-08`, `TC-TXT-03`, `TC-TXT-04`, `TC-TXT-06`, `TC-TXT-10`, `TC-HW-01`~`04`, `TC-HW-04a`~`04h` | 部分通过（自动化通过，实机待验） |
 
 
 ## 反向索引与未闭环项
@@ -384,3 +386,136 @@ TC-BC-09～TC-BC-12 均反查 REQ-DES-02；TC-BC-11/12 同时覆盖 REQ-VAL-02�
 | TC-HW-04f | REQ-ACC-01、REQ-PRT-04 | T4.2-d / — | 自动化通过 |
 | TC-HW-04g | REQ-ACC-01、REQ-VAL-01 | T4.2-d / — | 自动化通过 |
 | TC-HW-04h | REQ-PRT-02、REQ-VAL-01、REQ-ACC-01、REQ-SDK-01 | T4.2-d / — | 自动化通过（TSC 实机待验） |
+
+## T2.13 全局数据源管理、导入导出与 4 码版本联动双向追溯（2026-12-17）
+
+| 案例 | 需求 | 任务 / 页面 | 状态 |
+| --- | --- | --- | --- |
+| TC-GDS-01 | REQ-DES-11 | T2.13-a / — | 未执行 |
+| TC-GDS-02 | REQ-DES-11、REQ-VAL-02 | T2.13-a / — | 未执行 |
+| TC-GDS-03 | REQ-DES-11、REQ-VAL-02 | T2.13-a、T2.13-c / UI-04 | 未执行 |
+| TC-GDS-04 | REQ-DES-11 | T2.13-a / UI-04 | 未执行 |
+| TC-GDS-05 | REQ-DES-11、REQ-PRT-02 | T2.13-b / — | 未执行 |
+| TC-GDS-06 | REQ-DES-11、REQ-FILE-04 | T2.13-a / — | 未执行 |
+| TC-GDS-07 | REQ-DES-11、REQ-SDK-02、REQ-SDK-03 | T2.13-b / — | 未执行 |
+| TC-GDS-08 | REQ-DES-11 | T2.13-c / UI-02、UI-04、UI-08 | 未执行 |
+| TC-GDS-09 | REQ-VER-01、REQ-AUTH-01 | T2.13-a、T2.13-c、T2.19 / UI-01、UI-02 | 自动化已通过（Core 113/113 + Desktop 218/218）；Win10/11 实窗待补验 |
+| TC-GDS-10 | REQ-DES-11、REQ-VAL-02 | T2.13-b、T2.13-c / UI-02、UI-04、UI-06 | 未执行 |
+
+### T2.14 双向追溯（未执行）
+
+REQ-DES-03 → UI-02（UI-01 模式边界）→ [T2.14](../governance/task-plan.md#t2-14) → TC-UI-29、TC-UI-30、TC-UI-31、TC-UI-32、TC-UI-33、TC-UI-34。反向：TC-UI-29～34 均对应 REQ-DES-03 / T2.14；分别覆盖缩放、刻度性能、外框边距、墨迹边距、手动测距、会话及输出隔离。回归与环境见任务计划。
+
+| 案例 | 需求 | 任务与页面 |
+| --- | --- | --- |
+| TC-UI-29 | REQ-DES-03 | T2.14 / UI-02 |
+| TC-UI-30 | REQ-DES-03 | T2.14 / UI-02 |
+| TC-UI-31 | REQ-DES-03 | T2.14 / UI-02 |
+| TC-UI-32 | REQ-DES-03 | T2.14 / UI-02 |
+| TC-UI-33 | REQ-DES-03 | T2.14 / UI-02 |
+| TC-UI-34 | REQ-DES-03 | T2.14 / UI-02 |
+
+### T2.15 双向追溯（未执行）
+
+REQ-AUTH-01、REQ-AUTH-02 → UI-02 / UI-01 → [T2.15](../governance/task-plan.md#t2-15) → TC-UI-35、TC-UI-36；REQ-FILE-03 → UI-02 / UI-01 → T2.15 → TC-UI-35。反向：TC-UI-35 对应 REQ-AUTH-01/02、REQ-FILE-03，覆盖入口、菜单及只读；TC-UI-36 对应 REQ-AUTH-01/02，覆盖最小宽与高 DPI 布局。TC-UI-23 左栏顺序随本任务同步更新，其余断言保留。
+
+| 需求 | 任务 / 页面 | 测试案例 |
+| --- | --- | --- |
+| REQ-AUTH-01、REQ-AUTH-02、REQ-FILE-03 | T2.15 / UI-01、UI-02 | TC-UI-35 |
+| REQ-AUTH-01、REQ-AUTH-02 | T2.15 / UI-01、UI-02 | TC-UI-36 |
+
+
+### T2.16 双向追溯（自动化已通过；实窗、物理机、旧版拒绝及整体待补验）
+
+| 需求 | 任务 / 页面 | 案例（反向对应本行需求） | 当前状态 |
+| --- | --- | --- | --- |
+| REQ-DES-03 | [T2.16-d](../governance/task-plan.md#t2-16) / UI-02 | TC-DRAW-01、TC-DRAW-02、TC-DRAW-03 | 自动化已通过；Win10/11 高 DPI 实窗待补验 |
+| REQ-DES-02 | T2.16-b/d / UI-02 | TC-DRAW-03 | 自动化已通过；Win10/11 高 DPI 实窗待补验 |
+| REQ-DES-10 | T2.16-c/d / UI-02 | TC-DRAW-02、TC-DRAW-06 | 自动化已通过；实窗与物理机待补验 |
+| REQ-FILE-01、REQ-VER-01 | T2.16-b | TC-DRAW-04 | 自动化已通过；旧版软件实机拒绝 v7 待补验 |
+| REQ-VER-01 | T2.16-b | TC-DRAW-05 | 自动化已通过 |
+| REQ-ACC-01 | T2.16-c | TC-DRAW-06 | 自动化 1bpp/TSPL/ZPL 已通过；物理机尺测待补验 |
+| REQ-SDK-01、REQ-SDK-05 | T2.16-c | TC-DRAW-07 | `net10` 与 `net472` x64/x86 自动化已通过；Win10 独立回归待补验 |
+| REQ-MCP-01、REQ-MCP-02、REQ-MCP-04 | T2.16-e | TC-DRAW-08 | 自动化已通过 |
+
+REQ-FILE-04、REQ-PRT-02/03、REQ-MCP-03 为既有安全与打印回归，见 [T2.16 执行记录](executions/exec-2026-12-17-t2-16.md)；需求正文已于开发前同步，实窗、物理打印机、旧版软件与独立整体 `TC-E2E-01/02` 未执行项均如实保留待验。
+
+### T2.17 桌面端 UI 工业冷灰分层配色双向追溯（2026-12-17）
+
+| 需求 | 任务 / 页面 | 案例（反向对应本行需求） | 当前状态 |
+| --- | --- | --- | --- |
+| `REQ-DES-03` | [T2.17](../governance/task-plan.md#t2-17) / `UI-02` | `TC-UI-37` | 自动化已通过（Win11 `net10.0-windows` x64） |
+| `REQ-AUTH-01`、`REQ-AUTH-02`、`REQ-DES-03` | [T2.17](../governance/task-plan.md#t2-17) / `UI-01`、`UI-02`（含弹窗 `UI-03`～`UI-11`） | `TC-UI-38` | 部分通过（自动化已通过；Win10/11 高 DPI 实窗观感与 `TC-E2E-01/02` 待补验） |
+
+回归覆盖既有 `AutoLabel.Desktop.Tests` 全部 UI 自动化案例；Windows 10/11 高 DPI 实窗观感与独立整体 `TC-E2E-01/02` 按实际环境分别记录，未执行项不记通过。
+
+### T2.18 主窗口拖放 `.albl` 模板自动打开双向追溯（2026-12-18）
+
+| 需求 | 任务 / 页面 | 案例（反向对应本行需求） | 当前状态 |
+| --- | --- | --- | --- |
+| `REQ-FILE-01`、`REQ-AUTH-01`、`REQ-AUTH-02` | [T2.18](../governance/task-plan.md#t2-18) / `UI-01`、`UI-02` | `TC-FILE-15` | 自动化已通过；Win10/11 实窗待补验 |
+| `REQ-FILE-01` | [T2.18](../governance/task-plan.md#t2-18) / `UI-01`、`UI-02` | `TC-FILE-16`、`TC-FILE-17`、`TC-FILE-18` | 自动化已通过 |
+| `REQ-FILE-01`、`REQ-AUTH-01`、`REQ-AUTH-02` | [T2.18](../governance/task-plan.md#t2-18) / `UI-02`、`UI-10` | `TC-FILE-19` | 自动化已通过；Win10/11 实窗待补验 |
+
+回归覆盖 `TC-FILE-01/06/07/08/10/12`、`TC-AI-04/05`、`TC-UI-01a/02a/09a`；Windows 10/11 实窗拖放与独立整体 `TC-E2E-01/02` 另行记录。
+
+### T2.19 状态栏右下角版本号显示与关于弹窗恢复双向追溯（2026-12-18）
+
+| 需求 | 任务 / 页面 | 案例（反向对应本行需求） | 当前状态 |
+| --- | --- | --- | --- |
+| `REQ-VER-01` | [T2.19](../governance/task-plan.md#t2-19) / `UI-11` | `TC-UI-39` | 自动化已通过；Win10/11 实窗待补验 |
+| `REQ-VER-01`、`REQ-AUTH-01`、`REQ-AUTH-02` | [T2.19](../governance/task-plan.md#t2-19) / `UI-01`、`UI-02` | `TC-UI-40`、`TC-UI-01b` | 自动化已通过；Win10/11 实窗待补验 |
+
+回归覆盖 `TC-UI-01a/02a/23`、`TC-UI-37/38`、`TC-GDS-09`、`TC-DRAW-05`；Windows 10/11 1120px/四档 DPI 实窗与独立整体 `TC-E2E-01/02` 另行记录。
+
+### T2.20-P1 页面设置动态标尺与双向布局计算双向追溯（2026-12-18）
+
+| 需求 | 任务 / 页面 | 案例（反向对应本行需求） | 当前状态 |
+| --- | --- | --- | --- |
+| `REQ-DES-01` | [T2.20-P1](../governance/task-plan.md#t2-20) / `UI-03` | `TC-UI-41`、`TC-UI-42`、`TC-UI-43`、`TC-UI-44`、`TC-UI-45`、`TC-UI-46` | 自动化已通过（见 [exec-2026-12-18-t2-20-p1.md](executions/exec-2026-12-18-t2-20-p1.md)） |
+| `REQ-VAL-01`、`REQ-DES-01` | [T2.20-P1](../governance/task-plan.md#t2-20) / `UI-03` | `TC-UI-47`、`TC-UI-18` | 自动化已通过（见 [exec-2026-12-18-t2-20-p1.md](executions/exec-2026-12-18-t2-20-p1.md)） |
+| `REQ-DES-01`、`REQ-VAL-01` | [T2.20-P1](../governance/task-plan.md#t2-20) / `UI-03` | `TC-UI-48`、`TC-UI-49` | 待 Win10/11 实窗补验 |
+
+回归覆盖 `PageMarginsUiTests`、`PageSetupAndPaperCheckTests`、`TC-VAL-03`、schema v1～v8 读写与高版本拒绝、页面边距渲染与打印对齐；Windows 10/11 实窗与独立整体 `TC-E2E-01/02` 另行记录。
+
+### T2.20-P2 页面布局二期（多行、方向、形状、打印顺序与迁移）双向追溯（2026-12-18）
+
+| 需求 | 任务 / 页面 | 案例（反向对应本行需求） | 当前状态 |
+| --- | --- | --- | --- |
+| `REQ-DES-01`、`REQ-FILE-01`、`REQ-VER-01` | [T2.20-P2](../governance/task-plan.md#t2-20) / `UI-03` | `TC-PAGE-03`、`TC-PAGE-04`、`TC-PAGE-05` | 自动化已通过（见 [exec-2026-12-18-t2-20-p2.md](executions/exec-2026-12-18-t2-20-p2.md)） |
+| `REQ-DES-01`、`REQ-PRT-04`、`REQ-ACC-01`、`REQ-VAL-02` | [T2.20-P2](../governance/task-plan.md#t2-20) / `UI-02`、`UI-03` | `TC-PAGE-06`、`TC-PAGE-07`、`TC-PAGE-08` | 自动化已通过（见 [exec-2026-12-18-t2-20-p2.md](executions/exec-2026-12-18-t2-20-p2.md)） |
+| `REQ-MIG-01`、`REQ-DES-01` | [T2.20-P2](../governance/task-plan.md#t2-20) / `UI-07` | `TC-PAGE-09` | 自动化已通过（见 [exec-2026-12-18-t2-20-p2.md](executions/exec-2026-12-18-t2-20-p2.md)） |
+| `REQ-DES-01`、`REQ-VAL-01` | [T2.20-P2](../governance/task-plan.md#t2-20) / `UI-02`、`UI-03` | `TC-UI-50`、`TC-UI-51`、`TC-UI-52` | 自动化已通过（见 [exec-2026-12-18-t2-20-p2.md](executions/exec-2026-12-18-t2-20-p2.md)） |
+| `REQ-DES-01`、`REQ-VAL-01` | [T2.20-P2](../governance/task-plan.md#t2-20) / `UI-02`、`UI-03` | `TC-UI-53` | 待 Win10/11 实窗与实机补验 |
+
+### T2.5-P2 纸张与底纸四边距（上/下/左/右）双向追溯（2026-12-18）
+
+| 需求 | 任务 / 页面 | 案例（反向对应本行需求） | 当前状态 |
+| --- | --- | --- | --- |
+| `REQ-DES-01`、`REQ-FILE-01`、`REQ-VER-01`、`REQ-VAL-02` | [T2.5-P2](../governance/task-plan.md#t2-5-p2) / — | `TC-PAGE-01` | 自动化已通过（`net10.0-windows` + `net472` x64/x86，Terra R7 通过） |
+| `REQ-DES-01`、`REQ-PRT-04`、`REQ-ACC-01` | [T2.5-P2](../governance/task-plan.md#t2-5-p2) / — | `TC-PAGE-03`、`TC-PAGE-06`、`TC-PAGE-07`、`TC-PAGE-10` | P1 `TC-PAGE-07` 与 P2 `TC-PAGE-10` 自动化与 Carbon R2 独立复核已通过（Rendering 104/104、Core 115/115、`net472` x64/x86 各 24/24，见 [exec-2026-12-18-t2-5-p2.md](executions/exec-2026-12-18-t2-5-p2.md)） |
+| `REQ-DES-01`、`REQ-VAL-01`、`REQ-ACC-01` | [T2.5-P2](../governance/task-plan.md#t2-5-p2) / `UI-03` | `TC-PAGE-02` | R8 已有自动化记录，[P0 软件复验通过](executions/exec-2026-12-18-t2-5-p2.md)，用户补填边距后确认正常，精确尺测及扫码待验 |
+| `REQ-PRT-05`、`REQ-DES-01`、`REQ-VAL-01` | [T2.5-P2](../governance/task-plan.md#t2-5-p2) / `UI-05`、`UI-03` | `TC-UI-57`、`TC-UI-58` | `UI-05`/`UI-03` Stitch 已同步，`TC-UI-57` STA 自动化与 Carbon R2 独立复核已通过（见 [exec-2026-12-18-t2-5-p2.md](executions/exec-2026-12-18-t2-5-p2.md)）；`TC-UI-58` 待 Win10/11 实窗与实机补验 |
+
+### T2.21 方向键精准微调与焦点路由优化双向追溯（2026-12-18）
+
+| 需求 | 任务 / 页面 | 案例（反向对应本行需求） | 当前状态 |
+| --- | --- | --- | --- |
+| `REQ-DES-03` | [T2.21](../governance/task-plan.md#t2-21) / `UI-02` | `TC-UI-54` | 自动化已通过（见 [exec-2026-12-18-t2-21.md](executions/exec-2026-12-18-t2-21.md)） |
+| `REQ-DES-03`、`REQ-AUTH-01`、`REQ-AUTH-02` | [T2.21](../governance/task-plan.md#t2-21) / `UI-02`、`UI-01` | `TC-UI-55` | 自动化已通过（见 [exec-2026-12-18-t2-21.md](executions/exec-2026-12-18-t2-21.md)） |
+| `REQ-DES-03`、`REQ-AUTH-01`、`REQ-AUTH-02` | [T2.21](../governance/task-plan.md#t2-21) / `UI-02`、`UI-01` | `TC-UI-56` | 待 Win10/11 实窗补验 |
+
+### T2.22 文本属性 P0 对标 BarTender 双向追溯（2026-12-18，开发前补齐，未执行）
+
+| 需求 | 任务 / 页面 | 案例（反向对应本行需求） | 当前状态 |
+| --- | --- | --- | --- |
+| `REQ-FILE-01`、`REQ-FILE-04`、`REQ-VER-01`、`REQ-DES-02` | [T2.22-b](../governance/task-plan.md#t2-22) / `UI-11` | `TC-TXT-01` | 未执行（开发前补齐） |
+| `REQ-VAL-02`、`REQ-VAL-03`、`REQ-DES-02` | [T2.22-b](../governance/task-plan.md#t2-22) / `UI-06` | `TC-TXT-02` | 未执行（开发前补齐） |
+| `REQ-DES-02`、`REQ-ACC-01` | [T2.22-c](../governance/task-plan.md#t2-22) / — | `TC-TXT-03`、`TC-TXT-04`、`TC-TXT-06` | 未执行（开发前补齐） |
+| `REQ-DES-02`、`REQ-VAL-03` | [T2.22-c](../governance/task-plan.md#t2-22) / `UI-06` | `TC-TXT-05` | 未执行（开发前补齐） |
+| `REQ-DES-02`、`REQ-DES-03`、`REQ-AUTH-02` | [T2.22-d](../governance/task-plan.md#t2-22) / `UI-08`、`UI-02`、`UI-01` | `TC-TXT-07` | 未执行（开发前补齐） |
+| `REQ-MCP-01`、`REQ-MCP-02`、`REQ-AI-02`、`REQ-SDK-01`、`REQ-SDK-05`、`REQ-VAL-02`、`REQ-VAL-03` | [T2.22-c](../governance/task-plan.md#t2-22)、[T2.22-e](../governance/task-plan.md#t2-22) / — | `TC-TXT-08` | 未执行（开发前补齐） |
+| `REQ-DES-02`、`REQ-DES-03` | [T2.22-d](../governance/task-plan.md#t2-22)、[T2.22-f](../governance/task-plan.md#t2-22) / `UI-08`、`UI-02` | `TC-TXT-09` | 待 Win10/11 四档 DPI 实窗验证 |
+| `REQ-DES-02`、`REQ-ACC-01` | [T2.22-c](../governance/task-plan.md#t2-22)、[T2.22-f](../governance/task-plan.md#t2-22) / — | `TC-TXT-10` | 待 203/300 DPI 物理热敏打印机实打验证 |
+
+回归范围覆盖 `TC-VAL-01/06/07/08/11/14/15`、`TC-FILE-01`~`10`、`TC-GDS-09`、`TC-DRAW-05`、`TC-PAGE-04/08`、`TC-UI-01a/02a/17/17a/17b/21/32/37/38/39/40`、`TC-DS-01`~`26`、`TC-BC-15/17`、`TC-SDK-01`~`16`、`TC-MCP-01`~`12`、`TC-AI-02/03/08` 及独立整体 `TC-E2E-01/02`；Windows 10/11 实窗与物理打印机实打须独立记录，不得以单测或模拟替代。

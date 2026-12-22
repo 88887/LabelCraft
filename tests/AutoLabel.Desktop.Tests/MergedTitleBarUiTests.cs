@@ -241,6 +241,8 @@ namespace AutoLabel.Desktop.Tests
                         var interactiveControls = new IInputElement[]
                         {
                             win.FileMenuBtn,
+                            win.QuickNewTemplateBtn,
+                            win.QuickBtwConvertBtn,
                             win.SaveTemplateBtn,
                             win.DesignerPrintBtn,
                             win.DesignerPreviewBtn,
@@ -250,6 +252,7 @@ namespace AutoLabel.Desktop.Tests
                             win.FieldManagerBtn,
                             win.DailyOpenTemplateBtn,
                             win.McpStatusBadgeBtn,
+                            win.AiAssistantToggleBtn,
                             win.ToggleModeBtn,
                             win.MinimizeWindowBtn,
                             win.MaximizeRestoreWindowBtn,
@@ -271,7 +274,7 @@ namespace AutoLabel.Desktop.Tests
                         Assert.False(brandIcon.IsHitTestVisible);
                         Assert.False(WindowChrome.GetIsHitTestVisibleInChrome(brandIcon));
 
-                        // 3. Design mode left control order (strict PRD T2.11 order)
+                        // 3. Design mode left control order (strict PRD T2.11 + T2.15 order)
                         var designLeftNames = GetVisibleChildrenInOrder(win.TitleBarLeftPanel)
                             .Select(fe => fe.Name)
                             .ToList();
@@ -280,9 +283,11 @@ namespace AutoLabel.Desktop.Tests
                             {
                                 "TitleBarBrandIcon",
                                 "FileMenuHost",
+                                "QuickNewTemplateBtn",
                                 "SaveTemplateBtn",
                                 "DesignerPrintBtn",
                                 "DesignerPreviewBtn",
+                                "QuickBtwConvertBtn",
                                 "TitleBarDividerUndo",
                                 "UndoBtn",
                                 "RedoBtn",
@@ -345,13 +350,13 @@ namespace AutoLabel.Desktop.Tests
                         Assert.Equal(Visibility.Collapsed, win.RestoreWindowIcon.Visibility);
                         Assert.Equal("最大化", win.MaximizeRestoreWindowBtn.ToolTip?.ToString());
 
-                        // 6. Active / Inactive visual feedback
+                        // 6. Active / Inactive visual feedback (Scheme A industrial cool-gray chrome)
                         win.ApplyWindowActiveVisualStateForTest(isActive: false);
-                        Assert.Equal("#F8FAFC", ((SolidColorBrush)win.MergedTitleBar.Background).Color.ToString().Replace("#FF", "#"));
+                        Assert.Equal("#EDF1F6", ((SolidColorBrush)win.MergedTitleBar.Background).Color.ToString().Replace("#FF", "#"));
                         Assert.Equal("#94A3B8", ((SolidColorBrush)win.MergedTitleText.Foreground).Color.ToString().Replace("#FF", "#"));
 
                         win.ApplyWindowActiveVisualStateForTest(isActive: true);
-                        Assert.Equal("#FFFFFF", ((SolidColorBrush)win.MergedTitleBar.Background).Color.ToString().Replace("#FF", "#"));
+                        Assert.Equal("#E5EAF0", ((SolidColorBrush)win.MergedTitleBar.Background).Color.ToString().Replace("#FF", "#"));
                         Assert.Equal("#475569", ((SolidColorBrush)win.MergedTitleText.Foreground).Color.ToString().Replace("#FF", "#"));
                     }
                     finally
@@ -863,6 +868,192 @@ namespace AutoLabel.Desktop.Tests
                         Assert.Equal(new Thickness(0), win.RootLayoutGrid.Margin);
                         win.HandleDpiChangedForTest(new DpiScale(1.5, 1.5), new DpiScale(2.0, 2.0));
                         Assert.Equal(new Thickness(0), win.RootLayoutGrid.Margin);
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                });
+            }
+            finally
+            {
+                SafeDeleteDir(dir);
+            }
+        }
+
+        [Fact]
+        public void TC_UI_35_TitleBarQuickNewAndBtwConvertButtons_Click_MenuPreserved_AndDailyReadOnly()
+        {
+            var dir = CreateTempDir();
+            try
+            {
+                RunOnStaThread(() =>
+                {
+                    var win = CreateWindow(dir, out _);
+                    try
+                    {
+                        // Design mode: QuickNewTemplateBtn and QuickBtwConvertBtn are visible, ordered right after FileMenuHost, and chrome hit-test visible
+                        Assert.Equal(Visibility.Visible, win.QuickNewTemplateBtn.Visibility);
+                        Assert.Equal(Visibility.Visible, win.QuickBtwConvertBtn.Visibility);
+                        Assert.True(WindowChrome.GetIsHitTestVisibleInChrome(win.QuickNewTemplateBtn));
+                        Assert.True(WindowChrome.GetIsHitTestVisibleInChrome(win.QuickBtwConvertBtn));
+
+                        var designLeftNames = GetVisibleChildrenInOrder(win.TitleBarLeftPanel)
+                            .Select(fe => fe.Name)
+                            .ToList();
+                        Assert.Equal(
+                            new[]
+                            {
+                                "TitleBarBrandIcon",
+                                "FileMenuHost",
+                                "QuickNewTemplateBtn",
+                                "SaveTemplateBtn",
+                                "DesignerPrintBtn",
+                                "DesignerPreviewBtn",
+                                "QuickBtwConvertBtn",
+                                "TitleBarDividerUndo",
+                                "UndoBtn",
+                                "RedoBtn",
+                                "TitleBarDividerConfig",
+                                "PageSetupBtn",
+                                "FieldManagerBtn"
+                            },
+                            designLeftNames);
+
+                        // Clicking QuickNewTemplateBtn creates a new template tab
+                        var tabsBefore = win.OpenTabCountForTest;
+                        ClickButton(win.QuickNewTemplateBtn);
+                        Assert.Equal(tabsBefore + 1, win.OpenTabCountForTest);
+
+                        // Clicking QuickBtwConvertBtn triggers read-only BarTender migration wizard entry
+                        var migBefore = win.MigrationOpenAttemptCountForTest;
+                        ClickButton(win.QuickBtwConvertBtn);
+                        Assert.Equal(migBefore + 1, win.MigrationOpenAttemptCountForTest);
+
+                        // File dropdown preserves all 5 original items and remains functional
+                        ClickButton(win.FileMenuBtn);
+                        Assert.True(win.IsFileMenuOpenForTest);
+                        Assert.Equal(Visibility.Visible, win.OpenTemplateMenuBtn.Visibility);
+                        Assert.Equal(Visibility.Visible, win.NewTemplateBtn.Visibility);
+                        Assert.Equal(Visibility.Visible, win.SaveTemplateMenuBtn.Visibility);
+                        Assert.Equal(Visibility.Visible, win.SaveAsBtn.Visibility);
+                        Assert.Equal(Visibility.Visible, win.MigrationWizardBtn.Visibility);
+
+                        ClickButton(win.NewTemplateBtn);
+                        Assert.False(win.IsFileMenuOpenForTest);
+                        Assert.Equal(tabsBefore + 2, win.OpenTabCountForTest);
+
+                        ClickButton(win.FileMenuBtn);
+                        ClickButton(win.MigrationWizardBtn);
+                        Assert.False(win.IsFileMenuOpenForTest);
+                        Assert.Equal(migBefore + 2, win.MigrationOpenAttemptCountForTest);
+
+                        // Daily mode: QuickNewTemplateBtn and QuickBtwConvertBtn are hidden and read-only guard blocks invocation
+                        win.SetDesignMode(false);
+                        Assert.Equal(Visibility.Collapsed, win.QuickNewTemplateBtn.Visibility);
+                        Assert.Equal(Visibility.Collapsed, win.QuickBtwConvertBtn.Visibility);
+
+                        var dailyLeftNames = GetVisibleChildrenInOrder(win.TitleBarLeftPanel)
+                            .Select(fe => fe.Name)
+                            .ToList();
+                        Assert.Equal(
+                            new[]
+                            {
+                                "TitleBarBrandIcon",
+                                "TitleBarDividerDaily",
+                                "DailyOpenTemplateBtn"
+                            },
+                            dailyLeftNames);
+
+                        var tabsDaily = win.OpenTabCountForTest;
+                        var migDaily = win.MigrationOpenAttemptCountForTest;
+                        ClickButton(win.QuickNewTemplateBtn);
+                        ClickButton(win.QuickBtwConvertBtn);
+                        Assert.Equal(tabsDaily, win.OpenTabCountForTest);
+                        Assert.Equal(migDaily, win.MigrationOpenAttemptCountForTest);
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                });
+            }
+            finally
+            {
+                SafeDeleteDir(dir);
+            }
+        }
+
+        [Fact]
+        public void TC_UI_36_MinWidth1120_WithAiAssistant_QuickButtons_NoClipping_AndCenterDragAtLeast80()
+        {
+            var dir = CreateTempDir();
+            try
+            {
+                var longTplPath = SaveSampleTemplate(dir, "very_long_production_shipping_label_template_name_2026_rev15_final_release.albl");
+                RunOnStaThread(() =>
+                {
+                    var win = CreateWindow(dir, out _);
+                    try
+                    {
+                        Assert.True(win.OpenTemplateFileAsync(longTplPath).GetAwaiter().GetResult());
+                        win.SetDesignMode(true);
+                        Assert.Equal(Visibility.Visible, win.AiAssistantToggleBtn.Visibility);
+
+                        win.Width = 1120;
+                        win.Height = 680;
+                        win.MergedTitleBar.Measure(new Size(1120, 40));
+                        win.MergedTitleBar.Arrange(new Rect(0, 0, 1120, 40));
+                        win.MergedTitleBar.UpdateLayout();
+
+                        var leftBounds = win.TitleBarLeftPanel
+                            .TransformToAncestor(win.MergedTitleBar)
+                            .TransformBounds(new Rect(0, 0, win.TitleBarLeftPanel.ActualWidth, win.TitleBarLeftPanel.ActualHeight));
+                        var centerBounds = win.TitleBarCenterHost
+                            .TransformToAncestor(win.MergedTitleBar)
+                            .TransformBounds(new Rect(0, 0, win.TitleBarCenterHost.ActualWidth, win.TitleBarCenterHost.ActualHeight));
+                        var rightBounds = win.TitleBarRightPanel
+                            .TransformToAncestor(win.MergedTitleBar)
+                            .TransformBounds(new Rect(0, 0, win.TitleBarRightPanel.ActualWidth, win.TitleBarRightPanel.ActualHeight));
+
+                        Assert.True(leftBounds.Right <= centerBounds.Left + 0.5,
+                            $"Left panel ({leftBounds.Right:F1}) overlapped center region ({centerBounds.Left:F1})");
+                        Assert.True(centerBounds.Right <= rightBounds.Left + 0.5,
+                            $"Center region ({centerBounds.Right:F1}) overlapped right panel ({rightBounds.Left:F1})");
+                        Assert.True(centerBounds.Width >= 80,
+                            $"Expected >=80px draggable center region at 1120px with AI Assistant visible, actual={centerBounds.Width:F1}");
+                        Assert.True(rightBounds.Right <= 1120.5,
+                            $"Right panel clipped beyond 1120px: right={rightBounds.Right:F1}");
+                        Assert.True(win.MergedTitleText.ActualWidth <= centerBounds.Width + 0.5,
+                            $"Long title text ({win.MergedTitleText.ActualWidth:F1}) exceeded center host ({centerBounds.Width:F1}).");
+
+                        // Verify quick buttons and right controls have positive non-clipped bounds inside 40px single row
+                        var checkedButtons = new Button[]
+                        {
+                            win.FileMenuBtn,
+                            win.QuickNewTemplateBtn,
+                            win.QuickBtwConvertBtn,
+                            win.SaveTemplateBtn,
+                            win.DesignerPrintBtn,
+                            win.DesignerPreviewBtn,
+                            win.PageSetupBtn,
+                            win.FieldManagerBtn,
+                            win.McpStatusBadgeBtn,
+                            win.AiAssistantToggleBtn,
+                            win.ToggleModeBtn,
+                            win.MinimizeWindowBtn,
+                            win.MaximizeRestoreWindowBtn,
+                            win.CloseWindowBtn
+                        };
+                        foreach (var btn in checkedButtons)
+                        {
+                            var b = btn.TransformToAncestor(win.MergedTitleBar)
+                                .TransformBounds(new Rect(0, 0, btn.ActualWidth, btn.ActualHeight));
+                            Assert.True(b.Width > 0 && b.Height > 0 && b.Height <= 40.5,
+                                $"Button {btn.Name} invalid bounds: {b}");
+                            Assert.True(b.Left >= -0.5 && b.Right <= 1120.5,
+                                $"Button {btn.Name} clipped horizontally: {b}");
+                        }
                     }
                     finally
                     {

@@ -34,3 +34,22 @@
 - **SDK 语义与双目标一致**：`AutoLabel.Sdk`（`.NET Framework 4.7.2` x86/x64 与 `.NET 10`）共用同一 `SegmentValueResolver` 与 `LabelValidator`，全部 6 项 P2 转换/校验结果与桌面端一致；SDK 固定流水号模式继续只读、不消耗也不写回 `SerialProgress`（含 `CopiesUsed`）。
 - **错误码补充**：非法正则表达式或互斥参数返回 `TemplateCorrupted`；正则匹配超时、字符模板/输入掩码不匹配或变量偏移非整数/溢出返回 `DataTypeMismatch`；变量偏移直接或间接循环引用返回 `ObjectReferenceInvalid`。所有错误均对外脱敏。
 - **待验证范围**：Windows 10 独立回归、物理打印机实打与跨会话/两机场景尚未执行。
+
+## 7. 全局数据源与 4 码版本号说明（`T2.13` 草稿，待实机与两机验证）
+
+- **4 码版本号联动（`REQ-VER-01`）**：自 `T2.13` 起软件与 `AutoLabel.Sdk` 统一采用 4 码版本号 `Major.Schema.Patch1.Patch2`（当前为 **`1.6.0.0`**），其中第 2 码严格对应支持的 `.albl` 最高格式版本（`6 = v6`）。
+- **全局数据源契约（`REQ-DES-11` / `REQ-SDK-02/03`）**：
+  - `TemplateFieldInfo` 新增 `bool IsGlobal` 字段标识该字段是否来自全局数据源库（默认 `false` 兼容旧调用方）。
+  - `AutoLabelClient` 构造函数、`SdkPrintRequest` 与 `SdkPreviewRequest` 均支持可选 `GlobalDataSourceStorePath` 覆写默认路径（`%LocalAppData%\AutoLabel\global-data-sources.json`）。
+  - SDK 传值按字段名大小写不敏感覆盖且**绝不写回全局库上次输入值，绝不推进全局流水号进度**。
+- **新增错误码**：模板引用了本机全局数据源库中不存在的 ID 时，打印与严格预览返回 `GlobalDataSourceNotFound`（`GLOBAL_DATA_SOURCE_NOT_FOUND`）并停止；非严格预览（`StrictValidation = false`）记录该错误并继续出图。
+- **待验证范围**：Windows 10 独立回归、真实两机跨机分发与物理打印机实打待补验。
+
+
+### T2.16 `.albl` v7（斜向分隔线）与 1.7.0.0 版本联动（草稿，待 Win10/物理机补验）
+- **版本与兼容**：`AutoLabel.Sdk` 随核心升级为 4 码版本号 `1.7.0.0`（`Minor == TemplateManifest.MaxSupportedSchemaVersion == 7`）；仅包含斜向分隔线的模板按需升至 `v7`，历史 `v1`~`v6` 及纯水平/垂直线模板保持原版本不变，高于 `v7` 或损坏模板严格 fail-closed 拒绝。
+- **双目标渲染一致**：`RenderPreviewAsync`（全尺寸预览与缩略图）在 `.NET Framework 4.7.2`（x86/x64）与 `.NET 10` 下均无 UI 一致渲染 20 种形状与四向分隔线，且不写回模板或运行态；待 Win10 冷机与真实物理设备补验。
+
+### T2.22 `.albl` v10（文本属性 P0）与 `0.10.0.0` 版本联动（草稿，待 Win10/物理机补验）
+- **版本与兼容**：`AutoLabel.Sdk` 随核心升级为 4 码版本号 `0.10.0.0`（`Major = 0`, `Minor == TemplateManifest.MaxSupportedSchemaVersion == 10`）；仅启用文本 P0 特性（下划线/删除线/字宽缩放/字距/反白/垂直对齐/Auto Fit/1bpp 边框）的模板按需升版至 `v10`，未启用时维持 `v1`~`v9` 零漂移，`v11+` 与损坏包 fail-closed 拒绝。
+- **双目标渲染与校验一致**：`AutoLabelClient`（`.NET Framework 4.7.2` x86/x64 与 `.NET 10`）默认接入 `SkiaTextOverflowEvaluator`，对 Auto Fit 触及下限仍溢出或边框内边距导致内容区坍缩在落盘与入队前统一返回 `TextOverflow`（`TEXT_OVERFLOW`），参数越界返回 `TemplateCorrupted`；无 UI 渲染与打印结果同桌面端 1bpp 一致，待物理热敏机实打 `TC-TXT-10` 补验。

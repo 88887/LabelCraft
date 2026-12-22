@@ -5,7 +5,7 @@
         Width="560" SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
-        Background="#F3F5F8"
+        Background="#EFF2F6"
         FontFamily="Microsoft YaHei UI, Segoe UI"
         TextOptions.TextFormattingMode="Display">
     <Window.Resources>
@@ -56,7 +56,7 @@
 
     <DockPanel>
         <!-- Bottom Action Bar -->
-        <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="16,10">
+        <Border DockPanel.Dock="Bottom" Background="#E9EDF3" BorderBrush="#C9D2DD" BorderThickness="0,1,0,0" Padding="16,10">
             <DockPanel>
                 <TextBlock x:Name="ActionFeedbackText" VerticalAlignment="Center" FontSize="11.5" Foreground="#15803D"/>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
@@ -68,7 +68,7 @@
 
         <StackPanel Margin="16,14,16,10">
             <!-- Card 1: Service Status & Switch -->
-            <Border Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
+            <Border Background="#FFFFFF" BorderBrush="#C9D2DD" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
                 <StackPanel>
                     <DockPanel Margin="0,0,0,10">
                         <Border x:Name="StatusPillBorder" DockPanel.Dock="Right" Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="10" Padding="10,3" VerticalAlignment="Center">
@@ -96,7 +96,7 @@
             </Border>
 
             <!-- Card 2: Workspace & Port Configuration -->
-            <Border Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
+            <Border Background="#FFFFFF" BorderBrush="#C9D2DD" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock Text="工作区与端口配置" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,10"/>
 
@@ -119,7 +119,7 @@
             </Border>
 
             <!-- Card 3: Client Quick Connect -->
-            <Border Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="8" Padding="14,12">
+            <Border Background="#FFFFFF" BorderBrush="#C9D2DD" BorderThickness="1" CornerRadius="8" Padding="14,12">
                 <StackPanel>
                     <TextBlock Text="客户端快速接入" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,10"/>
 

@@ -16,6 +16,9 @@ namespace AutoLabel.Printing.Backends
         public IReadOnlyDictionary<string, byte[]> Assets { get; set; } = new Dictionary<string, byte[]>();
         public IReadOnlyList<PrintRow> Rows { get; set; } = new List<PrintRow>();
         public int TargetDpi { get; set; } = 203;
+        public int DriverPhysicalOffsetXDots { get; set; }
+        public int DriverPhysicalOffsetYDots { get; set; }
+        public double DriverPaperWidthMm { get; set; }
     }
 
     public sealed class PrintSubmitResult

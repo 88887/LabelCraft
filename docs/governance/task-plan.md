@@ -74,7 +74,7 @@
 | T2.4-RC3 / UI-02 / M2 / P1 | REQ-DES-03；RC1/RC2 现有模型；先核实停止终态及现存代码 | 既有任务的六向对齐与两向等间距、数量不足禁用、单次撤销重做和保存；不假定 RC1 已具备多选 | TC-UI-12；TC-UI-07、10、11 |
 | T2.4-RC4 / UI-02 / M2 / P1 | REQ-DES-03；RC1/RC2 | 网格与元素吸附、辅助线不输出；精确输入、复制删除、多选与撤销重做。吸附策略及阈值待明确，不自行设业务数值 | TC-UI-16；TC-UI-07、10、11、12、TC-VAL-14 |
 | T2.4-RC5 / UI-02 / M2 / P1 | REQ-DES-02、04；T2.6-RC1/RC2 | 六类元素及文字样式、四向旋转、条码 HRI 和内容绑定可编辑，保存重开；非法内容阻止打印 | TC-UI-17；TC-VAL-09~13、TC-UI-08 |
-| T2.5-RC1 / UI-03 / M2 / P1 | REQ-DES-01、VAL-01；T2.5、T1.8 | 单张尺寸、列数/间距、整体偏移保存重开；整排尺寸核对、获取失败及不符拦截，偏移不改元素坐标 | TC-UI-18；TC-UI-08、TC-VAL-03、11 |
+| T2.5-RC1 / UI-03 / M2 / P1 | REQ-DES-01、VAL-01；T2.5、T1.8 | 单张尺寸、列数/间距、整体偏移保存重开；整排尺寸核对（2026-12-11 起按 `REQ-VAL-01` 确认由初版拦截调整为获取失败及不符黄色非阻塞警示并提供驱动首选项入口），偏移不改元素坐标 | TC-UI-18；TC-UI-08、TC-VAL-03、11 |
 | T2.6-RC1 / UI-04 / M2 / P0 | REQ-DES-04；T2.4 现有模型 | 配置人工字段必填、定长及 SDK 名、固定值、日期/时间格式；可引用与复用，保存重开；无效规则提示 | TC-UI-19；TC-VAL-04、05、13 |
 | T2.6-RC2 / UI-04 / M2 / P0 | REQ-DES-04/05；T2.6-RC1、T1.3/1.4 | 流水号前后缀、位数及起始规则；多段有序组合、共享字段；变更确认和超位阻止，不重置既有进度 | TC-UI-20；TC-BATCH-01、02、04~06，TC-VAL-13 |
 | T2.3-RC2 / UI-06 / M2 / P0 | REQ-VAL-01~03、FILE-04；T1.7/1.8 | 展示可理解的字段/元素及规则、缺字体/打印机/纸张/数据/溢出/清晰度/写失败，拦截队列，纠正后重新校验；不泄露内部路径与堆栈 | TC-UI-21；TC-VAL-01~08、15，TC-FILE-04、05 |
@@ -443,3 +443,267 @@ L3。用户选 A 并追加「每个子任务也统计出来」。本次由主线
 | PRD、architecture、ADR、sdk-guide、user-manual、deployment-and-migration | 无影响（实机验证后按需补部署说明） | 未增改业务需求与公开 SDK/UI 契约；不触碰工作区中 T2.12 既有的 `user-manual.md` 未提交改动 |
 | task-plan、test-cases、traceability、executions | 已同步 | 已登记 `T4.2-a/b/c`、`TC-HW-04a`～`04e`、双向追溯与 [exec-2026-12-16-t4-2.md](../testing/executions/exec-2026-12-16-t4-2.md) |
 | status-now、task-status、changelog | 已同步 | 主线按固定顺序完成串行回写 |
+
+<a id="t2-13"></a>
+## T2.13 全局数据源管理、导入导出与 4 码版本联动（2026-12-17）
+
+> 来源：用户 2026-12-17 提出并确认 L3 方案（全局数据源不受单张标签限制 + 跨机缺失方案 A + 标准 JSON 导入导出 + 4 码版本 `1.6.0.0` 第 2 码绑定 `.albl` Schema 版本，尝试 Stitch 更新 `UI-04` 已成功归档）。
+> 模型分工：任务拆解由 Codex 6.1 Terra（Medium）完成（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ad1a185b8-760d-4f48-a0d8-90e0e24b6054%3Adelegate-task%3At2-13-plan-terra-01`）；实现由 Gemini 4 Neon（Medium）完成；独立复核由 Codex 6.1 Terra（Medium）完成。
+> 设计与决策：[ADR-0008](../design/adr/ADR-0008-global-data-sources-and-versioning.md)、[UI-04 Stitch 原图](../design/ui/UI-04-field-rules.png)（`screens/117bcd3caf3f406c9e108be6ad2643eb`）。
+
+| 子项 | 阶段与依赖 | 范围及验收 | 案例与回归 |
+| --- | --- | --- | --- |
+| T2.13-a | M2 / Core + 4 码版本；T1.2、T1.3、T1.4、T2.7-P2 | `Directory.Build.props` 升为 4 码 `1.6.0.0`、`AppVersionInfo` 4 码支持与 Minor==MaxSupportedSchemaVersion 守卫测试；`GlobalDataSourceStore`（默认 `%LocalAppData%\AutoLabel\global-data-sources.json`、可覆写路径、跨进程锁与原子替换、独立 `schemaVersion=1` fail-closed）；标准 JSON 导入导出服务（默认不含运行态、全量校验、冲突跳过/覆盖、覆盖默认保护流水进度）；`DataSegment` 全局引用与 `.albl` 按需升版 `v6`（`v7+` fail-closed）；`AutoLabelErrorCode.GlobalDataSourceNotFound`；`LabelValidator`/`BatchDataExpander`/`SegmentValueResolver` 全局解析与严格拦截 | `TC-GDS-01`~`04`, `TC-GDS-06`, `TC-GDS-09`；回归 `TC-FILE-04/05/08/10`、`TC-DS-25/26` |
+| T2.13-b | M2 / Printing + SDK + MCP；T2.13-a | `PrintPipeline` 固定锁序「模板锁 → 全局库锁」、跨标签全局流水号校验后先落盘再入队（队列失败不回退，两文件落盘失败保护）；`AutoLabel.Sdk` 扩展 `TemplateFieldInfo.IsGlobal` 与全局库路径覆写，传值/预览/打印只读不写回全局状态且不推进全局流水号（`net472` x86/x64 与 `net10.0` 双目标）；`AutoLabel.Mcp` 复用全局数据源解析与预览/打印 | `TC-GDS-05`, `TC-GDS-07`, `TC-GDS-10`；回归 `TC-BATCH-01`~`11`、`TC-SDK-01`~`16`、`TC-MCP-01`~`12` |
+| T2.13-c | M2 / Desktop UI + 导入导出；T2.13-a/b、Stitch `UI-04` | `UI-04`（`FieldManagementDialog`）双分组（全局数据源 / 当前标签数据源）、无标签管理全局、导入/导出弹窗与冲突/进度选项、提升为全局与转为本标签；`UI-02` 左侧数据源面板同步分组、缺失引用高亮及导入/补建（保留原 ID）/转本地三种恢复；`UI-08` 属性窗数据源下拉分组与全局徽章；日常打印/逐号预览支持全局数据源；不恢复主窗体版本显示 | `TC-GDS-03`, `TC-GDS-08`, `TC-GDS-10`；回归 `TC-UI-01b`、`TC-UI-19/20`、`TC-DS-01`~`26` |
+
+#### T2.13 文档同步评估矩阵
+
+| 项目 | 状态 | 范围、理由或恢复条件 |
+| --- | --- | --- |
+| AGENTS.md / workflow、docs/reference/、CONTEXT | 无影响 | 未改变协作制度、术语基线或原始参考资料 |
+| PRD、architecture、ADR-0008 | 已同步 | 已新增 `REQ-DES-11`、`REQ-VER-01`、错误码、锁序、v6 升版及 4 码版本联动规范 |
+| ui-coverage / Stitch | 已同步 | 已通过 Stitch 生成并归档 `UI-04` 双分组设计稿（`screens/117bcd3caf3f406c9e108be6ad2643eb`）；`UI-08` 既有缺口不变 |
+| task-plan、test-cases、traceability | 已同步 | 已登记 `T2.13-a`~`c`、`TC-GDS-01`~`10` 与双向追溯 |
+| executions、user-manual、sdk-guide、deployment-and-migration、status-now、task-status、changelog | 已同步 | 已归档 [exec-2026-12-17-t2-13.md](../testing/executions/exec-2026-12-17-t2-13.md)、同步交付草稿并按顺序回写状态三件套（`deployment-and-migration.md` 无部署架构变更，仅按需沿用） |
+
+<a id="t2-14"></a>
+## T2.14 画布无上限缩放与边距测量（L3，方案已确认，待验证）
+
+**授权与范围**：用户确认推荐方案并明确本次「不走sticth」；关联 REQ-DES-03、UI-02 和 UI-01 只读边界。取消缩放上限但保留 25% 下限、有限数值防护及 1200 万像素预览上限；仅绘制视口内刻度并随倍率加密。标尺显示选择对象四边距离，文字及条码以实际墨迹（含可见 HRI）测量并区分外框；测距支持吸附、轴向锁定、多条、单条删除、清除和退出。所有状态按 TemplateTabSession 隔离，仅内存且不置脏、不序列化、不打印。依赖既有画布坐标变换、选择、渲染、标签页会话和打印管线。
+
+| 阶段 | 范围与依赖 | 验收与案例 |
+| --- | --- | --- |
+| T2.14-a | 缩放、百分比与可见区刻度；依赖既有画布 | TC-UI-29、TC-UI-30 |
+| T2.14-b | 自动四边距及文字/条码墨迹；依赖渲染边界和选择 | TC-UI-31、TC-UI-32 |
+| T2.14-c | 标签页临时测距及模式隔离；依赖 a、b | TC-UI-33、TC-UI-34 |
+| T2.14-d | 自动化与回归、独立复核及逐项处置、实窗和整体测试；依赖 a～c | TC-UI-29～34，TC-UI-07/10/11/12/16/16a/16e/16f/16h、TC-BC-07、TC-E2E-01/02 |
+
+**文档同步评估**：PRD、UI 覆盖、计划、案例和追溯本阶段同步；用户手册须在实现后补操作草稿并标明待验。执行记录与状态三件套由主线串行回写。评估 architecture/ADR：会话内存状态和渲染边界实现后核对，若影响结构则同步；SDK、部署迁移及存储格式无预期契约变更，实施后核实。术语、AGENTS/workflow、只读样本无预期变更。独立复核、Windows 10/11 高 DPI 实窗及整体测试均未执行，不得结项。
+
+<a id="t2-15"></a>
+## T2.15 顶栏外显新建标签与 BTW 转换入口（L3，方案 A 已确认）
+
+**确认依据与范围**：主线用户明确确认方案 A；改变关键操作入口，属 L3。仅 UI-02 顶栏外显「新建」（文件菜单右侧）与「BTW 转换」（预览 (F5) 右侧），保留完整菜单和 UI-01 只读；1120px 含 AI 助手时拖拽区 ≥80px。依赖 T2.11 融合顶栏、T2.12 AI 助手及既有新建和只读迁移向导；基线 HEAD `1aa70fc25c17c5394a77aa5f248f321775a186be`，保护已有未提交改动。
+
+| 阶段 | 内容与依赖 | 验收 |
+| --- | --- | --- |
+| T2.15-a | 开发前同步 PRD、计划、案例与追溯；主线同步 Stitch UI-02 原图与覆盖清单 | TC-UI-35/36 正反例及回归明确 |
+| T2.15-b | 依赖 a 和 Stitch：设计态新增两个快捷入口并复用既有命令，调整布局与 TC-UI-23 左栏顺序断言 | TC-UI-35/36；点击、命中、菜单及只读守卫正确 |
+| T2.15-c | 依赖 b：自动化回归、独立复核及意见复验、Windows 10/11 高 DPI 实窗与独立整体测试 | TC-UI-23～28、35、36、TC-E2E-01/02；未执行环境不得记通过 |
+
+**文档同步评估**：PRD、计划、案例与追溯本阶段同步；Stitch UI-02 原图及 ui-coverage 由主线同步，完成前待补充；用户手册随实现验证后同步，执行记录与状态、流水、变更记录由主线按门禁回写。架构/ADR、SDK、部署、术语及协作规则无影响：不改变架构、数据契约、部署或业务术语；原始参考只读。所有案例和独立复核待执行。
+
+
+<a id="t2-16"></a>
+## T2.16 形状与任意方向分隔线拖拽绘制（2026-12-17）
+
+**分级与授权**：L3，涉及交互、存储版本及跨后端打印；用户 2026-12-17 已确认方案，并明确授权复用现有设计系统、跳过 Stitch 出图；不新增页面或布局，不能将其记为已有 Stitch 出图。基线 HEAD `1aa70fc`，保护 T2.13/T2.14/T2.15 未提交改动。关联 REQ-DES-02/03/10、REQ-FILE-01/04、REQ-VER-01、REQ-SDK-01/05、REQ-MCP-01/02/03/04；打印保真关联 REQ-ACC-01，回归 REQ-PRT-02/03。实施依赖 T2.13 的 v6 和四码版本规则、T2.9 形状库及现有画布、渲染、打印和编辑契约，先核对集成状态。
+
+| 子任务 / 阶段 | 依赖与授权实施范围 | 验收及案例 |
+| --- | --- | --- |
+| T2.16-a / 基线 | 主线先同步 PRD、架构/ADR、UI 覆盖、案例与追溯；当前 PRD 单击行为需注明形状和线的新规则 | TC-DRAW-01～08；正文完成前不开发 |
+| T2.16-b / Core | a；LineElement 包围盒与可选 LineOrientation，缺失时兼容 IsHorizontal；仅含斜线时按需升 v7，旧 v1～v6 零破坏，高版本 fail-closed；Directory.Build.props、AppVersionInfo 与守卫联动 1.7.0.0，Minor 等于最大 Schema | TC-DRAW-04/05；校验失败不破坏原文件与运行态 |
+| T2.16-c / Rendering、Printing、SDK | b；20 种 ShapeKind 具体轮廓、四向直线；Skia、1bpp、GDI、TSPL/TSPL2 BITMAP、ZPL 全保真 ^GFA 与原生 ^GB/^GD；SDK net472 x86/x64 与 net10.0 无 UI 预览/缩略图 | TC-DRAW-03/06/07；设备 DPI 1:1、纯黑白，通道几何一致 |
+| T2.16-d / Desktop | b/c；UI-02 工具拖放、具体轮廓预览、浮标与状态栏；线端点手柄和方向属性 | TC-DRAW-01～03；Windows 10/11 实窗 |
+| T2.16-e / AI 与 MCP | b/c；TemplateEditingHelper、McpToolSchemas、AiLabelAssistantService 同步模型和编辑契约 | TC-DRAW-08；有效往返、非法输入拒绝，保留既有安全及运行态 |
+| T2.16-f / 验收 | b～e；Gemini 4 Neon Medium 实施，Codex 6.1 Terra Medium 独立复核，逐项处置复验；独立整体测试与文档同步 | 全部适用案例通过、复核收口；实窗、实机或整体未执行则不得结项 |
+
+**交互契约**：左键按下拖动、松手创建；屏幕位移 `< 4 px` 按默认尺寸单击放置，四向拖拽与网格吸附，单次放置切回选择；Esc、右键、失焦取消，松手仅记一次 Undo。形状预览实时显示所选具体轮廓、`W × H mm` 与状态栏坐标尺寸；Shift 锁 1:1，Alt 落点为中心，宽高均至少 1.0 mm。分隔线自由起终点及任意角度，无 Shift 时距水平/垂直 ≤3° 轻吸，Shift 锁 0°/45°/90°/135°；预览显示高亮线、端点、长度与角度。选中后仅显示两个端点手柄，可改长度和角度；属性栏为水平、垂直、左上到右下（↘）、左下到右上（↗）。
+
+**回归与证据**：TC-SHP-01～08、TC-UI-07/10/11/12/16、TC-FILE-04/05/08/10、TC-SDK-01/05/12、TC-MCP-01～12、TC-HW-04、TC-E2E-01/02，以及 Core、Rendering、Printing、Desktop、MCP、SDK 相关自动化。分别记录 Windows 10/11 高 DPI 实窗、net472 x86/x64 与 net10、真实 GDI/TSPL/ZPL 设备、两机及独立整体测试；模拟不替代实机。
+
+**工作流第 6 节同步评估（开发前，待主线落实）**：PRD 更新 REQ-DES-02/03/10 和版本行为；architecture/相关 ADR 更新线模型、v7 和打印契约，必要时追加决策；ui-coverage 更新 UI-02 交互及用户授权跳过 Stitch 的事实；task-plan、test-cases、traceability 本次登记，开发前由主线复核一致性；executions 待实际验证后记录环境、命令、结果和未执行原因；user-manual 更新操作，sdk-guide 核对兼容与示例，deployment-and-migration 核对升级及 v7 拒绝，未验证内容列草稿；status-now → task-status → changelog 由主线顺序回写。AGENTS/workflow 无制度变化；reference 原资料只读；CONTEXT 核对术语，若无变化记录无影响；原始样本不修改。所有待同步项未完成不得收口。
+
+<a id="t2-17"></a>
+## T2.17 桌面端 UI 工业冷灰分层配色（方案 A，2026-12-17）
+
+**分级与授权**：L2 标准（单模块 `AutoLabel.Desktop` 视觉主题与色板分层调整，不改变 `.albl` 持久化格式、SDK 契约、打印 1bpp 输出、流水号规则或业务操作流程，且易于回退）；用户 2026-12-17 明确选定**方案 A（工业冷灰分层）**。基线 HEAD `1aa70fc25c17c5394a77aa5f248f321775a186be`，保护 T2.13～T2.16 未提交改动。关联 `REQ-AUTH-01`、`REQ-AUTH-02`、`REQ-DES-03`，覆盖页面 `UI-01`、`UI-02` 及沿用统一设计系统的桌面弹窗（`UI-03`～`UI-10`）。
+
+**四级表面明度分层色板（方案 A）**：
+- **L0 应用外壳（融合顶栏 / 模板标签栏 / 状态栏）**：顶栏与非激活标签栏 `#E5EAF0`，底部状态栏 `#E9EDF3`；
+- **L1 工具栏 / 侧边栏 / 标尺 / 弹窗底色**：工具栏、左右侧边栏与弹窗底色 `#EFF2F6`，毫米标尺 `#E4E9F0`；
+- **L2 画布工作台**：中冷灰 `#D6DDE6` 底色 + `#B8C3D0` 点阵，托出纯白物理标签纸；
+- **L3 浮起表面与标签纸**：仅物理标签纸、激活模板标签页、输入框与浮起卡片使用 `#FFFFFF`；
+- **结构边框与品牌强调**：结构分割线 `#C9D2DD`，控件边框 `#B8C3D0`，主品牌蓝维持 `#0066CC`（激活浅蓝 `#DCEBFF`），主文 `#0F172A`，次文 `#475569`。
+
+| 子任务 / 阶段 | 范围与依赖 | 验收与案例 |
+| --- | --- | --- |
+| T2.17-a / 设计同步 | 更新 Stitch 统一设计系统 `assets/d1383cc39e114a84b304d636321230ab` 及 `UI-01`/`UI-02` 同步原图，更新 `ui-coverage.md` | 原图落盘且色板一致 |
+| T2.17-b / 主题与视图实现 | 依赖 a；在 `Themes/FluentLight.xaml` 收敛语义 Surface/Border 画刷 Token，更新 `MainWindow.xaml`、`MainWindow.xaml.cs`（标签页动态色）及 `Views/*.xaml` 弹窗外壳/底栏硬编码纯白，保持物理标签纸 `#FFFFFF` 与所有交互/只读边界不变 | `TC-UI-37`、`TC-UI-38` 自动化通过，现有 205 项 `Desktop.Tests` 零回归 |
+| T2.17-c / 复核与验收 | 依赖 b；Codex 6.1 Terra (Medium) 独立复核及意见复验，Win10/11 高 DPI 实窗与独立整体 `TC-E2E-01/02` 登记待补验边界 | 复核通过、文档检查通过、实窗未执行项如实标注 |
+
+**文档同步评估（工作流第 6 节）**：`ui-coverage.md`（同步 Stitch 设计系统与 `UI-01`/`UI-02` 原图）、`task-plan.md`、`test-cases.md`、`traceability.md`、`executions/exec-2026-12-17-t2-17.md` 及状态三件套 `status-now.md` → `task-status.md` → `changelog.md` 同步更新；`PRD`、`architecture/ADR`、`user-manual`、`sdk-guide`、`deployment-and-migration`、`AGENTS/workflow`、`docs/reference/` 无影响（纯视觉配色层级优化，未改变功能需求、接口、操作路径、错误码或部署流程）。
+
+<a id="t2-18"></a>
+## T2.18 主窗口拖放 `.albl` 模板自动打开（2026-12-18）
+
+**分级与授权**：L2 标准（单模块 `AutoLabel.Desktop` 交互增强，复用既有 `OpenTemplateFileAsync` 通道与 fail-closed / 缺失字体校验，不改变 `.albl` 格式、SDK 契约、打印输出、权限边界或 UI 视觉布局，风险低且易撤销）。拆解由 Codex 6.1 Terra (Medium) 完成（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A2481db05-a8c2-4acf-8ad6-b7984a6f2644%3Adelegate-task%3At2-18-decompose-terra-01`）。基线 HEAD `1aa70fc`（保护现有未提交改动；修改前文件 SHA-256 见执行记录）。关联 `REQ-FILE-01`、`REQ-AUTH-01`、`REQ-AUTH-02`，覆盖页面 `UI-01`、`UI-02`（无视觉布局变化，沿用既有 Stitch 方案 A 原图）。
+
+**核心规格与数据保护边界**：
+- **双模式窗口拖放**：主窗口及内容区域接收 `DataFormats.FileDrop` 拖放；扩展名 `.albl` 忽略大小写，排除目录与空路径。日常打印模式与模板设计模式均支持，日常打印模式保持只读防误触语义。
+- **多文件与混合拖入**：按拖入顺序串行打开有效 `.albl`（对同批重复路径去重），忽略混合拖入的非 `.albl` 文件或目录；全无有效 `.albl` 时 `DragOver` 显示 `DragDropEffects.None`，不弹窗打扰。单个文件失败不阻止后续有效文件，最终激活最后成功打开或切换的标签页。
+- **已打开未保存标签保护**：拖入的 `.albl` 若已在当前多标签页中打开（路径不区分大小写且规范化匹配），直接切换至该既有标签页并保留其未保存修改、内存状态与撤销栈，不重新加载覆盖；新文件则调用既有 `OpenTemplateFileAsync`（替换唯一未修改初始默认示例，否则追加新标签页）。
+- **AI 助手面板协调**：在设计模式下向右侧 AI 助手面板及输入框拖放文件时，若拖放列表包含有效 `.albl` 文件，则转交主窗口模板打开路径（忽略同批非模板项），避免误入 AI 附件报错或重复触发；仅含图片/参考文件时完整保留既有 AI 附件拖放行为。
+- **安全与不做项**：损坏/高版本/缺失字体继续走 `OpenTemplateFileAsync` 的 fail-closed 拦截、稳定 `AutoLabelErrorCode` 与脱敏提示，拖放本身不写入原文件；不改变 `.albl` 格式，不注册 Windows Shell 扩展/双击关联，不处理命令行启动参数，不新增独立弹窗或视觉浮层。
+
+| 子任务 / 阶段 | 范围与依赖 | 验收与案例 |
+| --- | --- | --- |
+| T2.18-a / 拆解与基线同步 | Terra 拆解，同步 `prd.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`ui-coverage.md`，记录文件 SHA-256 与测试基线 | 文档结构与追溯完整 |
+| T2.18-b / 桌面实现与单元测试 | 依赖 a；新增 `src/AutoLabel.Desktop/Services/TemplateFileDropService.cs`（纯逻辑分类、筛选与规范化），更新 `MainWindow.xaml`、`MainWindow.xaml.cs`、`MainWindow.AiAssistant.cs`，新增 `tests/AutoLabel.Desktop.Tests/TemplateFileDropTests.cs` | `TC-FILE-15`～`TC-FILE-19` 自动化通过，`AutoLabel.Desktop.Tests` 与 `AutoLabel.Core.Tests` 全量回归零退化 |
+| T2.18-c / 独立复核与收口 | 依赖 b；Codex 6.1 Terra (Medium) 独立复核并逐项处置意见、复验，同步 `user-manual.md`（草稿标明实窗待验）、执行记录与状态三件套；登记 Win10/11 实窗拖放与 `TC-E2E-01/02` 待补验边界 | 独立复核通过，文档检查无本任务新增问题 |
+
+**文档同步评估（工作流第 6 节）**：`prd.md`（补充 `REQ-FILE-01` 拖放打开语义）、`ui-coverage.md`（补充 `UI-01`/`UI-02` 关联任务 `T2.18` 并说明纯原生交互无视觉变更）、`task-plan.md`、`test-cases.md`（新增 `TC-FILE-15`～`19`）、`traceability.md`、`executions/exec-2026-12-18-t2-18.md`、`user-manual.md`（新增拖放操作草稿并标明实窗待验）及状态三件套 `status-now.md` → `task-status.md` → `changelog.md` 同步更新；`AGENTS/workflow`、`docs/reference/`、`CONTEXT`、`architecture/ADR`、`sdk-guide`、`deployment-and-migration` 无影响（不改变制度、术语、分层契约、`.albl` 格式、SDK 或部署流程）。
+
+<a id="t2-19"></a>
+## T2.19 状态栏右下角版本号显示与关于弹窗恢复（方案 B，2026-12-18）
+
+**分级与授权**：L3 复杂（变更已确认需求 `REQ-VER-01` 与 `TC-UI-01b` 的无版本展示约定，并恢复独立模态弹窗 `UI-11`）。用户于 2026-12-18 明确确认**方案 B**：在主窗体底部状态栏最右下角恢复可点击版本号显示，并恢复原 `AboutVersionDialog` 弹窗；不恢复窗口标题栏版本号与顶部左侧版本按钮。拆解由 Codex 6.1 Terra (Medium) 完成（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ae5c6167c-5316-407b-8629-3033c2afda93%3Adelegate-task%3At2-19-decompose-terra-01`）。基线 HEAD `1aa70fc`（保护 T2.13～T2.18 未提交改动；修改前文件 SHA-256 见执行记录）。关联 `REQ-VER-01`、`REQ-AUTH-01`、`REQ-AUTH-02`，覆盖页面 `UI-01`、`UI-02`、`UI-11`。
+
+**核心规格与边界**：
+- **状态栏右下角版本入口**：在公共底部状态栏（`MainWindow.xaml`）最右侧恢复 `VersionStatusBtn`，内容取自单一真相源 `AppVersionInfo.GetSnapshot().ShortTag`（2026-12-18 按用户指令去掉 `v` 前缀且大版本从 `0` 开始，当前为 `0.8.0.0`），带悬停提示并在模板设计模式（`UI-02`）与日常打印模式（`UI-01`）均可见、可点击；布局优先保障版本按钮完整宽度，快捷键提示与状态文本在剩余宽度内按 `CharacterEllipsis` 收缩，确保 1120px 最小宽与高 DPI 下不重叠、不截断、可命中。
+- **恢复 `AboutVersionDialog` 弹窗（`UI-11`）**：以历史 `4ee1989^` 版本为基线恢复 `Views/AboutVersionDialog.xaml` 与 `AboutVersionDialog.xaml.cs`，并适配 `T2.17` 工业冷灰分层配色（外壳 `#EFF2F6`、底栏 `#E9EDF3`、所有结构边线 `#C9D2DD`、三张纯白浮起卡片 `#FFFFFF`、主品牌蓝 `#0066CC`）；展示产品名、主版本号（无 `v` 前缀）、文件版本、`.albl` Schema 版本、运行框架、操作系统、核心模块版本（无 `v` 前缀），支持「复制版本信息」剪贴板反馈（成功/失败）与「关闭」按钮，默认居中于 `Owner`。
+- **不做项与保持边界**：不恢复窗口标题栏版本号，不恢复顶部左侧 `AppVersionLogoBtn`（保留静态品牌图标），不改动 `.albl` 格式、渲染、打印、SDK 与 MCP 逻辑（`Directory.Build.props` 大版本按用户指令自 `0` 起算，维持 `Minor == MaxSupportedSchemaVersion` 守卫）。
+
+| 子任务 / 阶段 | 范围与依赖 | 验收与案例 |
+| --- | --- | --- |
+| T2.19-a / 拆解、Stitch 设计与基线同步 | Terra 拆解；在 Stitch 项目 `projects/958565078278369753` 沿用工业冷灰设计系统生成并归档 `UI-11` 原图（含底栏右下角版本入口）；同步 `prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md` | 设计原图落盘、文档与追溯一致 |
+| T2.19-b / 桌面实现与自动化回归 | 依赖 a；恢复并适配 `AboutVersionDialog.xaml/.cs`，更新 `MainWindow.xaml`、`MainWindow.xaml.cs`、`CanvasSnapAndEditingTests.cs` 与 `IndustrialCoolGrayThemeTests.cs` | `TC-UI-01b`、`TC-UI-37/38`、`TC-UI-39`、`TC-UI-40`、`TC-GDS-09` 及 `AutoLabel.Desktop.Tests` / `AutoLabel.Core.Tests` 全量通过 |
+| T2.19-c / 独立复核与收口 | 依赖 b；Codex 6.1 Terra (Medium) 独立复核并逐项处置意见、复验，同步 `user-manual.md` 草稿、执行记录、Token 统计与状态三件套；登记 Win10/11 1120px/四档 DPI 实窗与 `TC-E2E-01/02` 待补验边界 | 独立复核通过、`check-docs.ps1` 通过、待验边界如实标注 |
+
+**文档同步评估（工作流第 6 节）**：`prd.md`（修订 `REQ-VER-01` 及 `T2.11` 交叉表述）、`ui-coverage.md`（新增 `UI-11` 及 Stitch 原图，同步 `UI-01`/`UI-02` 关联）、`task-plan.md`、`test-cases.md`（修订 `TC-UI-01b`/`TC-GDS-09`/`TC-UI-38`，新增 `TC-UI-39`/`TC-UI-40`）、`traceability.md`、`user-manual.md`（补充底栏版本入口与关于弹窗草稿并标明实窗待验）、`executions/exec-2026-12-18-t2-19.md` 及状态三件套 `status-now.md` → `task-status.md` → `changelog.md` 同步更新；`AGENTS/workflow`、`docs/reference/`、`CONTEXT`、`architecture/ADR`、`sdk-guide`、`deployment-and-migration` 无影响（不改变制度、术语、架构分层、`.albl` 格式、SDK 契约或部署迁移）。
+
+<a id="t2-20"></a>
+## T2.20 页面布局与间距动态标尺对齐 BarTender（方案 B，2026-12-18）
+
+**分级与授权**：L3 复杂（重构 `UI-03` 页面设置交互、纸张/模板双向尺寸计算与本机耗材预设持久化，并规划二期多行/方向/形状/打印顺序与 `.btw` 迁移扩展）。用户于 2026-12-18 明确确认**方案 B**，并指定弹窗结构**保持现有「左设置单页卡片 + 右实时预览」双栏布局**（不拆分为左侧 Tab）。拆解由 Codex 6.1 Terra (Medium) 完成（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A7ab2c7e1-0a21-4ffd-94c3-fd5b2025ae9d%3Adelegate-task%3At2-20-decompose-terra-01`）。基线 HEAD `1aa70fc`（保护工作区已有未提交改动；目标文件修改前 SHA-256 见执行记录）。关联 `REQ-DES-01`、`REQ-VAL-01`，覆盖页面 `UI-03`。
+
+### 一期：T2.20-P1（本轮实施，零 `.albl` schema 升版）
+
+**核心规格与边界**：
+- **双向计算公式（单行基准）**：令列数 $n \ge 1$、列间距 $g \ge 0$，纸宽 $W = L + n \cdot w + (n-1)\cdot g + R$，纸高 $H = T + h + B$；反算单张模板宽 $w = (W - L - R - (n-1)\cdot g)/n$，模板高 $h = H - T - B$。行间距 `RowGapMm` 仍保存并在预览示意走纸间隙，不计入一期单行纸高。
+- **手动设置模板大小开关**：默认勾选（改模板/边距/间距计算纸张）；取消勾选时以纸张宽高为输入反算模板宽高，反算 $\le 0$ 或非有限数时明确提示并阻止保存、保留用户输入；切换或连续编辑不产生递归刷新或舍入漂移。纸张输入框与开关为弹窗态，不写入 `.albl` 新字段。
+- **对称边距联动**：默认勾选「上下/左右对称」（下=上、右=左，下/右只读）；打开已有不对称模板时自动关闭且不静默改值；用户手动重开时显式将下/右同步为上/左。
+- **焦点联动动态标尺**：右侧常驻连续卷纸示意（上下渐隐延续 + 微圆角标签轮廓）；聚焦上/下/左/右边距、列间距、行间距、模板宽/高、纸张宽/高或偏移 X/Y 时，绘制延伸线、对向箭头与 mm 徽标（`0 mm` 亦可辨认），底部双行显示 `纸张大小` 与 `模板大小`。单列时列间距禁用并提示，保留原值，恢复多列后生效。
+- **耗材预设持久化**：内置常用热敏预设（`40×30`、`60×40`、`80×50`、`100×60`）+ 本机自定义耗材预设（含名称、单张宽高、列数、列/行间距、四边距）通过 `LocalAppConfigService` 保存/读取/删除，内置项不可删除；预设仅存本机 `config.json`，不嵌入 `.albl`，不触发 schema 升版。
+- **驱动纸张核对保持非阻塞**：沿用 `REQ-VAL-01`，异常仅提示并保留「打开驱动首选项」入口。
+
+| 子任务 / 阶段 | 范围与依赖 | 验收与案例 |
+| --- | --- | --- |
+| T2.20-P1-a / 拆解、Stitch 设计与基线同步 | Terra 拆解；Stitch 更新并归档 `UI-03` 原图（单页卡片 + 卷纸动态标尺）；同步 `prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`（并修正 `TC-UI-18` 非阻塞口径冲突） | 设计原图落盘、文档与追溯一致 |
+| T2.20-P1-b / 核心配置、页面服务与弹窗实现 | 依赖 a；更新 `LocalAppConfigService.cs`（本机耗材预设持久化）、`PageSetupService.cs`（双向计算/反算校验/标尺模型）、`PageSetupDialog.xaml(.cs)`（单页卡片升级 + 连续卷纸与焦点动态标尺 + 预设管理）及 `MainWindow.xaml.cs`（传入配置服务） | 双向计算、对称边距、动态标尺、预设读写与驱动核对全部符合规格；不新增 `.albl` 字段 |
+| T2.20-P1-c / 自动化测试与回归验证 | 依赖 b；新增/扩展 `PageSetupLayoutAndRulerTests.cs`，回归 `PageMarginsUiTests`、`PageSetupAndPaperCheckTests`、`AutoLabel.Desktop.Tests`、`AutoLabel.Core.Tests`、`AutoLabel.Rendering.Tests` | `TC-UI-41`～`TC-UI-47` 及既有回归全量通过；Win10/11 实窗 `TC-UI-48/49` 与 `TC-E2E-01/02` 单独登记待补验 |
+| T2.20-P1-d / 独立复核与收口 | 依赖 c；Codex 6.1 Terra (Medium) 独立复核实际差异与证据，逐项处置并复验，同步 `user-manual.md`、`deployment-and-migration.md`、执行记录、Token 统计与状态三件套 | 独立复核通过、文档检查通过、待验边界如实标注 |
+
+### 二期：T2.20-P2（2026-12-18 实施，按需升版 `.albl` Schema `v9` / `0.9.0.0`）
+
+**分级、拆解与契约**：L3 复杂；拆解由 Codex 6.1 Terra (Medium) 完成（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A7ab2c7e1-0a21-4ffd-94c3-fd5b2025ae9d%3Adelegate-task%3At2-20-p2-decompose-terra-01`）。遵循 `REQ-VER-01`（大版本从 `0` 起算，第二码为 Schema 版本），`Directory.Build.props` 由 `0.8.0.0` 升级至 **`0.9.0.0`**。
+- **模型与 Schema v9**：`PageSetup` 新增 `Rows`（默认 `1`，`≥ 1`）、`Orientation`（`Portrait` / `Landscape`，默认 `Portrait`）、`LabelShape`（`Rectangle` / `RoundedRectangle` / `Ellipse`，默认 `Rectangle`）、`CornerRadiusMm`（默认 `0`，圆角矩形生效且 `0 ≤ r ≤ min(w,h)/2`）、`PrintOrder`（8 种起始角×水平/垂直，默认 `TopLeftHorizontal`）。`TotalPaperHeightMm` 在 `Rows > 1` 时计入 `(Rows - 1) * RowGapMm`；`EffectivePaperWidthMm` / `EffectivePaperHeightMm` 在 `Landscape` 时交换输出宽高。任一二期字段非默认时按需升至 **Schema `v9`**，未启用保持 v1～v8，`> 9` 及非法枚举/数值 fail-closed 拒绝。同步扩展 `LabelMediaPreset` 可选二期字段（向下兼容旧 `config.json`）。
+- **分页、旋转、形状与三通道打印**：`PrintPipeline` 按 `Rows × Columns` 打包物理页，末页空位留白；`SkiaLabelRenderer.ComputeRowPixelSize` / `RenderRow` 统一支持多行网格、8 种 `PrintOrder` 槽位映射与 `Landscape` 整页顺时针 `90°` 旋转（各后端仅旋转一次）；TSPL 区分单行 `RowGapMm` 与多行整页 `GAP`；ZPL 原生指令路径在启用二期多行/旋转/非默认顺序时安全走高保真光栅输出确保零双重旋转与精确对齐；`LabelValidator` 对圆角矩形/椭圆执行保守元素越界校验（越界返回 `TextOverflow`），辅助轮廓不进入 1bpp 打印输出。
+- **`.btw` 只读迁移**：`BtwXmlMigrationAnalyzer` 与迁移服务尝试提取 `Rows`/`Columns`/`Margins`/`Gaps`/`Orientation`/`Shape`，缺失或不明确时保留安全默认并登记明确迁移提示，原 `.btw` 只读不变。
+- **UI-03 与画布**：保持单页 5 卡片 + 右侧实时预览；新增行数、方向、形状/圆角半径、8 种打印顺序，右侧预览展示多行网格（大网格截断提示）、形状轮廓、填充序号与全焦点动态标尺；主画布同步展示圆角/椭圆裁切辅助轮廓。
+
+| 子任务 / 阶段 | 范围与依赖 | 验收与案例 |
+| --- | --- | --- |
+| T2.20-P2-a / 拆解、Stitch 设计与基线同步 | Terra 拆解；Stitch 更新并归档二期 `UI-03` 原图；同步 `prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md` | 设计原图落盘、契约与案例基线齐全 |
+| T2.20-P2-b / Core 模型、v9 存储、校验与迁移 | 依赖 a；更新 `Directory.Build.props`（`0.9.0.0`）、`TemplateModels.cs`、`AlblTemplateRepository.cs`、`LabelValidator.cs`、`LocalAppConfigService.cs`、`BtwXmlMigrationAnalyzer.cs` | `TC-PAGE-03`～`05`、`TC-PAGE-08`、`TC-PAGE-09` 通过 |
+| T2.20-P2-c / 渲染、三通道打印与 SDK 适配 | 依赖 b；更新 `SkiaLabelRenderer.cs`、`PrintPipeline.cs`、`ZplCommandGenerator.cs`、`TsplCommandGenerator.cs`、`WindowsDriverPrintBackend.cs`、`AutoLabelClient.cs` | `TC-PAGE-06`、`TC-PAGE-07` 通过，203/300 DPI 1bpp 零退化 |
+| T2.20-P2-d / 桌面 UI-03、画布形状与自动化测试 | 依赖 b、c；更新 `PageSetupService.cs`、`PageSetupDialog.xaml(.cs)`、`MainWindow.xaml.cs` 及测试套件 | `TC-UI-50`～`52` 与全量回归通过 |
+| T2.20-P2-e / 独立复核与收口 | 依赖 d；Codex 6.1 Terra (Medium) 独立复核，同步手册、SDK/部署文档、执行记录与状态三件套；登记 Win10/11 实窗 `TC-UI-53` 与实机打印待补验边界 | 独立复核通过、`check-docs.ps1` 无新增问题 |
+
+**文档同步评估（工作流第 6 节，一期 T2.20-P1）**：`prd.md`（更新 `REQ-DES-01`）、`ui-coverage.md`（更新 `UI-03` Stitch 原图与说明）、`task-plan.md`、`test-cases.md`（修正 `TC-UI-18` 并新增 `TC-UI-41`～`49`）、`traceability.md`、`executions/exec-2026-12-18-t2-20-p1.md`、`user-manual.md`（草稿同步并单列实窗待验）、`deployment-and-migration.md`（补充 `config.json` 自定义耗材预设兼容说明）及状态三件套 `status-now.md` → `task-status.md` → `changelog.md` 同步更新；`AGENTS/workflow`、`docs/reference/`、`CONTEXT`、`architecture/ADR`、`sdk-guide` 无影响（不改变协作制度、术语体系、架构分层、`.albl` schema 或 SDK 契约）。
+
+<a id="t2-5-p2"></a>
+### T2.5-P2 纸张与底纸四边距（上/下/左/右）及总纸张尺寸联动（2026-12-18，已实现与 R7 独立复核通过，待实机复验）
+
+- **来源、分级与授权**：L3 复杂任务（跨 `.albl` Schema v8 / `1.8.0.0` 版本联动、光栅/ZPL/TSPL/GDI/SDK 全链路尺寸对齐及 `UI-03` 页面设置）。用户于 2026-12-18 对照 BarTender `82×53 mm` 纸张 / `80×50 mm` 模板（上下 `1.5 mm`、左右 `1.0 mm` 底纸边距）后明确确认按产品级方案落地。拆解与独立复核由 **Codex 6.1 Terra (Medium)** 负责（R7 终审软件侧 **通过**），实现由主线 **Gemini 4 Neon (Medium)** 负责。
+- **核心边界与验收**：
+  1. `PageSetup` 新增非负有限 `MarginLeftMm`/`MarginRightMm`/`MarginTopMm`/`MarginBottomMm`（默认 `0`）与 `TotalPaperWidthMm`/`TotalPaperHeightMm`/`HasNonZeroMargins`/`Clone()`；非零边距按需升至 **Schema v8** 并同步 `Directory.Build.props` 至 **`1.8.0.0`**（`REQ-VER-01`），零边距旧模板维持 v1～v7 零漂移，高版本与损坏输入 fail-closed。
+  2. 抽离 `SkiaLabelRenderer.ComputeRowPixelSize(PageSetup, int)` 统一计算含四边距与多列末列取整兜底像素尺寸，确保 `RenderRow` 位图与 `ZplCommandGenerator`（`GenerateJob` / `GenerateFullFidelityJob`）`^PW` 严格一致；`RenderLabel` 保持单张模板尺寸；TSPL `SIZE`、GDI `ResolvePaperSize` 与 SDK `AutoLabelClient` 同步对齐总纸张尺寸；ZPL 全保真通道与 BarTender 实测对齐（无 `^LS0`、无 `^LL`）。
+  3. Stitch `UI-03` 原图已归档至 [UI-03-page-setup.png](../design/ui/UI-03-page-setup.png)；`PageSetupService.EvaluateDriverPaperMatch` 与桌面规格显示统一按总纸张尺寸核对。
+- **案例与回归**：`TC-PAGE-01`、`TC-PAGE-02`；回归 `Core.Tests`（113/113）、`Rendering.Tests`（77/77）、`Desktop.Tests`（216/216 含 `PageMarginsUiTests` 2/2）、`Sdk.Net472Tests` x64 & x86（各 24/24，216 图 SHA-256 零漂移）；**Zebra ZT410 (300 dpi)** 实机对比待用户实机复验。
+- **文档同步评估**：`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`executions/exec-2026-12-18-t2-5-p2.md` 及状态三件套已同步；`AGENTS/workflow`、`docs/reference/`、`CONTEXT`、`architecture/ADR`、`sdk-guide` 无影响（不改变既有分层与公共 SDK 签名；不触碰并行任务 `T2.20-P1` 正在编辑的 `AutoLabel.Desktop` 文件）。
+
+#### P0 纵向单排 ZPL 上边距（2026-12-18，L3，用户已确认）
+
+依据用户「先按P0实施」及 Terra 拆解 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A6548adc9-e0f9-4c5d-8fed-94ad06f8928b%3Adelegate-task%3A8026c04a-3f89-40ba-869e-b423c71db766`。依赖 R8、显式上边距和设备 DPI。先按 TC-PAGE-02 复现，再由 Neon 修正两个生成入口共享的 Y 计算和必要的高度保护，Terra 独立回归。验收 47→65、底边 587→605，X、多排、横向及其他通道不变。最后单独实测 ZT410。
+
+#### P1–P3 打印几何与预览（2026-12-18，L3，用户已确认）
+
+用户选择「p1-P3 继续 P4 取消」，并明确确认 P3 两项规则：① 预览发现内容进入设备不可打印区时**高亮风险区域并提示，允许继续打印**；② 设备无法提供可靠的可打印区域时**只显示纸张和标签边界，不额外提示**。前期由 Codex 6.1 Terra Medium 完成拆解（`2245d8e7-a574-4e9a-9b9e-7c81027f9388`），后续因 Terra 明确提示额度耗尽（`hit your usage limit... try again at 6:35 PM`），按 [AGENTS.md](../../AGENTS.md#model-roles) 自动由 **Gemini 4 Carbon（Medium）** 接续协调与独立复核监督，开发实现由 **Gemini 4 Neon（Medium）** 执行。沿用 `REQ-DES-01`、`REQ-ACC-01`、`REQ-PRT-04/05`、`REQ-VAL-01`，保留 P0 行为与模板内校准，不新增按打印机保存偏移（P4 已取消）。
+
+1. **P1（组合基线）**：依赖现有页面布局与 P0。已在 `AutoLabel.Rendering.Tests` 补齐 `TC-PAGE-07` 非对称四边距、`2×3`、行列间距、校准与驱动物理偏移在 `203/300 DPI` 下的 GDI/TSPL/ZPL 首末槽墨点、旋转次数与末页空槽验证（`22f3fbd1-267b-4e13-a909-cb32f3df6b70`，`97/97` 通过），回归 `TC-PAGE-01/02/03/06`。
+2. **P2（统一页面几何模型）**：以 P1 为保护，在 `AutoLabel.Core.Models` 新增共享 `PageLayoutGeometry`，统一封装旋转后有效四边距（0° 与顺时针 90°）、含末行/末列防 1px 裁切的整页纸张与标签网格尺寸、各槽位与元素在整页纸张中的变换矩形及可靠不可打印区风险评估；由 `SkiaLabelRenderer`、GDI、ZPL、TSPL、SDK 与桌面预览共同复用，保留 GDI 设备原点、ZPL 显式边距/硬件偏移补偿（同时统一 `ZplCommandGenerator` 在多行与横向 `PHYSICALOFFSETY = 0` 时与单排/横向的边距补偿逻辑，以 P1/P0 测试为准不破坏既有契约）及 TSPL 页内间距与 `GAP` 语义，避免重复旋转、偏移或缩放。验收 `TC-PAGE-10` 及 `TC-PAGE-01/02/03/06/07`、`net472` x64/x86，实机另验。
+3. **P3（Stitch 设计、预览几何对齐与不可打印区风险提示）**：依赖 P2 与 Stitch 项目 `projects/958565078278369753`（设计系统 `assets/d1383cc39e114a84b304d636321230ab`）。先通过 Stitch 更新并归档 `UI-05`（[UI-05-serial-preview.png](../design/ui/UI-05-serial-preview.png)）与 `UI-03`（[UI-03-page-setup.png](../design/ui/UI-03-page-setup.png)）及 `ui-coverage.md`，再在 `SerialPreviewWindow`（`UI-05`）与 `PageSetupDialog`（`UI-03`）复用 `PageLayoutGeometry` 渲染整页纸张与标签边界：当设备上报可靠不可打印区域且内容进入风险区时高亮风险带并展示非阻塞提示（允许继续保存与打印）；无法取得可靠可打印区时仅显示纸张和标签边界，不额外提示；预览绝不推进模板流水号进度。验收 `TC-UI-57`（WPF STA 自动化），Win10/11 实窗与实机 `TC-UI-58` 及独立整体 `TC-E2E-01/02` 单独登记。
+
+<a id="t2-21"></a>
+## T2.21 方向键精准微调与焦点路由优化（2026-12-18）
+
+**分级与授权**：L2 标准任务（单模块 `AutoLabel.Desktop` 键盘交互优化，风险低、范围清晰，无需改变 `.albl` Schema、SDK 契约、打印输出或跨模块架构）。拆解由 Codex 6.1 Terra (Medium) 完成（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A1dbf5e9a-c7e6-4f44-b642-30741e2a3271%3Adelegate-task%3At2-21-decompose-terra-01`）。基线 HEAD `1aa70fc`（保护工作区已有未提交改动；目标文件修改前 SHA-256 见执行记录）。关联 `REQ-DES-03`、`REQ-AUTH-01`、`REQ-AUTH-02`，覆盖页面 `UI-02`、`UI-01`。
+
+**核心规格与边界**：
+- **两档移动步长**：`UI-02` 设计模式下，普通方向键（`↑`/`↓`/`←`/`→`）每次移动 **`1.0 mm`**，`Shift + 方向键` 每次精细移动 **`0.1 mm`**；支持单选与多选整体平移，实时更新画布预览、选框/标尺叠层、对象树坐标、属性面板 `X/Y` 与状态栏反馈，并记录单步 `Ctrl+Z` / `Ctrl+Y` 撤销重做。
+- **隧道拦截与防重复触发**：在窗口 `PreviewKeyDown` 阶段仅拦截符合条件的方向键并置 `e.Handled = true`，彻底解决焦点在画布、`ScrollViewer` 滚动区或工具栏按钮时方向键被 WPF 滚动条或焦点导航消费的问题；移除冒泡 `KeyDown` 中的重复方向键微调分支，避免单次按键重复移动或绕过焦点排除。
+- **焦点与模式保护**：当焦点在列表选择器（`ElementsTreeList`、`DataSourcesList`、`PropSegmentsList` 等及其子项）时放行方向键以保留上下键导航；当焦点在文本输入控件（属性面板输入框、内联文本编辑框、AI 输入框、`PasswordBox`）、`ComboBox`（含展开态与鼠标捕获态）、`Slider`、打开的 `Popup`/菜单（`FileMenuPopup`、`ShapePickerPopup`、`CanvasContextMenu`、`ElementsTreeContextMenu` 或任意独立视觉树弹窗/菜单内）、处于拖拽/缩放/拖拽绘制/测距交互中、无选中元素、存在其他修饰键（`Ctrl`/`Alt`）或处于 `UI-01` 日常打印只读模式时，均不触发元素移动。
+
+| 子任务 / 阶段 | 范围与依赖 | 验收与案例 |
+| --- | --- | --- |
+| T2.21-a / 拆解与基线同步 | Terra 只读拆解；主线同步 `prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md` | 需求、案例 `TC-UI-54`～`56` 与双向追溯一致 |
+| T2.21-b / 桌面实现与自动化回归 | 依赖 a；修改 `src/AutoLabel.Desktop/MainWindow.xaml`、`src/AutoLabel.Desktop/MainWindow.xaml.cs` 及 `tests/AutoLabel.Desktop.Tests/CanvasSnapAndEditingTests.cs` | `TC-UI-54`、`TC-UI-55` 及 `AutoLabel.Desktop.Tests` 全量回归通过 |
+| T2.21-c / 独立复核与收口 | 依赖 b；原计划由 Codex 6.1 Terra (Medium) 独立复核，因 Terra 明确回报额度不足按约定降级由 Gemini 4 Carbon (Medium) 执行 R1/R2 独立复核并逐项处置意见、复验，同步 `user-manual.md` 草稿、`exec-2026-12-18-t2-21.md`、Token 统计与状态三件套；登记 Win10/11 实窗 `TC-UI-56` 与 `TC-E2E-01/02` 待补验边界 | 独立复核通过、`check-docs.ps1` 通过、待验边界如实标注 |
+
+**文档同步评估（工作流第 6 节）**：`prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿同步并单列实窗待验）、`executions/exec-2026-12-18-t2-21.md` 及状态三件套 `status-now.md` → `task-status.md` → `changelog.md` 同步更新；`AGENTS/workflow`、`docs/reference/`、`CONTEXT`、`architecture/ADR`、`sdk-guide`、`deployment-and-migration` 无影响（不改变协作制度、原始资料、术语、架构分层、`.albl` 格式、SDK 契约或部署迁移）。
+
+<a id="t2-22"></a>
+## T2.22 文本属性 P0 对标 BarTender（L3，方案已确认，2026-12-18）
+
+**分级与授权**：L3 复杂任务（跨 Core 领域模型、`.albl` Schema 按需升版 `v10`、4 码版本号 `0.10.0.0`、Skia 1bpp 排版/Auto Fit/反白/边框渲染、`LabelValidator` 溢出与参数拦截、ZPL/TSPL/GDI 三打印后端、`UI-08` 属性窗五分类重构、MCP/AI Patch 契约及 SDK 双目标兼容）。用户已在主线程（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/b0b9bd04-7eab-4677-9ba0-032ed97805c6`）明确确认按推荐方案实施 P0 范围，且主线已通过 Stitch 项目 `projects/958565078278369753`（统一设计系统 `assets/d1383cc39e114a84b304d636321230ab`）生成并归档 `UI-08` 文本属性页设计原图 `screens/c1095e16a3cd414c9de9b2a8b825fe19`（[UI-08-text-properties.png](../design/ui/UI-08-text-properties.png)）。
+**模型分工与额度降级记录**：2026-12-18 主线优先委派 `Codex 6.1 Terra (Medium)` 执行拆解时服务明确报告 usage limit 额度不足，按 [AGENTS.md 模型分工](../../AGENTS.md#model-roles) 预授权启用 **Gemini 4 Carbon（Medium）**（`gemini-4-carbon`）完成本次任务拆解与案例基线补齐；开发实现委派 **Gemini 4 Neon（Medium）**（`gemini-4-neon`），独立复核与实现分离委派（下一次复核委派仍优先尝试 `Codex 6.1 Terra (Medium)`）。基线 HEAD `1aa70fc`（工作区含前序任务未提交改动，实施时采用 `shared` 串行保护既有改动，严禁回退其他任务文件）。关联需求：`REQ-DES-02`、`REQ-DES-03`、`REQ-VAL-02`、`REQ-VAL-03`、`REQ-FILE-01`、`REQ-FILE-04`、`REQ-VER-01`、`REQ-ACC-01`、`REQ-SDK-01`、`REQ-SDK-05`、`REQ-MCP-01`、`REQ-MCP-02`、`REQ-AI-02`；关联页面：`UI-08`、`UI-02`、`UI-06`（及 `UI-01` 只读边界、`UI-11` 版本展示联动）。
+
+### T2.22 已确认 P0 规格、Schema v10 与 `0.10.0.0` 兼容规则
+
+1. **领域模型与默认零漂移序列化（`AutoLabel.Core/Models/LabelElements.cs`）**：
+   - 新增枚举 `TextVerticalAlignment`（`Top = 0`、`Center = 1`、`Bottom = 2`）与 `TextAutoFitMode`（`None = 0`、`ShrinkFontSize = 1`、`ShrinkScaleX = 2`、`ShrinkFontSizeThenScaleX = 3`）。
+   - `TextElement` 新增 14 个 P0 属性，**默认值在 JSON 写出时全部省略**（布尔/0/默认枚举使用 `[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]`；可空下限使用 `WhenWritingNull`；默认 `100.0` 的 `FontScaleXPercent` 采用私有可空后备字段 + `[JsonPropertyName("fontScaleXPercent")]` `WhenWritingNull` 模式，且当赋入 `NaN`/`Infinity` 或越界值时原样保留后备值以便 `LabelValidator` 捕获非法输入）：
+     - **字体增强**：`IsUnderline`（默认 `false`）、`IsStrikethrough`（默认 `false`）、`FontScaleXPercent`（默认 `100.0`，合法范围 `25.0`~`400.0`）、`LetterSpacingMm`（默认 `0.0`，合法范围 `-5.0`~`20.0`）、`InvertColors`（黑底白字反白，默认 `false`）。
+     - **文本格式与 Auto Fit**：`VerticalAlignment`（默认 `Top`）、`AutoFitMode`（默认 `None`）、`AutoFitMinFontSizePt`（`double?`，默认 `null` 表示渲染收敛采用内置最小字号 `4.0 pt`，若设定 `FontSizePt < 4.0` 则有效下限取 `FontSizePt`；显式设值须 `> 0` 且 `≤ FontSizePt`）、`AutoFitMinScaleXPercent`（`double?`，默认 `null` 表示采用内置最小比例 `25.0%`；显式设值须在 `25.0`~`100.0` 且 `≤ FontScaleXPercent`）。
+     - **文本 1bpp 边框（对齐 `BarcodeElement` 边框字段）**：`BorderEnabled`（默认 `false`）、`BorderWidthMm`（默认 `0.0`）、`BorderDashStyle`（`ShapeDashStyle`，默认 `Solid`）、`BorderCornerRadiusMm`（默认 `0.0`）、`BorderPaddingMm`（默认 `0.0`）。
+   - 新增只读计算属性 `[JsonIgnore] public bool UsesTextFormattingP0Features`：任一上述属性偏离默认值（含 `NaN`/`Infinity` 异常值或显式设置了 `AutoFitMinFontSizePt`/`AutoFitMinScaleXPercent`）时返回 `true`。
+2. **Schema 按需升版 `v10` 与 4 码版本号 `0.10.0.0`（`TemplateModels.cs`、`AlblTemplateRepository.cs`、`Directory.Build.props`）**：
+   - `TemplateManifest.TextFormattingP0SchemaVersion = 10`，`TemplateManifest.MaxSupportedSchemaVersion = TextFormattingP0SchemaVersion`（`10`）。
+   - `TemplateManifest.ComputeRequiredSchemaVersion`：当模板包含 `TextElement` 且 `UsesTextFormattingP0Features == true` 时，`requiredVersion = Math.Max(requiredVersion, TextFormattingP0SchemaVersion)`。
+   - **向下/向上兼容铁律**：未启用 T2.22 新特性的模板继续按既有特性计算为 `v1`~`v9`（不强制升版、不污染 JSON 字段、完整保留 `LastManualValues` 与 `SerialProgressMap`）；启用新特性的模板写入 `schemaVersion = 10`；旧版软件（`MaxSupportedSchemaVersion ≤ 9`）读取 `v10`、或新版软件读取 `v11+` / `manifest` 与 `template` 版本不一致 / 损坏包时，一律 fail-closed 拒绝（`TemplateVersionUnsupported` / `TemplateCorrupted`）。
+   - `Directory.Build.props` 的 `<VersionPrefix>` 由 `0.9.0.0` 升级至 **`0.10.0.0`**（严格满足 `REQ-VER-01`：`Major = 0`，`Minor == TemplateManifest.MaxSupportedSchemaVersion == 10`），同步核对版本守卫测试与 `UI-11` 状态栏默认占位/快照断言。
+3. **参数校验与 Auto Fit 下限溢出拦截（`LabelValidator.cs`、`TextLayoutEngine.cs`）**：
+   - `LabelValidator` 新增 `ValidateTextElementParameters(TextElement, int effectiveDpi, ValidationResult)`：校验 `Rotation`、`Alignment`、`VerticalAlignment`、`AutoFitMode`、`BorderDashStyle` 枚举合法性，校验 `FontFamily` 非空、`FontSizePt > 0`、`LineSpacing > 0`、`FontScaleXPercent ∈ [25, 400]`、`LetterSpacingMm ∈ [-5, 20]`、`AutoFitMinFontSizePt`（非空时 `> 0` 且 `≤ FontSizePt`）、`AutoFitMinScaleXPercent`（非空时 `∈ [25, 100]` 且 `≤ FontScaleXPercent`）、`BorderWidthMm ≥ 0`（`BorderEnabled` 时须 `> 0`）、`BorderPaddingMm ≥ 0`、`0 ≤ BorderCornerRadiusMm ≤ min(WidthMm, HeightMm)/2`；越界或非有限数统一返回 `AutoLabelErrorCode.TemplateCorrupted`（携带 `elementId`）。
+   - 当边框线宽 + 内边距将有效文本内容区压缩至 `≤ 0`（毫米或目标 DPI 像素 `contentW ≤ 0 || contentH ≤ 0`）时，`LabelValidator` 直接返回 `AutoLabelErrorCode.TextOverflow`（携带 `elementId`）。
+   - 为保持 `AutoLabel.Core` 纯 `netstandard2.0` 无 `SkiaSharp` 依赖且同时满足「触及下限仍溢出时由 `LabelValidator` 返回 `TextOverflow` 拦截」，在 `AutoLabel.Core.Validation` 提供可选文本排版溢出评估委托/接口（如 `ITextOverflowEvaluator` 或 `LabelValidator` 可选构造委托，由 `AutoLabel.Rendering` 基于 `TextLayoutEngine` 实现并在 `PrintPipeline`、`AutoLabelClient`、`McpLabelToolDispatcher`、`AiLabelAssistantService` 及桌面校验服务中注入），使 `LabelValidator.ValidateBeforeExpand` 与 `SkiaLabelRenderer.DrawText` 对静态/展开后文本共享完全一致的 Auto Fit 收敛与 `TextOverflow` 判定。
+4. **1:1 DPI 像素对齐、Auto Fit 收敛与绘制顺序（`TextLayoutEngine.cs`、`SkiaLabelRenderer.cs`、`ZplCommandGenerator.cs`）**：
+   - **有效内容框**：按目标 DPI 用 `MmToDots` 计算 `borderStrokePx = BorderEnabled ? Math.Max(1, MmToDots(BorderWidthMm, dpi)) : 0`、`paddingPx = BorderPaddingMm > 0 ? Math.Max(0, MmToDots(BorderPaddingMm, dpi)) : 0`、`insetPx = borderStrokePx + paddingPx`，有效内容区为 `(contentLeft = insetPx, contentTop = insetPx, contentW = drawW - 2*insetPx, contentH = drawH - 2*insetPx)`。
+   - **字宽缩放与字距测量**：`paint.TextScaleX = (float)(scaleXPercent / 100.0)`；`letterSpacingPx = (float)(LetterSpacingMm / 25.4 * dpi)`；断行、行宽测量与逐字绘制均按 Unicode 文本元素（`StringInfo` / 代理对安全切分）计入 `(字元数 - 1) * letterSpacingPx`（单字或空行不加字距），确保自动换行、水平左/中/右对齐、溢出边界与 `CanvasMeasurementRulerService` 墨迹标尺完全一致。
+   - **Auto Fit 算法**：`None` 按原参数单次排版；`ShrinkFontSize` 在 `[minFontPt, FontSizePt]` 二分/步进求不溢出的最大字号；`ShrinkScaleX` 在 `[minScaleX, FontScaleXPercent]` 二分/步进求不溢出的最大水平比例；`ShrinkFontSizeThenScaleX` 先缩字号至 `minFontPt`，若仍超框再固定 `minFontPt` 缩 `scaleXPercent` 至 `minScaleX`；触及下限仍超框则置 `IsOverflow = true`。
+   - **固定绘制顺序与 1bpp 纯黑白红线**：① **边框外框**（若 `BorderEnabled`，复用 1bpp `ShapeGeometryBuilder.CreateDashEffect` + 圆角路径，`IsAntialias = false`，纯黑描边）→ ② **内边距**（保留 `paddingPx` 纯白隔离带）→ ③ **反白黑底填充**（若 `InvertColors`，在有效内容区 `[contentLeft, contentTop, contentW, contentH]` 填充纯黑底；圆角大于 `insetPx` 时内缩圆角防外溢）→ ④ **1bpp 文本及下划线/删除线**（按 `VerticalAlignment` 计算起始基线，`InvertColors` 时用纯白否则纯黑绘制文字、整数像素厚度的下划线与删除线，最终 `Print1bpp` 经 `BinarizeInPlace` 保证零灰阶）。
+   - **ZPL / TSPL / GDI 一致性**：`WindowsDriverPrintBackend` 与 `TsplCommandGenerator` 已统一走 `SkiaLabelRenderer.RenderRow`；`ZplCommandGenerator.GenerateJob` 检测到模板含 `TextElement.UsesTextFormattingP0Features` 时自动委托 `GenerateFullFidelityJob`（1bpp `^GFA` 光栅），防止旧 `^A0` 指令丢失文本边框、反白、字距、下划线/删除线或 Auto Fit。
+
+### T2.22 模块拆解与实施阶段
+
+| 子项 / 阶段 | 所属模块与依赖 | 授权实施范围与交付物 | 验收条件与对应案例 |
+| --- | --- | --- | --- |
+| **T2.22-a** / 基线与设计同步 | 文档基线 + Stitch `UI-08`；无代码依赖 | Carbon 完成 `prd.md`、`task-plan.md`、`test-cases.md`、`traceability.md` 同步；主线已完成 Stitch `UI-08` 文本页设计原图落盘与 `ui-coverage.md` 登记 | `TC-TXT-01`~`10` 正反例、回归与双向追溯齐全；`check-docs.ps1` 无 `T2.22` 相关诊断错误 |
+| **T2.22-b** / Core 模型、v10 版本与校验 | `AutoLabel.Core`、`Directory.Build.props`；依赖 T2.22-a、T2.20-P2（v9 基线） | `Directory.Build.props` 升至 `0.10.0.0`；`LabelElements.cs` 扩展 `TextElement` 与枚举；`TemplateModels.cs` 按需升版 `v10`；`LabelValidator.cs` 新增文本参数校验、内容区坍缩拦截与可选文本排版溢出评估接口；更新版本守卫测试 | `TC-TXT-01`、`TC-TXT-02` 通过；`v1`~`v9` 旧模板零漂移，`v10` 按需触发，`v11+`/损坏/非法参数 fail-closed；`Minor == 10` 守卫通过 |
+| **T2.22-c** / 渲染、Auto Fit、边框反白与打印/SDK | `AutoLabel.Rendering`、`AutoLabel.Printing`、`AutoLabel.Sdk`；依赖 T2.22-b | `TextLayoutEngine.cs` 支持字宽缩放、字距、垂直对齐与 4 种 `TextAutoFitMode` 收敛；`SkiaLabelRenderer.cs` 实现「外框→内边距→反白黑底→1bpp 文本+下划线/删除线」及 4 向旋转；`ZplCommandGenerator.cs` P0 文本特性委托全保真 1bpp `^GFA`；在 `PrintPipeline` / `AutoLabelClient` 接入文本溢出校验器；验证 `net472`(x86/x64) + `net10.0` | `TC-TXT-03`、`TC-TXT-04`、`TC-TXT-05`、`TC-TXT-06`、`TC-TXT-08` 通过；203/300 DPI 纯 1bpp 零灰阶，GDI/TSPL/ZPL 与 SDK 双目标输出一致 |
+| **T2.22-d** / UI-08 文本属性页与快速检查器 | `AutoLabel.Desktop`；依赖 T2.22-b/c 及 Stitch `UI-08` 原图 | 按 Stitch 原图重构 `ElementPropertiesDialog.xaml(.cs)` 文本左导航为「字体」「文本格式」「边框」「位置与旋转」「数据源（N）」五页，扩展 `ElementPropertyService.cs` 及 `MainWindow.xaml(.cs)` 快捷格式栏/右侧快速检查器常用项；实时更新画布与标尺、单步 `Ctrl+Z`/`Ctrl+Y` 撤销重做、`UI-01` 日常打印只读守卫 | `TC-TXT-07` 自动化通过；`Desktop.Tests` 既有回归全绿；Win10/11 四档 DPI 实窗登记 `TC-TXT-09` |
+| **T2.22-e** / MCP 与 AI 编辑契约同步 | `AutoLabel.Core/Editing`、`AutoLabel.Mcp`、`AutoLabel.Ai`；依赖 T2.22-b/c | `LabelSchemaBuilder.cs`、`TemplateEditingHelper.cs`（`TextElementPatchProperties` 与 `ApplyPatch` 增量合并）、`McpToolSchemas.cs`、`McpLabelToolDispatcher.cs` 与 `AiLabelAssistantService.cs` 同步全部 14 项文本 P0 字段与新枚举，严格拦截未知字段与越界值 | `TC-TXT-08`（MCP/AI 部分）通过；`create_label` / `update_label` / `get_label_schema` / AI Patch 往返无损且保护运行态 |
+| **T2.22-f** / 独立复核、手册同步与验收收口 | 全仓验证与文档；依赖 T2.22-b~e | 执行全仓 Release 编译与 `Core`/`Rendering`/`Desktop`/`Mcp`/`Ai`/`Sdk.Net472`(x64&x86) 自动化回归；同步 `architecture.md`、`user-manual.md`、`sdk-guide.md`、`deployment-and-migration.md` 草稿；提交独立复核（优先 `Codex 6.1 Terra Medium`）并逐项闭环复验；主线按序回写执行记录与状态三件套 | 自动化案例全部通过、独立复核收口、`check-docs.ps1` 无本任务问题；实窗 `TC-TXT-09`、实机 `TC-TXT-10` 与整体 `TC-E2E-01/02` 按实际环境如实分列 |
+
+### T2.22 文档同步评估矩阵（工作流第 6 节，开发前登记）
+
+| 核对项 | 当前状态 | 范围、理由或后续恢复条件 |
+| --- | --- | --- |
+| AGENTS.md / workflow、docs/reference/、CONTEXT | 无影响 | 未改变协作制度、原始参考归档或核心业务术语定义 |
+| PRD | 已同步 | 已更新 `REQ-DES-02`、`REQ-VAL-02`、`REQ-VAL-03`、`REQ-VER-01` 并新增 `T2.22` 文本属性 P0 规格章节 |
+| ui-coverage / Stitch | 已同步 | 主线已在 Stitch 生成并归档 [UI-08-text-properties.png](../design/ui/UI-08-text-properties.png)（`screens/c1095e16a3cd414c9de9b2a8b825fe19`）并更新 `ui-coverage.md` |
+| task-plan、test-cases、traceability | 已同步 | 本次拆解已补齐 `T2.22`（`T2.22-a`~`f`）、`TC-TXT-01`~`10` 与需求双向追溯映射 |
+| architecture / ADR | 已同步 | 已在 `docs/design/architecture.md` 补充 `T2.22` 领域模型、Schema `v10`/`0.10.0.0`、`ITextOverflowEvaluator` 与 1bpp 绘制顺序架构说明 |
+| user-manual / sdk-guide / deployment-and-migration | 已同步 | 已在三本交付手册草稿补充 `UI-08` 五分类页操作、`0.10.0.0`/Schema `v10` 契约及旧版拒绝边界，单列 `TC-TXT-09/10` 实窗/实机待验 |
+| executions、status-now、task-status、changelog | 已同步 | 已归档 `docs/testing/executions/exec-2026-12-18-t2-22.md` 并按序回写全局状态三件套 |

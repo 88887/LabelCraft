@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using AutoLabel.Ai.Client;
 using AutoLabel.Ai.Models;
 using AutoLabel.Core.Batch;
@@ -446,13 +447,28 @@ namespace AutoLabel.Desktop.Tests
         private sealed class StubAiChatClient : IAiChatClient
         {
             private readonly string _responseContent;
+            public int SendCallCount { get; private set; }
+            public AiChatRequest? LastRequest { get; private set; }
+
             public StubAiChatClient(string responseContent) => _responseContent = responseContent;
 
-            public Task<AiChatResponse> SendChatAsync(AiChatRequest request, AiAssistantSettings settings, CancellationToken ct = default) =>
-                Task.FromResult(new AiChatResponse { Succeeded = true, Content = _responseContent });
+            public Task<AiChatResponse> SendChatAsync(AiChatRequest request, AiAssistantSettings settings, CancellationToken ct = default)
+            {
+                SendCallCount++;
+                LastRequest = request;
+                return Task.FromResult(new AiChatResponse { Succeeded = true, Content = _responseContent });
+            }
 
             public Task<AiConnectionTestResult> TestConnectionAsync(AiAssistantSettings settings, CancellationToken ct = default) =>
                 Task.FromResult(new AiConnectionTestResult { Succeeded = true, Message = "OK" });
+        }
+
+        private sealed class TestPresentationSource : PresentationSource
+        {
+            private Visual? _rootVisual;
+            public override Visual? RootVisual { get => _rootVisual; set => _rootVisual = value; }
+            public override bool IsDisposed => false;
+            protected override CompositionTarget? GetCompositionTargetCore() => null;
         }
 
         [Fact]
@@ -494,6 +510,157 @@ namespace AutoLabel.Desktop.Tests
             finally
             {
                 try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        [Fact]
+        public void AiPromptInputBox_TopAlignedCaret_AndShiftEnterInsertsNewLine()
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "AutoLabelDesktopAiPromptNewLine_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                RunOnSta(() =>
+                {
+                    var backend = new FakePrintBackend();
+                    var win = CreateWindow(tempDir, backend);
+                    try
+                    {
+                        // Load FluentLight.xaml theme dictionary so real TextBox ControlTemplate & Triggers apply in headless STA
+                        var themeDict = new ResourceDictionary
+                        {
+                            Source = new Uri("pack://application:,,,/AutoLabel.Desktop;component/Themes/FluentLight.xaml", UriKind.Absolute)
+                        };
+                        win.Resources.MergedDictionaries.Add(themeDict);
+
+                        win.SetAiAssistantPanelExpanded(true);
+                        var promptBox = Assert.IsType<TextBox>(win.FindName("AiPromptInputBox"));
+                        var singleLineBox = Assert.IsType<TextBox>(win.FindName("PropXBox"));
+
+                        // Verify top-aligned multiline configuration
+                        Assert.True(promptBox.AcceptsReturn);
+                        Assert.Equal(TextWrapping.Wrap, promptBox.TextWrapping);
+                        Assert.Equal(VerticalAlignment.Top, promptBox.VerticalContentAlignment);
+
+                        // Apply FluentLight template and measure/arrange to verify PART_ContentHost layout & lower-half hit-testing
+                        Assert.True(promptBox.ApplyTemplate());
+                        promptBox.Measure(new Size(320, 68));
+                        promptBox.Arrange(new Rect(0, 0, 320, 68));
+                        promptBox.UpdateLayout();
+                        var promptContentHost = Assert.IsType<ScrollViewer>(promptBox.Template.FindName("PART_ContentHost", promptBox));
+                        Assert.Equal(VerticalAlignment.Stretch, promptContentHost.VerticalAlignment);
+                        Assert.Equal(VerticalAlignment.Top, promptContentHost.VerticalContentAlignment);
+                        Assert.True(promptContentHost.ActualHeight >= 60.0, $"Expected PART_ContentHost to fill input box height, got {promptContentHost.ActualHeight}");
+                        var lowerHalfHit = VisualTreeHelper.HitTest(promptBox, new Point(40, 56));
+                        Assert.NotNull(lowerHalfHit?.VisualHit);
+
+                        // Verify single-line TextBox keeps Center alignment unaffected by AcceptsReturn=True trigger
+                        Assert.False(singleLineBox.AcceptsReturn);
+                        Assert.True(singleLineBox.ApplyTemplate());
+                        var singleLineHost = Assert.IsType<ScrollViewer>(singleLineBox.Template.FindName("PART_ContentHost", singleLineBox));
+                        Assert.Equal(VerticalAlignment.Center, singleLineHost.VerticalAlignment);
+
+                        // Wire stub AI client with verified connection to test real WPF routed PreviewKeyDown event
+                        var fakeClient = new StubAiChatClient("""{"message":"收到多行指令","mode":"patch","patch":{"name":"多行指令测试"}}""");
+                        win.SetAiServicesForTest(fakeClient, settings: new AiAssistantSettings
+                        {
+                            EndpointUrl = "http://127.0.0.1:11434/v1",
+                            Model = "qwen2.5-vl:7b",
+                            TimeoutSeconds = 30
+                        });
+
+                        var source = new TestPresentationSource { RootVisual = promptBox };
+                        System.Windows.Input.KeyEventArgs RaisePromptPreviewKeyDown(
+                            System.Windows.Input.Key key,
+                            System.Windows.Input.ModifierKeys modifiers)
+                        {
+                            win.KeyboardModifiersProviderForTest = () => modifiers;
+                            var args = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, source, 0, key)
+                            {
+                                RoutedEvent = UIElement.PreviewKeyDownEvent,
+                                Source = promptBox
+                            };
+                            promptBox.RaiseEvent(args);
+                            // Pump dispatcher so async void handler continuations settle deterministically
+                            var frame = new System.Windows.Threading.DispatcherFrame();
+                            System.Windows.Threading.Dispatcher.CurrentDispatcher.BeginInvoke(
+                                System.Windows.Threading.DispatcherPriority.Background,
+                                new Action(() => frame.Continue = false));
+                            System.Windows.Threading.Dispatcher.PushFrame(frame);
+                            return args;
+                        }
+
+                        // 1. IME composition key routed via PreviewKeyDown must NOT be intercepted
+                        promptBox.Text = "拼音输入";
+                        promptBox.Select(4, 0);
+                        var imeArgs = RaisePromptPreviewKeyDown(System.Windows.Input.Key.ImeProcessed, System.Windows.Input.ModifierKeys.None);
+                        Assert.False(imeArgs.Handled);
+                        Assert.Equal("拼音输入", promptBox.Text);
+                        Assert.Equal(0, fakeClient.SendCallCount);
+
+                        // 2. Shift+Enter routed via PreviewKeyDown inserts newline, moves caret, preserves Undo, does not send
+                        promptBox.Text = "第一行第二行";
+                        promptBox.Select(3, 0);
+                        var shiftEnterArgs = RaisePromptPreviewKeyDown(System.Windows.Input.Key.Enter, System.Windows.Input.ModifierKeys.Shift);
+                        Assert.True(shiftEnterArgs.Handled);
+                        Assert.Equal("第一行" + Environment.NewLine + "第二行", promptBox.Text);
+                        Assert.Equal(3 + Environment.NewLine.Length, promptBox.CaretIndex);
+                        Assert.Equal(0, promptBox.SelectionLength);
+                        Assert.Equal(0, fakeClient.SendCallCount);
+                        Assert.True(promptBox.CanUndo);
+                        Assert.True(promptBox.Undo());
+                        Assert.Equal("第一行第二行", promptBox.Text);
+
+                        // 3. Shift+Enter with active selection replaces selected text with newline
+                        promptBox.Text = "A[替换]B";
+                        promptBox.Select(1, 4);
+                        var replaceArgs = RaisePromptPreviewKeyDown(System.Windows.Input.Key.Enter, System.Windows.Input.ModifierKeys.Shift);
+                        Assert.True(replaceArgs.Handled);
+                        Assert.Equal("A" + Environment.NewLine + "B", promptBox.Text);
+                        Assert.Equal(1 + Environment.NewLine.Length, promptBox.CaretIndex);
+                        Assert.Equal(0, fakeClient.SendCallCount);
+
+                        // 4. Multiple Shift+Enter presses beyond visible height scroll so caret line stays visible
+                        promptBox.Select(promptBox.Text.Length, 0);
+                        for (int i = 0; i < 6; i++)
+                        {
+                            var moreLineArgs = RaisePromptPreviewKeyDown(System.Windows.Input.Key.Enter, System.Windows.Input.ModifierKeys.Shift);
+                            Assert.True(moreLineArgs.Handled);
+                        }
+                        promptBox.UpdateLayout();
+                        Assert.Equal(0, fakeClient.SendCallCount);
+                        Assert.True(promptBox.LineCount >= 7);
+                        Assert.True(promptContentHost.ScrollableHeight > 0, $"Expected scrollable overflow, got {promptContentHost.ScrollableHeight}");
+                        Assert.True(promptContentHost.VerticalOffset > 0, $"Expected VerticalOffset > 0 after ScrollToLine, got {promptContentHost.VerticalOffset}");
+                        var caretLine = promptBox.GetLineIndexFromCharacterIndex(promptBox.CaretIndex);
+                        Assert.InRange(caretLine, promptBox.GetFirstVisibleLineIndex(), promptBox.GetLastVisibleLineIndex());
+
+                        // 5. Plain Enter routed via PreviewKeyDown triggers actual send, marks Handled=true, sends multiline text, clears input
+                        promptBox.Text = "标题行" + Environment.NewLine + "正文行";
+                        var enterArgs = RaisePromptPreviewKeyDown(System.Windows.Input.Key.Enter, System.Windows.Input.ModifierKeys.None);
+                        Assert.True(enterArgs.Handled);
+                        Assert.Equal(1, fakeClient.SendCallCount);
+                        Assert.Equal(string.Empty, promptBox.Text);
+                        Assert.NotNull(fakeClient.LastRequest);
+                        var lastUserText = string.Join("\n", fakeClient.LastRequest!.Messages.Last().Parts.Select(p => p.Text ?? string.Empty));
+                        Assert.Contains("标题行" + Environment.NewLine + "正文行", lastUserText);
+
+                        // 6. Ctrl+Enter routed via PreviewKeyDown also triggers actual send and marks Handled=true
+                        promptBox.Text = "Ctrl发送测试";
+                        var ctrlEnterArgs = RaisePromptPreviewKeyDown(System.Windows.Input.Key.Enter, System.Windows.Input.ModifierKeys.Control);
+                        Assert.True(ctrlEnterArgs.Handled);
+                        Assert.Equal(2, fakeClient.SendCallCount);
+                        Assert.Equal(string.Empty, promptBox.Text);
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                });
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
             }
         }
 

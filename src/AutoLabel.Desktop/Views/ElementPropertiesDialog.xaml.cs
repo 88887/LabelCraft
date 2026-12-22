@@ -12,6 +12,7 @@ using System.Windows.Media.Imaging;
 using AutoLabel.Core.Batch;
 using AutoLabel.Core.Errors;
 using AutoLabel.Core.Models;
+using AutoLabel.Core.Storage;
 using AutoLabel.Desktop.Services;
 using AutoLabel.Printing.Backends;
 using AutoLabel.Rendering;
@@ -60,6 +61,7 @@ namespace AutoLabel.Desktop.Views
         private readonly Func<bool>? _onReplaceImage;
         private readonly IDictionary<string, string>? _manualValues;
         private readonly TemplateRuntimeState? _runtimeState;
+        private readonly GlobalDataSourceDocument? _globalDataSources;
         private readonly Action? _onRuntimeStateChanged;
         private readonly Func<string, (bool Success, string? ErrorMessage)>? _onResetSerialProgress;
         private readonly List<DataSegment> _workingSegments = new List<DataSegment>();
@@ -77,7 +79,8 @@ namespace AutoLabel.Desktop.Views
             IDictionary<string, string>? sampleManualValues = null,
             TemplateRuntimeState? runtimeState = null,
             Action? onRuntimeStateChanged = null,
-            Func<string, (bool Success, string? ErrorMessage)>? onResetSerialProgress = null)
+            Func<string, (bool Success, string? ErrorMessage)>? onResetSerialProgress = null,
+            GlobalDataSourceDocument? globalDataSources = null)
         {
             InitializeComponent();
             _template = template ?? throw new ArgumentNullException(nameof(template));
@@ -88,10 +91,14 @@ namespace AutoLabel.Desktop.Views
             _onReplaceImage = onReplaceImage;
             _manualValues = sampleManualValues;
             _runtimeState = runtimeState;
+            _globalDataSources = globalDataSources;
             _onRuntimeStateChanged = onRuntimeStateChanged;
             _onResetSerialProgress = onResetSerialProgress;
 
             DlgTextAlignCombo.ItemsSource = ElementPropertyService.TextAlignmentOptions;
+            DlgTextVerticalAlignCombo.ItemsSource = ElementPropertyService.TextVerticalAlignmentOptions;
+            DlgTextAutoFitCombo.ItemsSource = ElementPropertyService.TextAutoFitModeOptions;
+            DlgTextBorderDashCombo.ItemsSource = ElementPropertyService.ShapeDashStyleOptions;
             DlgSymbologyCombo.ItemsSource = ElementPropertyService.SymbologyOptions;
             DlgHriPosCombo.ItemsSource = ElementPropertyService.HriPositionOptions;
             DlgHriAlignCombo.ItemsSource = ElementPropertyService.BarcodeHriAlignmentOptions;
@@ -165,7 +172,9 @@ namespace AutoLabel.Desktop.Views
             switch (el)
             {
                 case TextElement:
-                    items.Add(new NavItem("text", "字体与样式", -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("text", "字体", -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("text_format", "文本格式", -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("text_border", "边框", -1, normal, FontWeights.Normal, primary));
                     items.Add(new NavItem("position", "位置与旋转", -1, normal, FontWeights.Normal, primary));
                     break;
                 case BarcodeElement:
@@ -236,6 +245,8 @@ namespace AutoLabel.Desktop.Views
         {
             PagePositionPanel.Visibility = Visibility.Collapsed;
             PageTextStylePanel.Visibility = Visibility.Collapsed;
+            PageTextFormatPanel.Visibility = Visibility.Collapsed;
+            PageTextBorderPanel.Visibility = Visibility.Collapsed;
             PageBarcodePanel.Visibility = Visibility.Collapsed;
             PageBarcodeHriPanel.Visibility = Visibility.Collapsed;
             PageBarcodeBorderPanel.Visibility = Visibility.Collapsed;
@@ -254,7 +265,12 @@ namespace AutoLabel.Desktop.Views
             switch (nav.Key)
             {
                 case "position": PagePositionPanel.Visibility = Visibility.Visible; break;
-                case "text": PageTextStylePanel.Visibility = Visibility.Visible; break;
+                case "text":
+                    PageTextStylePanel.Visibility = Visibility.Visible;
+                    RefreshTextPreview();
+                    break;
+                case "text_format": PageTextFormatPanel.Visibility = Visibility.Visible; break;
+                case "text_border": PageTextBorderPanel.Visibility = Visibility.Visible; break;
                 case "barcode": PageBarcodePanel.Visibility = Visibility.Visible; break;
                 case "barcode_hri": PageBarcodeHriPanel.Visibility = Visibility.Visible; break;
                 case "barcode_border": PageBarcodeBorderPanel.Visibility = Visibility.Visible; break;
@@ -336,12 +352,36 @@ namespace AutoLabel.Desktop.Views
                             f => string.Equals(f.FamilyName, textEl.FontFamily, StringComparison.OrdinalIgnoreCase))
                             ?? fontOpts.FirstOrDefault();
                         DlgFontSizeBox.Text = textEl.FontSizePt.ToString("0.##", CultureInfo.InvariantCulture);
-                        DlgLineSpacingBox.Text = textEl.LineSpacing.ToString("0.##", CultureInfo.InvariantCulture);
+                        DlgTextFontScaleXBox.Text = textEl.FontScaleXPercent.ToString("0.##", CultureInfo.InvariantCulture);
+                        DlgTextLetterSpacingBox.Text = textEl.LetterSpacingMm.ToString("0.##", CultureInfo.InvariantCulture);
                         DlgBoldCheck.IsChecked = textEl.IsBold;
                         DlgItalicCheck.IsChecked = textEl.IsItalic;
+                        DlgTextUnderlineCheck.IsChecked = textEl.IsUnderline;
+                        DlgTextStrikethroughCheck.IsChecked = textEl.IsStrikethrough;
+                        DlgTextInvertCheck.IsChecked = textEl.InvertColors;
+                        DlgLineSpacingBox.Text = textEl.LineSpacing.ToString("0.##", CultureInfo.InvariantCulture);
                         DlgTextAlignCombo.SelectedItem = ElementPropertyService.TextAlignmentOptions.FirstOrDefault(a => a.Value == textEl.Alignment)
                             ?? ElementPropertyService.TextAlignmentOptions[0];
+                        DlgTextVerticalAlignCombo.SelectedItem = ElementPropertyService.TextVerticalAlignmentOptions.FirstOrDefault(a => a.Value == textEl.VerticalAlignment)
+                            ?? ElementPropertyService.TextVerticalAlignmentOptions[0];
                         DlgWordWrapCheck.IsChecked = textEl.WordWrap;
+                        DlgTextAutoFitCombo.SelectedItem = ElementPropertyService.TextAutoFitModeOptions.FirstOrDefault(a => a.Value == textEl.AutoFitMode)
+                            ?? ElementPropertyService.TextAutoFitModeOptions[0];
+                        DlgTextAutoFitMinFontBox.Text = textEl.AutoFitMinFontSizePt.HasValue
+                            ? textEl.AutoFitMinFontSizePt.Value.ToString("0.##", CultureInfo.InvariantCulture)
+                            : string.Empty;
+                        DlgTextAutoFitMinScaleXBox.Text = textEl.AutoFitMinScaleXPercent.HasValue
+                            ? textEl.AutoFitMinScaleXPercent.Value.ToString("0.##", CultureInfo.InvariantCulture)
+                            : string.Empty;
+                        UpdateTextAutoFitControlsEnabled(textEl.AutoFitMode);
+                        DlgTextBorderEnabledCheck.IsChecked = textEl.BorderEnabled;
+                        DlgTextBorderWidthBox.Text = textEl.BorderWidthMm.ToString("0.##", CultureInfo.InvariantCulture);
+                        DlgTextBorderDashCombo.SelectedItem = ElementPropertyService.ShapeDashStyleOptions.FirstOrDefault(d => d.Value == textEl.BorderDashStyle)
+                            ?? ElementPropertyService.ShapeDashStyleOptions[0];
+                        DlgTextBorderCornerRadiusBox.Text = textEl.BorderCornerRadiusMm.ToString("0.##", CultureInfo.InvariantCulture);
+                        DlgTextBorderPaddingBox.Text = textEl.BorderPaddingMm.ToString("0.##", CultureInfo.InvariantCulture);
+                        UpdateTextBorderControlsEnabled(textEl.BorderEnabled);
+                        RefreshTextPreview();
                         break;
                     }
                     case BarcodeElement bcEl:
@@ -359,7 +399,8 @@ namespace AutoLabel.Desktop.Views
                     }
                     case LineElement lineEl:
                     {
-                        DlgLineOrientationCombo.SelectedItem = ElementPropertyService.LineOrientationOptions.FirstOrDefault(o => o.IsHorizontal == lineEl.IsHorizontal)
+                        var effOrient = lineEl.EffectiveOrientation;
+                        DlgLineOrientationCombo.SelectedItem = ElementPropertyService.LineOrientationOptions.FirstOrDefault(o => o.Value == effOrient)
                             ?? ElementPropertyService.LineOrientationOptions[0];
                         DlgLineThicknessBox.Text = lineEl.StrokeThicknessMm.ToString("0.##", CultureInfo.InvariantCulture);
                         break;
@@ -374,6 +415,142 @@ namespace AutoLabel.Desktop.Views
             finally
             {
                 _isLoading = false;
+            }
+        }
+
+        private void UpdateTextAutoFitControlsEnabled(TextAutoFitMode mode)
+        {
+            DlgTextAutoFitMinFontBox.IsEnabled = mode == TextAutoFitMode.ShrinkFontSize || mode == TextAutoFitMode.ShrinkFontSizeThenScaleX;
+            DlgTextAutoFitMinScaleXBox.IsEnabled = mode == TextAutoFitMode.ShrinkScaleX || mode == TextAutoFitMode.ShrinkFontSizeThenScaleX;
+        }
+
+        private void UpdateTextBorderControlsEnabled(bool enabled)
+        {
+            DlgTextBorderWidthBox.IsEnabled = enabled;
+            DlgTextBorderDashCombo.IsEnabled = enabled;
+            DlgTextBorderCornerRadiusBox.IsEnabled = enabled;
+            // Padding stays enabled so inverted black-background text can adjust inner margin even without outer border
+            DlgTextBorderPaddingBox.IsEnabled = true;
+        }
+
+        private void OnTextAutoFitComboCommit(object sender, EventArgs e)
+        {
+            if (_isLoading || _isSyncing) return;
+            var mode = (DlgTextAutoFitCombo.SelectedItem as TextAutoFitModeOptionItem)?.Value ?? TextAutoFitMode.None;
+            UpdateTextAutoFitControlsEnabled(mode);
+            ApplyChangesLive();
+        }
+
+        private void OnTextAutoFitComboSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoading || _isSyncing) return;
+            var mode = (DlgTextAutoFitCombo.SelectedItem as TextAutoFitModeOptionItem)?.Value ?? TextAutoFitMode.None;
+            UpdateTextAutoFitControlsEnabled(mode);
+            if (!DlgTextAutoFitCombo.IsDropDownOpen)
+            {
+                ApplyChangesLive();
+            }
+        }
+
+        private void OnTextBorderEnabledClick(object sender, RoutedEventArgs e)
+        {
+            if (_isLoading || _isSyncing) return;
+            var enabled = DlgTextBorderEnabledCheck.IsChecked == true;
+            if (enabled)
+            {
+                if (!double.TryParse(DlgTextBorderWidthBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var w) || w <= 0)
+                {
+                    DlgTextBorderWidthBox.Text = "0.3";
+                }
+            }
+            else
+            {
+                // Reset border stroke/dash/radius to defaults when user explicitly disables border
+                // so a borderless text element does not accidentally bump schema to v10; keep padding for inverted text.
+                _isSyncing = true;
+                try
+                {
+                    DlgTextBorderWidthBox.Text = "0";
+                    DlgTextBorderDashCombo.SelectedItem = ElementPropertyService.ShapeDashStyleOptions[0];
+                    DlgTextBorderCornerRadiusBox.Text = "0";
+                }
+                finally
+                {
+                    _isSyncing = false;
+                }
+            }
+            UpdateTextBorderControlsEnabled(enabled);
+            ApplyChangesLive();
+        }
+
+        private void RefreshTextPreview()
+        {
+            if (Element is not TextElement textEl) return;
+            try
+            {
+                var sample = ResolveElementPreview();
+                if (string.IsNullOrWhiteSpace(sample))
+                {
+                    sample = "AutoLabel 示例";
+                }
+
+                var previewEl = new TextElement
+                {
+                    Id = textEl.Id,
+                    XMm = 0,
+                    YMm = 0,
+                    WidthMm = Math.Max(10.0, textEl.WidthMm),
+                    HeightMm = Math.Max(6.0, textEl.HeightMm),
+                    Rotation = RotationDegrees.Deg0,
+                    Segments = new List<DataSegment> { DataSegment.Fixed(sample) },
+                    FontFamily = textEl.FontFamily,
+                    FontSizePt = textEl.FontSizePt,
+                    IsBold = textEl.IsBold,
+                    IsItalic = textEl.IsItalic,
+                    Alignment = textEl.Alignment,
+                    LineSpacing = textEl.LineSpacing,
+                    WordWrap = textEl.WordWrap,
+                    IsUnderline = textEl.IsUnderline,
+                    IsStrikethrough = textEl.IsStrikethrough,
+                    FontScaleXPercent = textEl.FontScaleXPercent,
+                    LetterSpacingMm = textEl.LetterSpacingMm,
+                    InvertColors = textEl.InvertColors,
+                    VerticalAlignment = textEl.VerticalAlignment,
+                    AutoFitMode = textEl.AutoFitMode,
+                    AutoFitMinFontSizePt = textEl.AutoFitMinFontSizePt,
+                    AutoFitMinScaleXPercent = textEl.AutoFitMinScaleXPercent,
+                    BorderEnabled = textEl.BorderEnabled,
+                    BorderWidthMm = textEl.BorderWidthMm,
+                    BorderDashStyle = textEl.BorderDashStyle,
+                    BorderCornerRadiusMm = textEl.BorderCornerRadiusMm,
+                    BorderPaddingMm = textEl.BorderPaddingMm
+                };
+
+                var miniTpl = new LabelTemplate
+                {
+                    Page = new PageSetup { LabelWidthMm = previewEl.WidthMm, LabelHeightMm = previewEl.HeightMm },
+                    Elements = new List<LabelElement> { previewEl }
+                };
+                var renderer = new SkiaLabelRenderer();
+                using var bmp = renderer.RenderLabel(
+                    miniTpl,
+                    new ExpandedLabelData(),
+                    new Dictionary<string, byte[]>(),
+                    new AutoLabel.Rendering.RenderOptions { Mode = RenderMode.Print1bpp, Dpi = 203, ThrowOnTextOverflow = false });
+                using var img = SKImage.FromBitmap(bmp);
+                using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+                using var ms = new MemoryStream(data.ToArray());
+                var wb = new BitmapImage();
+                wb.BeginInit();
+                wb.CacheOption = BitmapCacheOption.OnLoad;
+                wb.StreamSource = ms;
+                wb.EndInit();
+                wb.Freeze();
+                DlgTextPreviewImage.Source = wb;
+            }
+            catch
+            {
+                DlgTextPreviewImage.Source = null;
             }
         }
 
@@ -1230,7 +1407,22 @@ namespace AutoLabel.Desktop.Views
                 RectArcStartAngleText: DlgShapeArcPanel.Visibility == Visibility.Visible ? DlgShapeArcStartBox.Text : null,
                 RectArcSweepAngleText: DlgShapeArcPanel.Visibility == Visibility.Visible ? DlgShapeArcSweepBox.Text : null,
                 RectArcClosure: (DlgShapeArcClosureCombo.SelectedItem as ShapeArcClosureOptionItem)?.Value,
-                RectIsDoubleArrow: DlgShapeDoubleArrowCheck.Visibility == Visibility.Visible ? DlgShapeDoubleArrowCheck.IsChecked == true : null);
+                RectIsDoubleArrow: DlgShapeDoubleArrowCheck.Visibility == Visibility.Visible ? DlgShapeDoubleArrowCheck.IsChecked == true : null,
+                LineOrientation: (DlgLineOrientationCombo.SelectedItem as LineOrientationOptionItem)?.Value,
+                TextIsUnderline: DlgTextUnderlineCheck.IsChecked == true,
+                TextIsStrikethrough: DlgTextStrikethroughCheck.IsChecked == true,
+                TextFontScaleXPercentText: DlgTextFontScaleXBox.Text,
+                TextLetterSpacingMmText: DlgTextLetterSpacingBox.Text,
+                TextInvertColors: DlgTextInvertCheck.IsChecked == true,
+                TextVerticalAlignment: (DlgTextVerticalAlignCombo.SelectedItem as TextVerticalAlignmentOptionItem)?.Value ?? TextVerticalAlignment.Top,
+                TextAutoFitMode: (DlgTextAutoFitCombo.SelectedItem as TextAutoFitModeOptionItem)?.Value ?? TextAutoFitMode.None,
+                TextAutoFitMinFontSizePtText: DlgTextAutoFitMinFontBox.Text,
+                TextAutoFitMinScaleXPercentText: DlgTextAutoFitMinScaleXBox.Text,
+                TextBorderEnabled: DlgTextBorderEnabledCheck.IsChecked == true,
+                TextBorderWidthMmText: DlgTextBorderWidthBox.Text,
+                TextBorderDashStyle: (DlgTextBorderDashCombo.SelectedItem as ShapeDashStyleOptionItem)?.Value ?? ShapeDashStyle.Solid,
+                TextBorderCornerRadiusMmText: DlgTextBorderCornerRadiusBox.Text,
+                TextBorderPaddingMmText: DlgTextBorderPaddingBox.Text);
 
             if (!ElementPropertyService.TryValidate(el, input, out var patch, out var propErr) || patch == null)
             {
@@ -1244,6 +1436,11 @@ namespace AutoLabel.Desktop.Views
 
             _onBeforeMutate();
             ElementPropertyService.ApplyPatch(el, patch);
+
+            if (el is TextElement)
+            {
+                RefreshTextPreview();
+            }
 
             if (el is BarcodeElement bc && bc.XDimensionMm.HasValue && bc.XDimensionMm.Value > 0)
             {
@@ -1488,7 +1685,7 @@ namespace AutoLabel.Desktop.Views
             AddItem("一般数据 — 流水号", () => AddSegmentForTest(KindSerial));
             NewSegmentMenu.Items.Add(new Separator());
 
-            var fieldMenu = new MenuItem { Header = "引用已有数据源", IsEnabled = _template.Fields.Count > 0 };
+            var fieldMenu = new MenuItem { Header = "引用已有数据源（当前标签）", IsEnabled = _template.Fields.Count > 0 };
             foreach (var f in _template.Fields)
             {
                 var fieldId = f.Id;
@@ -1497,6 +1694,18 @@ namespace AutoLabel.Desktop.Views
                 fieldMenu.Items.Add(mi);
             }
             NewSegmentMenu.Items.Add(fieldMenu);
+
+            var globalList = _globalDataSources?.DataSources ?? new List<TemplateField>();
+            var globalMenu = new MenuItem { Header = "🌐 引用全局数据源（跨标签共享）", IsEnabled = globalList.Count > 0 };
+            foreach (var g in globalList)
+            {
+                var globalId = g.Id;
+                var globalName = g.DisplayName;
+                var mi = new MenuItem { Header = $"🌐 [{FieldKindLabel(g.SourceType)}] {globalName}" };
+                mi.Click += (_, _) => InsertSegment(DataSegment.GlobalDataSource(globalId, globalName), null);
+                globalMenu.Items.Add(mi);
+            }
+            NewSegmentMenu.Items.Add(globalMenu);
 
             var refs = Element != null ? SegmentValueResolver.GetReferenceableElements(_template, Element.Id) : new List<LabelElement>();
             var objMenu = new MenuItem { Header = "引用对象（取其他对象最终值）", IsEnabled = refs.Count > 0 };
@@ -1540,6 +1749,12 @@ namespace AutoLabel.Desktop.Views
                 default:
                     return false;
             }
+        }
+
+        internal bool AddGlobalDataSourceSegmentForTest(string globalId, string? nameSnapshot = null)
+        {
+            if (!HasDataSource || string.IsNullOrWhiteSpace(globalId)) return false;
+            return InsertSegment(DataSegment.GlobalDataSource(globalId, nameSnapshot), null);
         }
 
         private bool InsertSegment(DataSegment segment, Action? templateChange)
@@ -3511,11 +3726,55 @@ namespace AutoLabel.Desktop.Views
             return values;
         }
 
+        private Dictionary<string, string> ResolvePreviewElementValues(out ProjectedTemplateContext? projectedCtx, out Dictionary<string, string> effectiveSample)
+        {
+            var sample = BuildSampleFieldValues();
+            if (!GlobalDataSourceResolver.HasGlobalReferences(_template))
+            {
+                projectedCtx = null;
+                effectiveSample = sample;
+                return SegmentValueResolver.ResolveElementValues(_template, sample, strict: false);
+            }
+
+            projectedCtx = GlobalDataSourceResolver.Project(_template, _runtimeState, _globalDataSources);
+            effectiveSample = new Dictionary<string, string>(sample, StringComparer.Ordinal);
+            foreach (var gf in projectedCtx.EffectiveTemplate.Fields)
+            {
+                if (!GlobalDataSourceResolver.IsProjectedGlobalFieldId(gf.Id)) continue;
+                var globalId = projectedCtx.ProjectedToGlobalId.TryGetValue(gf.Id, out var gid) ? gid : gf.Id;
+                effectiveSample[gf.Id] = ResolveSampleValueForField(gf, _globalDataSources?.RuntimeState, globalId);
+            }
+
+            return SegmentValueResolver.ResolveElementValues(projectedCtx.EffectiveTemplate, effectiveSample, strict: false);
+        }
+
+        private string ResolveSampleValueForField(TemplateField field, TemplateRuntimeState? runtime, string stateKey)
+        {
+            if (field.SourceType == FieldSourceType.ManualInput)
+            {
+                if (field.DefaultValue != null) return field.DefaultValue;
+                if (runtime?.LastManualValues != null && runtime.LastManualValues.TryGetValue(stateKey, out var lastVal) && lastVal != null) return lastVal;
+                return string.Empty;
+            }
+            if (field.SourceType == FieldSourceType.CurrentDate || field.SourceType == FieldSourceType.CurrentTime)
+            {
+                return DateTime.Now.ToString(FieldConfigurationService.GetEffectiveDateTimeFormat(field.SourceType, field.DateTimeFormat), CultureInfo.InvariantCulture);
+            }
+            if (field.SourceType == FieldSourceType.SerialNumber && field.SerialRule != null)
+            {
+                SerialProgress? progress = null;
+                runtime?.SerialProgressMap?.TryGetValue(stateKey, out progress);
+                var start = BatchDataExpander.ResolveDefaultSerialStart(field.SerialRule, progress, DateTime.Now, 1).StartNumber;
+                return BatchDataExpander.FormatSerial(field.SerialRule, start);
+            }
+            return string.Empty;
+        }
+
         private string ResolveElementPreview()
         {
             var el = Element;
             if (el == null) return string.Empty;
-            var resolved = SegmentValueResolver.ResolveElementValues(_template, BuildSampleFieldValues(), strict: false);
+            var resolved = ResolvePreviewElementValues(out _, out _);
             return resolved.TryGetValue(el.Id, out var v) ? v : string.Empty;
         }
 
@@ -3523,8 +3782,32 @@ namespace AutoLabel.Desktop.Views
         {
             var seg = SelectedSegment;
             if (seg == null) return;
-            var sample = BuildSampleFieldValues();
-            var elementValues = SegmentValueResolver.ResolveElementValues(_template, sample, strict: false);
+            var elementValues = ResolvePreviewElementValues(out var projectedCtx, out var sample);
+            if (seg.Kind == SegmentSourceKind.GlobalDataSource)
+            {
+                var gField = _globalDataSources?.DataSources?.FirstOrDefault(f => string.Equals(f.Id, seg.Value, StringComparison.Ordinal));
+                if (gField == null)
+                {
+                    var missingName = !string.IsNullOrWhiteSpace(seg.GlobalDataSourceNameSnapshot) ? seg.GlobalDataSourceNameSnapshot : seg.Value;
+                    SegPreviewText.Text = $"⚠ 全局数据源「{missingName}」缺失（打印时将阻止，请在数据源面板导入/补建或转为当前标签）";
+                    SegFullPreviewText.Text = "完整内容：" + FormatVisibleControlChars(Element != null && elementValues.TryGetValue(Element.Id, out var fullMissing) ? fullMissing : string.Empty);
+                    return;
+                }
+
+                var projectedId = GlobalDataSourceResolver.ToProjectedFieldId(gField.Id);
+                var gRaw = sample.TryGetValue(projectedId, out var gVal) ? gVal : string.Empty;
+                try
+                {
+                    SegPreviewText.Text = "本段输出（全局）：" + FormatVisibleControlChars(SegmentValueResolver.ApplySegmentPipeline(gRaw, seg, strict: true, elementId: Element?.Id, linkedField: gField, fieldValues: sample));
+                }
+                catch (AutoLabelException ex)
+                {
+                    SegPreviewText.Text = "⚠ 示例值不符合数据类型（打印时将阻止）：" + ex.Message;
+                }
+                SegFullPreviewText.Text = "完整内容：" + FormatVisibleControlChars(Element != null && elementValues.TryGetValue(Element.Id, out var fullGlobal) ? fullGlobal : string.Empty);
+                return;
+            }
+
             string raw = seg.Kind switch
             {
                 SegmentSourceKind.FieldReference => sample.TryGetValue(seg.Value ?? string.Empty, out var fv) ? fv : string.Empty,
@@ -3557,6 +3840,16 @@ namespace AutoLabel.Desktop.Views
             {
                 case SegmentSourceKind.ObjectValue:
                     return KindObject;
+                case SegmentSourceKind.GlobalDataSource:
+                {
+                    var gField = _globalDataSources?.DataSources?.FirstOrDefault(f => string.Equals(f.Id, seg.Value, StringComparison.Ordinal));
+                    return gField?.SourceType switch
+                    {
+                        FieldSourceType.CurrentDate or FieldSourceType.CurrentTime => KindDate,
+                        FieldSourceType.SerialNumber => KindSerial,
+                        _ => KindManual
+                    };
+                }
                 case SegmentSourceKind.FieldReference:
                 {
                     var field = _template.Fields.FirstOrDefault(f => string.Equals(f.Id, seg.Value, StringComparison.Ordinal));
@@ -3700,6 +3993,18 @@ namespace AutoLabel.Desktop.Views
                     var display = string.IsNullOrEmpty(preview) ? FieldConfigurationService.DescribeElement(target, _template) : preview;
                     if (display.Length > 20) display = display.Substring(0, 20) + "…";
                     return $"→ {display}" + marks;
+                }
+                case SegmentSourceKind.GlobalDataSource:
+                {
+                    var gField = _globalDataSources?.DataSources?.FirstOrDefault(f => string.Equals(f.Id, seg.Value, StringComparison.Ordinal));
+                    if (gField == null)
+                    {
+                        var snap = !string.IsNullOrWhiteSpace(seg.GlobalDataSourceNameSnapshot) ? seg.GlobalDataSourceNameSnapshot : seg.Value;
+                        return $"⚠ [缺失全局] {snap}" + marks;
+                    }
+                    var gName = string.IsNullOrWhiteSpace(gField.DisplayName) ? gField.Id : gField.DisplayName;
+                    if (gName.Length > 18) gName = gName.Substring(0, 18) + "…";
+                    return $"🌐 {gName}" + marks;
                 }
                 case SegmentSourceKind.FieldReference:
                 {

@@ -17,6 +17,9 @@ namespace AutoLabel.Core.Validation
         public bool PaperSizeAvailable { get; set; }
         public double PaperWidthMm { get; set; }
         public double PaperHeightMm { get; set; }
+        public int PhysicalOffsetXDots { get; set; }
+        public int PhysicalOffsetYDots { get; set; }
+        public double DriverPaperWidthMm => PaperSizeAvailable ? PaperWidthMm : 0.0;
     }
 
     public sealed class PrinterStatusInfo
@@ -53,6 +56,11 @@ namespace AutoLabel.Core.Validation
         }
     }
 
+    public interface ITextOverflowEvaluator
+    {
+        bool IsTextOverflow(TextElement element, string text, int dpi);
+    }
+
     public interface ILabelValidator
     {
         ValidationResult ValidateBeforeExpand(
@@ -65,6 +73,17 @@ namespace AutoLabel.Core.Validation
 
     public sealed class LabelValidator : ILabelValidator
     {
+        private readonly ITextOverflowEvaluator? _textOverflowEvaluator;
+
+        public LabelValidator()
+            : this(null)
+        {
+        }
+
+        public LabelValidator(ITextOverflowEvaluator? textOverflowEvaluator)
+        {
+            _textOverflowEvaluator = textOverflowEvaluator;
+        }
         public ValidationResult ValidateBeforeExpand(
             LabelTemplate template,
             PrinterMediaInfo printerMedia,
@@ -91,15 +110,30 @@ namespace AutoLabel.Core.Validation
             if (template.Page == null ||
                 !IsFinitePositive(template.Page.LabelWidthMm) ||
                 !IsFinitePositive(template.Page.LabelHeightMm) ||
+                template.Page.Rows < 1 ||
                 template.Page.Columns < 1 ||
+                template.Page.SlotsPerPageLong > PageSetup.MaxSlotsPerPage ||
                 !IsFiniteNonNegative(template.Page.ColumnGapMm) ||
                 !IsFiniteNonNegative(template.Page.RowGapMm) ||
+                !IsFiniteNonNegative(template.Page.MarginLeftMm) ||
+                !IsFiniteNonNegative(template.Page.MarginRightMm) ||
+                !IsFiniteNonNegative(template.Page.MarginTopMm) ||
+                !IsFiniteNonNegative(template.Page.MarginBottomMm) ||
+                !Enum.IsDefined(typeof(PageOrientation), template.Page.Orientation) ||
+                !Enum.IsDefined(typeof(LabelPageShape), template.Page.LabelShape) ||
+                !Enum.IsDefined(typeof(PagePrintOrder), template.Page.PrintOrder) ||
+                !IsFiniteNonNegative(template.Page.CornerRadiusMm) ||
+                template.Page.CornerRadiusMm > (Math.Min(template.Page.LabelWidthMm, template.Page.LabelHeightMm) / 2.0) + 1e-6 ||
                 !IsFinitePositive(template.Page.TotalRowWidthMm) ||
+                !IsFinitePositive(template.Page.TotalPaperWidthMm) ||
+                !IsFinitePositive(template.Page.TotalPaperHeightMm) ||
+                !IsFinitePositive(template.Page.EffectivePaperWidthMm) ||
+                !IsFinitePositive(template.Page.EffectivePaperHeightMm) ||
                 !ArePageDimensionsPixelRepresentable(template.Page, effectiveDpi))
             {
                 result.Add(
                     AutoLabelErrorCode.TemplateCorrupted,
-                    "模板页面尺寸、列数或间距参数无效，无法执行打印。");
+                    "模板页面尺寸、行列数、边距、形状圆角或方向参数无效，无法执行打印。");
             }
 
             if (template.CalibrationOffset == null ||
@@ -240,13 +274,28 @@ namespace AutoLabel.Core.Validation
                     continue;
                 }
 
-                if (element is BarcodeElement barcode)
+                if (element is TextElement textEl)
+                {
+                    ValidateTextElementParameters(textEl, effectiveDpi, result);
+                }
+                else if (element is BarcodeElement barcode)
                 {
                     ValidateBarcodeElementParameters(barcode, result);
+                }
+                else if (element is LineElement line)
+                {
+                    ValidateLineElementParameters(line, result);
                 }
                 else if (element is RectElement rect)
                 {
                     ValidateRectElementParameters(rect, result);
+                }
+
+                if (template.Page != null &&
+                    (template.Page.LabelShape == LabelPageShape.RoundedRectangle ||
+                     template.Page.LabelShape == LabelPageShape.Ellipse))
+                {
+                    ValidateElementWithinLabelShape(element, template.Page, result);
                 }
 
                 var hasSegmentsCollection = element is TextElement || element is BarcodeElement;
@@ -282,7 +331,18 @@ namespace AutoLabel.Core.Validation
                         continue;
                     }
 
-                    if (seg.Kind == SegmentSourceKind.FieldReference &&
+                    if (seg.Kind == SegmentSourceKind.GlobalDataSource)
+                    {
+                        var label = !string.IsNullOrWhiteSpace(seg.GlobalDataSourceNameSnapshot)
+                            ? seg.GlobalDataSourceNameSnapshot!
+                            : seg.Value;
+                        result.Add(
+                            AutoLabelErrorCode.GlobalDataSourceNotFound,
+                            $"画布元素「{element.Id}」引用的全局数据源「{label}」尚未解析或不存在。",
+                            fieldName: label,
+                            elementId: element.Id);
+                    }
+                    else if (seg.Kind == SegmentSourceKind.FieldReference &&
                         (string.IsNullOrWhiteSpace(seg.Value) || !validFieldIds.Contains(seg.Value)))
                     {
                         result.Add(
@@ -305,9 +365,190 @@ namespace AutoLabel.Core.Validation
             {
                 result.Add(AutoLabelErrorCode.TemplateCorrupted, message, elementId: elementId);
             }
+
+            // T2.22: Optional text overflow pre-check (shared with SkiaLabelRenderer via ITextOverflowEvaluator)
+            if (_textOverflowEvaluator != null && result.IsValid && template.Elements != null)
+            {
+                try
+                {
+                    var expander = new BatchDataExpander();
+                    var manualCopy = new Dictionary<string, string>(StringComparer.Ordinal);
+                    if (resolvedManualInputs != null)
+                    {
+                        foreach (var kv in resolvedManualInputs)
+                        {
+                            manualCopy[kv.Key] = kv.Value;
+                        }
+                    }
+
+                    var plan = new PrintExecutionPlan
+                    {
+                        Mode = PrintMode.FixedContent,
+                        FixedQuantity = 1,
+                        ResolvedManualInputs = manualCopy
+                    };
+                    ExpandedLabelData? firstLabel = null;
+                    foreach (var expanded in expander.Expand(template, new TemplateRuntimeState(), plan, SystemClock.Instance))
+                    {
+                        firstLabel = expanded;
+                        break;
+                    }
+
+                    if (firstLabel != null)
+                    {
+                        foreach (var element in template.Elements)
+                        {
+                            if (element is not TextElement txt)
+                            {
+                                continue;
+                            }
+
+                            var content = expander.ResolveElementContent(template, txt, firstLabel);
+                            if (_textOverflowEvaluator.IsTextOverflow(txt, content, effectiveDpi))
+                            {
+                                var label = !string.IsNullOrWhiteSpace(txt.Name) ? txt.Name! : txt.Id;
+                                result.Add(
+                                    AutoLabelErrorCode.TextOverflow,
+                                    $"文本元素「{label}」内容超出文本框范围，请调整字号、尺寸或自动调整下限。",
+                                    elementId: txt.Id);
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Expansion-specific errors (e.g., invalid date/number/serial) are handled by BatchDataExpander during batch validation.
+                }
+            }
             }
 
             return result;
+        }
+
+        private static void ValidateTextElementParameters(TextElement text, int effectiveDpi, ValidationResult result)
+        {
+            if (!Enum.IsDefined(typeof(RotationDegrees), text.Rotation))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"文本元素「{text.Id}」的旋转角度枚举值无效。", elementId: text.Id);
+            }
+            if (!Enum.IsDefined(typeof(TextAlignment), text.Alignment))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"文本元素「{text.Id}」的水平对齐枚举值无效。", elementId: text.Id);
+            }
+            if (!Enum.IsDefined(typeof(TextVerticalAlignment), text.VerticalAlignment))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"文本元素「{text.Id}」的垂直对齐枚举值无效。", elementId: text.Id);
+            }
+            if (!Enum.IsDefined(typeof(TextAutoFitMode), text.AutoFitMode))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"文本元素「{text.Id}」的自动调整模式枚举值无效。", elementId: text.Id);
+            }
+            if (!Enum.IsDefined(typeof(ShapeDashStyle), text.BorderDashStyle))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"文本元素「{text.Id}」的边框虚线样式枚举值无效。", elementId: text.Id);
+            }
+            if (string.IsNullOrWhiteSpace(text.FontFamily))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"文本元素「{text.Id}」缺少有效字体名称。", elementId: text.Id);
+            }
+            if (!IsFinitePositive(text.FontSizePt))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"文本元素「{text.Id}」的字号必须大于 0。", elementId: text.Id);
+            }
+            if (!IsFinitePositive(text.LineSpacing))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"文本元素「{text.Id}」的行距倍数必须大于 0。", elementId: text.Id);
+            }
+            if (!IsFinite(text.FontScaleXPercent) ||
+                text.FontScaleXPercent < TextElement.MinFontScaleXPercent ||
+                text.FontScaleXPercent > TextElement.MaxFontScaleXPercent)
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"文本元素「{text.Id}」的水平字宽缩放比例必须在 {TextElement.MinFontScaleXPercent:0}% 到 {TextElement.MaxFontScaleXPercent:0}% 之间。",
+                    elementId: text.Id);
+            }
+            if (!IsFinite(text.LetterSpacingMm) ||
+                text.LetterSpacingMm < TextElement.MinLetterSpacingMm ||
+                text.LetterSpacingMm > TextElement.MaxLetterSpacingMm)
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"文本元素「{text.Id}」的字符间距必须在 {TextElement.MinLetterSpacingMm:0} mm 到 {TextElement.MaxLetterSpacingMm:0} mm 之间。",
+                    elementId: text.Id);
+            }
+            if (text.AutoFitMinFontSizePt.HasValue &&
+                (!IsFinitePositive(text.AutoFitMinFontSizePt.Value) ||
+                 (IsFinitePositive(text.FontSizePt) && text.AutoFitMinFontSizePt.Value > text.FontSizePt + 1e-6)))
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"文本元素「{text.Id}」的自动调整最小字号必须大于 0 且不超过当前字号。",
+                    elementId: text.Id);
+            }
+            if (text.AutoFitMinScaleXPercent.HasValue &&
+                (!IsFinite(text.AutoFitMinScaleXPercent.Value) ||
+                 text.AutoFitMinScaleXPercent.Value < TextElement.MinFontScaleXPercent ||
+                 text.AutoFitMinScaleXPercent.Value > 100.0 ||
+                 (IsFinite(text.FontScaleXPercent) && text.AutoFitMinScaleXPercent.Value > text.FontScaleXPercent + 1e-6)))
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"文本元素「{text.Id}」的自动调整最小字宽比例必须在 25% 到 100% 之间且不超过当前字宽比例。",
+                    elementId: text.Id);
+            }
+
+            if (!IsFiniteNonNegative(text.BorderWidthMm) || (text.BorderEnabled && text.BorderWidthMm <= 0))
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"文本元素「{text.Id}」启用边框时线宽必须大于 0。",
+                    elementId: text.Id);
+            }
+            if (!IsFiniteNonNegative(text.BorderPaddingMm))
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"文本元素「{text.Id}」的边框内边距不能为负数。",
+                    elementId: text.Id);
+            }
+            var minDimMm = Math.Min(text.WidthMm, text.HeightMm);
+            if (!IsFiniteNonNegative(text.BorderCornerRadiusMm) ||
+                (IsFinitePositive(minDimMm) && text.BorderCornerRadiusMm > (minDimMm / 2.0) + 1e-6))
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"文本元素「{text.Id}」的边框圆角半径不能为负且不得超过元素短边的一半。",
+                    elementId: text.Id);
+            }
+
+            // Content area collapse check (mm and target DPI dots)
+            if (IsFinitePositive(text.WidthMm) && IsFinitePositive(text.HeightMm) &&
+                IsFiniteNonNegative(text.BorderWidthMm) && IsFiniteNonNegative(text.BorderPaddingMm))
+            {
+                var insetMm = (text.BorderEnabled ? text.BorderWidthMm : 0.0) + text.BorderPaddingMm;
+                var drawWMm = (text.Rotation == RotationDegrees.Deg90 || text.Rotation == RotationDegrees.Deg270) ? text.HeightMm : text.WidthMm;
+                var drawHMm = (text.Rotation == RotationDegrees.Deg90 || text.Rotation == RotationDegrees.Deg270) ? text.WidthMm : text.HeightMm;
+                var drawW = Math.Max(1, (int)Math.Round(drawWMm / 25.4 * effectiveDpi, MidpointRounding.AwayFromZero));
+                var drawH = Math.Max(1, (int)Math.Round(drawHMm / 25.4 * effectiveDpi, MidpointRounding.AwayFromZero));
+                var borderStrokePx = text.BorderEnabled
+                    ? Math.Max(1, (int)Math.Round(text.BorderWidthMm / 25.4 * effectiveDpi, MidpointRounding.AwayFromZero))
+                    : 0;
+                var paddingPx = text.BorderPaddingMm > 0
+                    ? Math.Max(0, (int)Math.Round(text.BorderPaddingMm / 25.4 * effectiveDpi, MidpointRounding.AwayFromZero))
+                    : 0;
+                var insetPx = borderStrokePx + paddingPx;
+                if (drawWMm - (2.0 * insetMm) <= 1e-6 ||
+                    drawHMm - (2.0 * insetMm) <= 1e-6 ||
+                    drawW - (2 * insetPx) <= 0 ||
+                    drawH - (2 * insetPx) <= 0)
+                {
+                    result.Add(
+                        AutoLabelErrorCode.TextOverflow,
+                        $"文本元素「{text.Id}」的边框线宽与内边距之和过大，有效内容区域不足。",
+                        elementId: text.Id);
+                }
+            }
         }
 
         private static void ValidateBarcodeElementParameters(BarcodeElement barcode, ValidationResult result)
@@ -532,6 +773,24 @@ namespace AutoLabel.Core.Validation
             }
         }
 
+        private static void ValidateLineElementParameters(LineElement line, ValidationResult result)
+        {
+            var label = string.IsNullOrWhiteSpace(line.Name) ? line.Id : $"{line.Name}({line.Id})";
+
+            if (!Enum.IsDefined(typeof(RotationDegrees), line.Rotation))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"分隔线元素「{label}」的旋转角度枚举值无效。", elementId: line.Id);
+            }
+            if (line.Orientation.HasValue && !Enum.IsDefined(typeof(LineOrientation), line.Orientation.Value))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"分隔线元素「{label}」的方向枚举值无效。", elementId: line.Id);
+            }
+            if (!IsFinite(line.StrokeThicknessMm) || line.StrokeThicknessMm <= 0)
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, $"分隔线元素「{label}」的线宽（StrokeThicknessMm）必须为大于 0 的有限数值。", elementId: line.Id);
+            }
+        }
+
         private static void ValidateRectElementParameters(RectElement rect, ValidationResult result)
         {
             var label = string.IsNullOrWhiteSpace(rect.Name) ? rect.Id : $"{rect.Name}({rect.Id})";
@@ -641,6 +900,84 @@ namespace AutoLabel.Core.Validation
             }
         }
 
+        private static void ValidateElementWithinLabelShape(LabelElement element, PageSetup page, ValidationResult result)
+        {
+            var w = page.LabelWidthMm;
+            var h = page.LabelHeightMm;
+            if (!IsFinitePositive(w) || !IsFinitePositive(h)) return;
+            if (!IsFinite(element.XMm) || !IsFinite(element.YMm) || !IsFiniteNonNegative(element.WidthMm) || !IsFiniteNonNegative(element.HeightMm)) return;
+
+            var x1 = element.XMm;
+            var y1 = element.YMm;
+            var x2 = element.XMm + element.WidthMm;
+            var y2 = element.YMm + element.HeightMm;
+
+            var corners = new (double X, double Y)[]
+            {
+                (x1, y1), (x2, y1), (x1, y2), (x2, y2)
+            };
+
+            const double tol = 1e-4;
+            bool outOfShape = false;
+
+            if (page.LabelShape == LabelPageShape.Ellipse)
+            {
+                var cx = w / 2.0;
+                var cy = h / 2.0;
+                var rx = w / 2.0;
+                var ry = h / 2.0;
+                foreach (var (px, py) in corners)
+                {
+                    var nx = (px - cx) / rx;
+                    var ny = (py - cy) / ry;
+                    if ((nx * nx) + (ny * ny) > 1.0 + tol)
+                    {
+                        outOfShape = true;
+                        break;
+                    }
+                }
+            }
+            else if (page.LabelShape == LabelPageShape.RoundedRectangle)
+            {
+                var r = Math.Max(0.0, Math.Min(page.CornerRadiusMm, Math.Min(w, h) / 2.0));
+                if (r > 1e-6)
+                {
+                    foreach (var (px, py) in corners)
+                    {
+                        if (px < -tol || px > w + tol || py < -tol || py > h + tol)
+                        {
+                            outOfShape = true;
+                            break;
+                        }
+
+                        double dx = 0.0;
+                        double dy = 0.0;
+                        if (px < r) dx = r - px;
+                        else if (px > w - r) dx = px - (w - r);
+
+                        if (py < r) dy = r - py;
+                        else if (py > h - r) dy = py - (h - r);
+
+                        if (dx > 0.0 && dy > 0.0 && (dx * dx + dy * dy) > (r * r) + tol)
+                        {
+                            outOfShape = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            if (outOfShape)
+            {
+                var label = string.IsNullOrWhiteSpace(element.Name) ? element.Id : element.Name;
+                var shapeName = page.LabelShape == LabelPageShape.Ellipse ? "椭圆" : "圆角矩形";
+                result.Add(
+                    AutoLabelErrorCode.TextOverflow,
+                    $"元素「{label}」外接区域超出{shapeName}标签裁切轮廓，请向内调整位置或尺寸。",
+                    elementId: element.Id);
+            }
+        }
+
         private static bool IsFinite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
         private static bool IsFinitePositive(double v) => IsFinite(v) && v > 0;
         private static bool IsFiniteNonNegative(double v) => IsFinite(v) && v >= 0;
@@ -649,19 +986,28 @@ namespace AutoLabel.Core.Validation
         {
             const double maxSafePixelExtent = int.MaxValue / 4.0;
             var totalRowPixels = page.TotalRowWidthMm * dpi / 25.4;
-            var heightPixels = page.LabelHeightMm * dpi / 25.4;
-            if (!IsFinitePositive(totalRowPixels) || !IsFinitePositive(heightPixels))
+            var totalColHeightPixels = page.TotalColumnHeightMm * dpi / 25.4;
+            var totalPaperWidthPixels = page.EffectivePaperWidthMm * dpi / 25.4;
+            var totalPaperHeightPixels = page.EffectivePaperHeightMm * dpi / 25.4;
+            if (!IsFinitePositive(totalRowPixels) ||
+                !IsFinitePositive(totalColHeightPixels) ||
+                !IsFinitePositive(totalPaperWidthPixels) ||
+                !IsFinitePositive(totalPaperHeightPixels))
             {
                 return false;
             }
 
-            if (totalRowPixels > maxSafePixelExtent || heightPixels > maxSafePixelExtent)
+            if (totalRowPixels > maxSafePixelExtent ||
+                totalColHeightPixels > maxSafePixelExtent ||
+                totalPaperWidthPixels > maxSafePixelExtent ||
+                totalPaperHeightPixels > maxSafePixelExtent)
             {
                 return false;
             }
 
-            // A single physical print row cannot hold more columns than its horizontal pixel width.
-            return page.Columns <= Math.Max(1.0, Math.Ceiling(totalRowPixels));
+            // A single physical print page cannot hold more columns/rows than its pixel extents.
+            return page.Columns <= Math.Max(1.0, Math.Ceiling(totalRowPixels)) &&
+                   page.Rows <= Math.Max(1.0, Math.Ceiling(totalColHeightPixels));
         }
 
         private static bool IsOffsetPixelRepresentable(PrintOffset offset, int dpi)

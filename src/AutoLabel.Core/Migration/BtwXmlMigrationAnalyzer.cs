@@ -86,9 +86,59 @@ namespace AutoLabel.Core.Migration
             var labelHeightMm = defaultHeightMm;
             var hasSummaryW = false;
             var hasSummaryH = false;
+            var rows = 1;
+            var columns = 1;
+            var marginLeftMm = 0.0;
+            var marginRightMm = 0.0;
+            var marginTopMm = 0.0;
+            var marginBottomMm = 0.0;
+            var columnGapMm = 0.0;
+            var rowGapMm = 0.0;
+            var orientation = PageOrientation.Portrait;
+            var labelShape = LabelPageShape.Rectangle;
+            var cornerRadiusMm = 0.0;
+            var hasRowsExtracted = false;
+            var hasColsExtracted = false;
+            var hasMarginsExtracted = false;
+            var hasColGapExtracted = false;
+            var hasRowGapExtracted = false;
+            var hasOrientationExtracted = false;
+            var hasShapeExtracted = false;
 
-            // Try to extract actual label dimensions from BTXML <Summary><LabelWidth>/<LabelHeight> (units: 1/1000 inch)
+            static bool TryParseXmlMilliInchOrMm(XElement? container, string[] names, out double mmValue)
+            {
+                mmValue = 0;
+                if (container == null) return false;
+                foreach (var name in names)
+                {
+                    var el = container.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, name, StringComparison.OrdinalIgnoreCase));
+                    if (el == null) continue;
+                    var unit = el.Attribute("Units")?.Value ?? el.Attribute("Unit")?.Value ?? string.Empty;
+                    if (double.TryParse(el.Value?.Trim(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var raw) && !double.IsNaN(raw) && !double.IsInfinity(raw) && raw >= 0)
+                    {
+                        if (unit.IndexOf("mm", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            unit.IndexOf("millimeter", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            mmValue = Math.Round(raw, 3, MidpointRounding.AwayFromZero);
+                        }
+                        else if (unit.IndexOf("in", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            mmValue = Math.Round(raw * 25.4, 3, MidpointRounding.AwayFromZero);
+                        }
+                        else
+                        {
+                            // BTXML default length unit in Summary/PageSetup is 1/1000 inch unless Units="Millimeters"
+                            mmValue = Math.Round((raw / 1000.0) * 25.4, 3, MidpointRounding.AwayFromZero);
+                        }
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            // Try to extract actual label dimensions and page layout metadata from BTXML <Summary> / <PageSetup>
             var summary = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "Summary");
+            var pageSetupEl = doc.Descendants().FirstOrDefault(e => e.Name.LocalName == "PageSetup") ?? summary;
             if (summary != null)
             {
                 var wText = summary.Elements().FirstOrDefault(e => e.Name.LocalName == "LabelWidth")?.Value;
@@ -105,6 +155,83 @@ namespace AutoLabel.Core.Migration
                 }
             }
 
+            if (pageSetupEl != null)
+            {
+                var rowsText = pageSetupEl.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "LabelRows", StringComparison.OrdinalIgnoreCase) || string.Equals(e.Name.LocalName, "Rows", StringComparison.OrdinalIgnoreCase))?.Value;
+                if (int.TryParse(rowsText?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedRows) && parsedRows >= 1)
+                {
+                    rows = parsedRows;
+                    hasRowsExtracted = true;
+                }
+
+                var colsText = pageSetupEl.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "LabelColumns", StringComparison.OrdinalIgnoreCase) || string.Equals(e.Name.LocalName, "Columns", StringComparison.OrdinalIgnoreCase))?.Value;
+                if (int.TryParse(colsText?.Trim(), System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsedCols) && parsedCols >= 1)
+                {
+                    columns = parsedCols;
+                    hasColsExtracted = true;
+                }
+
+                var gotL = TryParseXmlMilliInchOrMm(pageSetupEl, new[] { "MarginLeft", "LeftMargin" }, out var mL);
+                var gotR = TryParseXmlMilliInchOrMm(pageSetupEl, new[] { "MarginRight", "RightMargin" }, out var mR);
+                var gotT = TryParseXmlMilliInchOrMm(pageSetupEl, new[] { "MarginTop", "TopMargin" }, out var mT);
+                var gotB = TryParseXmlMilliInchOrMm(pageSetupEl, new[] { "MarginBottom", "BottomMargin" }, out var mB);
+                if (gotL) marginLeftMm = mL;
+                if (gotR) marginRightMm = mR;
+                if (gotT) marginTopMm = mT;
+                if (gotB) marginBottomMm = mB;
+                hasMarginsExtracted = gotL && gotR && gotT && gotB;
+
+                if (TryParseXmlMilliInchOrMm(pageSetupEl, new[] { "HorizontalGap", "ColumnGap" }, out var gCol))
+                {
+                    columnGapMm = gCol;
+                    hasColGapExtracted = true;
+                }
+                if (TryParseXmlMilliInchOrMm(pageSetupEl, new[] { "VerticalGap", "RowGap" }, out var gRow))
+                {
+                    rowGapMm = gRow;
+                    hasRowGapExtracted = true;
+                }
+
+                var orientText = pageSetupEl.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "Orientation", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+                if (!string.IsNullOrWhiteSpace(orientText))
+                {
+                    if (orientText!.IndexOf("Landscape", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        orientation = PageOrientation.Landscape;
+                        hasOrientationExtracted = true;
+                    }
+                    else if (orientText.IndexOf("Portrait", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        orientation = PageOrientation.Portrait;
+                        hasOrientationExtracted = true;
+                    }
+                }
+
+                var shapeText = pageSetupEl.Elements().FirstOrDefault(e => string.Equals(e.Name.LocalName, "LabelShape", StringComparison.OrdinalIgnoreCase) || string.Equals(e.Name.LocalName, "Shape", StringComparison.OrdinalIgnoreCase))?.Value?.Trim();
+                if (!string.IsNullOrWhiteSpace(shapeText))
+                {
+                    if (shapeText!.IndexOf("Ellipse", StringComparison.OrdinalIgnoreCase) >= 0 || shapeText.IndexOf("Circle", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        labelShape = LabelPageShape.Ellipse;
+                        hasShapeExtracted = true;
+                    }
+                    else if (shapeText.IndexOf("Round", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        labelShape = LabelPageShape.RoundedRectangle;
+                        hasShapeExtracted = true;
+                        if (TryParseXmlMilliInchOrMm(pageSetupEl, new[] { "CornerRadius" }, out var parsedRadius))
+                        {
+                            cornerRadiusMm = Math.Min(parsedRadius, Math.Min(labelWidthMm, labelHeightMm) / 2.0);
+                        }
+                    }
+                    else if (shapeText.IndexOf("Rect", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        labelShape = LabelPageShape.Rectangle;
+                        hasShapeExtracted = true;
+                    }
+                }
+            }
+
             var safeFileName = string.IsNullOrWhiteSpace(sourceFileName) ? "MigratedDraft.xml" : Path.GetFileName(sourceFileName);
             var result = new BtwMigrationDraftResult
             {
@@ -115,10 +242,35 @@ namespace AutoLabel.Core.Migration
                     Template = new LabelTemplate
                     {
                         Name = Path.GetFileNameWithoutExtension(safeFileName),
-                        Page = new PageSetup { LabelWidthMm = labelWidthMm, LabelHeightMm = labelHeightMm, Columns = 1 }
+                        Page = new PageSetup
+                        {
+                            LabelWidthMm = labelWidthMm,
+                            LabelHeightMm = labelHeightMm,
+                            Rows = rows,
+                            Columns = columns,
+                            ColumnGapMm = columnGapMm,
+                            RowGapMm = rowGapMm,
+                            MarginLeftMm = marginLeftMm,
+                            MarginRightMm = marginRightMm,
+                            MarginTopMm = marginTopMm,
+                            MarginBottomMm = marginBottomMm,
+                            Orientation = orientation,
+                            LabelShape = labelShape,
+                            CornerRadiusMm = labelShape == LabelPageShape.RoundedRectangle ? cornerRadiusMm : 0.0
+                        }
                     }
                 }
             };
+
+            if (!hasRowsExtracted || !hasColsExtracted || !hasMarginsExtracted || !hasColGapExtracted || !hasRowGapExtracted || !hasOrientationExtracted || !hasShapeExtracted)
+            {
+                result.Risks.Add(new MigrationRiskItem
+                {
+                    ObjectName = safeFileName,
+                    RiskType = "PageLayoutDefaulted",
+                    Description = "BTXML 未完整提供行列数、四周边距、行列间距、方向或标签形状，缺失项已保留安全默认值（1行×1列/0边距与间距/纵向/矩形），请在「页面设置」中核对。"
+                });
+            }
 
             var seenNamed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 

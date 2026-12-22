@@ -33,6 +33,7 @@ namespace AutoLabel.Desktop.Views
             ModelNameBox.Text = _initialSettings.Model;
             TimeoutSecondsBox.Text = _initialSettings.TimeoutSeconds.ToString();
             IncludeCanvasSnapshotCheck.IsChecked = _initialSettings.IncludeCanvasSnapshotDefault;
+            ShowProcessingDetailsCheck.IsChecked = _initialSettings.ShowProcessingDetails;
             _verifiedFingerprint = _initialSettings.IsConnectionVerified
                 ? _initialSettings.VerifiedConfigFingerprint
                 : string.Empty;
@@ -100,7 +101,8 @@ namespace AutoLabel.Desktop.Views
                 Model = model,
                 ProtectedApiKey = protectedKey,
                 TimeoutSeconds = timeoutSec,
-                IncludeCanvasSnapshotDefault = IncludeCanvasSnapshotCheck.IsChecked == true
+                IncludeCanvasSnapshotDefault = IncludeCanvasSnapshotCheck.IsChecked == true,
+                ShowProcessingDetails = ShowProcessingDetailsCheck.IsChecked == true
             };
 
             var fp = settings.ComputeConnectionFingerprint();

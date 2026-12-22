@@ -337,11 +337,11 @@ namespace AutoLabel.Desktop.Tests
             Assert.Equal(0.05, sub05.WidthMm, 2);
             Assert.Equal(0.20, sub05.HeightMm, 2);
 
-            // 2. Legal < 0.1 mm element can be resized to another < 0.1 mm value (0.08 -> 0.03 mm) without jumping to 0.1 mm
+            // 2. Legal < 0.1 mm LineElement can be resized via its LineEnd endpoint handle to another < 0.1 mm value (0.08 -> 0.03 mm) without jumping to 0.1 mm
             var sub01 = template.Elements[1];
-            var sub01Right = controller.GetResizeHandleCenters(sub01, template, surface)[ResizeHandle.Right];
-            controller.PointerDown(template, true, sub01Right, surface, undoRedo, selectedElementIndex: 1);
-            controller.PointerMove(template, true, new CanvasPoint(sub01Right.X - 5, sub01Right.Y), surface); // -0.05mm => 0.03mm
+            var sub01End = controller.GetResizeHandleCenters(sub01, template, surface)[ResizeHandle.LineEnd];
+            controller.PointerDown(template, true, sub01End, surface, undoRedo, selectedElementIndex: 1);
+            controller.PointerMove(template, true, new CanvasPoint(sub01End.X - 5, sub01End.Y), surface); // -0.05mm => 0.03mm
             var up01 = controller.PointerUp(template, undoRedo);
 
             Assert.True(up01.Committed);

@@ -86,7 +86,7 @@ namespace AutoLabel.Core.Storage
             return normalized;
         }
 
-        internal static void ValidateSafeAssetFileName(string assetFileName)
+        public static void ValidateSafeAssetFileName(string assetFileName)
         {
             if (string.IsNullOrWhiteSpace(assetFileName) ||
                 assetFileName.Contains("..") ||

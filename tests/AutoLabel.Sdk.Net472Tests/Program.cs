@@ -946,8 +946,8 @@ namespace AutoLabel.Sdk.Net472Tests
                         300,
                         useRleCompression: true);
                     var fullFidelityZpl = System.Text.Encoding.UTF8.GetString(fullFidelityBytes);
-                    Assert(fullFidelityZpl.Contains("^PW") && fullFidelityZpl.Contains("^LL") && fullFidelityZpl.Contains("^PQ3,0,1,Y"),
-                        $"TC-HW-04d (net472-{arch}) full-fidelity ZPL missing ^PW/^LL/^PQ3");
+                    Assert(fullFidelityZpl.Contains("^PW") && fullFidelityZpl.Contains("^LH0,0") && !fullFidelityZpl.Contains("^LS0") && !fullFidelityZpl.Contains("^LL") && fullFidelityZpl.Contains("^PQ3,0,1,Y"),
+                        $"TC-HW-04d (net472-{arch}) full-fidelity ZPL must match BarTender header (^PW/^LH0,0, no ^LS0/^LL) and emit ^PQ3");
                     Assert(fullFidelityZpl.Contains("^GFA,"), $"TC-HW-04d (net472-{arch}) full-fidelity ZPL missing ^GFA");
 
                     // Probe real winspool.drv GetPrinterW Level 2 on installed printers (if any) to verify x86/x64 struct layout
@@ -990,9 +990,123 @@ namespace AutoLabel.Sdk.Net472Tests
                     });
                     Assert(tsplSubmit.Submitted && tsplSubmit.RowsSubmitted == 2 && mockTscRaw.SentCount == 1 && mockTscGdi.SubmitCalls == 0,
                         $"TC-HW-04f/04h (net472-{arch}) AutoRoutingPrintBackend must route TSC directly via TSPL RAW");
+
+                    // T2.5-P2 (net472 x86/x64): Verify v8 non-zero page margins round-trip & RenderRow total paper size
+                    var marginPath = Path.Combine(scratch, "sdk_t25_p2_margins.albl");
+                    var marginLoaded = new LoadedTemplate
+                    {
+                        Template = new LabelTemplate
+                        {
+                            Name = "MarginV8",
+                            Page = new PageSetup
+                            {
+                                LabelWidthMm = 80,
+                                LabelHeightMm = 50,
+                                Columns = 1,
+                                MarginLeftMm = 1.0,
+                                MarginRightMm = 1.0,
+                                MarginTopMm = 1.5,
+                                MarginBottomMm = 1.5
+                            },
+                            Elements = new List<LabelElement>
+                            {
+                                new TextElement
+                                {
+                                    Id = "t_m", XMm = 4, YMm = 4, WidthMm = 40, HeightMm = 10,
+                                    FontFamily = "Arial", FontSizePt = 9,
+                                    Segments = new List<DataSegment> { DataSegment.Fixed("MARGIN-V8") }
+                                }
+                            }
+                        }
+                    };
+                    await repo.SaveTemplateAsync(marginPath, marginLoaded);
+                    var reopenedMargin = await repo.LoadAsync(marginPath);
+                    Assert(reopenedMargin.Manifest.SchemaVersion == TemplateManifest.PageMarginsSchemaVersion,
+                        $"T2.5-P2 (net472-{arch}) expected schemaVersion=8, got {reopenedMargin.Manifest.SchemaVersion}");
+                    Assert(Math.Abs(reopenedMargin.Template.Page.TotalPaperWidthMm - 82.0) < 1e-6 &&
+                           Math.Abs(reopenedMargin.Template.Page.TotalPaperHeightMm - 53.0) < 1e-6,
+                        $"T2.5-P2 (net472-{arch}) TotalPaper dimensions mismatch");
+
+                    // TC-TXT-08 (net472 x86/x64): Verify v10 Text P0 round-trip, strict/non-strict preview & runtime state immutability
+                    var txtV10Path = Path.Combine(scratch, "sdk_t222_text_p0_v10.albl");
+                    var txtV10State = new TemplateRuntimeState();
+                    txtV10State.LastManualValues["f_txt"] = "KEEP_NET472";
+                    var txtV10Loaded = new LoadedTemplate
+                    {
+                        Template = new LabelTemplate
+                        {
+                            Name = "TextP0V10",
+                            Page = new PageSetup { LabelWidthMm = 50, LabelHeightMm = 20 },
+                            Fields = new List<TemplateField>
+                            {
+                                new TemplateField { Id = "f_txt", DisplayName = "Label", SdkFieldName = "Label", SourceType = FieldSourceType.ManualInput, IsRequired = true }
+                            },
+                            Elements = new List<LabelElement>
+                            {
+                                new TextElement
+                                {
+                                    Id = "t_p0",
+                                    XMm = 2,
+                                    YMm = 2,
+                                    WidthMm = 14,
+                                    HeightMm = 6,
+                                    FontFamily = "Arial",
+                                    FontSizePt = 14,
+                                    WordWrap = false,
+                                    IsUnderline = true,
+                                    FontScaleXPercent = 85,
+                                    LetterSpacingMm = 0.2,
+                                    InvertColors = true,
+                                    VerticalAlignment = TextVerticalAlignment.Center,
+                                    AutoFitMode = TextAutoFitMode.ShrinkFontSize,
+                                    AutoFitMinFontSizePt = 12,
+                                    BorderEnabled = true,
+                                    BorderWidthMm = 0.4,
+                                    BorderPaddingMm = 0.5,
+                                    Segments = new List<DataSegment> { DataSegment.Field("f_txt") }
+                                }
+                            }
+                        },
+                        RuntimeState = txtV10State
+                    };
+                    await repo.SaveTemplateAsync(txtV10Path, txtV10Loaded);
+                    var reopenedTxtV10 = await repo.LoadAsync(txtV10Path);
+                    Assert(reopenedTxtV10.Manifest.SchemaVersion == TemplateManifest.TextFormattingP0SchemaVersion,
+                        $"TC-TXT-08 (net472-{arch}) expected schemaVersion=10, got {reopenedTxtV10.Manifest.SchemaVersion}");
+
+                    using (var txtClient = new AutoLabelClient())
+                    {
+                        var strictTxtPrev = await txtClient.RenderPreviewAsync(new SdkPreviewRequest
+                        {
+                            TemplatePath = txtV10Path,
+                            FieldValues = new Dictionary<string, string> { ["Label"] = "VERY-LONG-NET472-OVERFLOW" },
+                            Dpi = 203,
+                            Use1bpp = true,
+                            StrictValidation = true
+                        });
+                        Assert(!strictTxtPrev.Succeeded && strictTxtPrev.ErrorCode == AutoLabelErrorCode.TextOverflow,
+                            $"TC-TXT-08 (net472-{arch}) strict preview must block AutoFit floor overflow with TextOverflow");
+
+                        var lenientTxtPrev = await txtClient.RenderPreviewAsync(new SdkPreviewRequest
+                        {
+                            TemplatePath = txtV10Path,
+                            FieldValues = new Dictionary<string, string> { ["Label"] = "VERY-LONG-NET472-OVERFLOW" },
+                            Dpi = 203,
+                            Use1bpp = true,
+                            StrictValidation = false
+                        });
+                        Assert(lenientTxtPrev.Succeeded && lenientTxtPrev.PngBytes != null && lenientTxtPrev.PngBytes.Length > 100,
+                            $"TC-TXT-08 (net472-{arch}) non-strict preview must return PNG with TextOverflow warning");
+                        Assert(lenientTxtPrev.ValidationErrors.Count(e => e.ErrorCode == AutoLabelErrorCode.TextOverflow && e.ElementId == "t_p0") == 1,
+                            $"TC-TXT-08 (net472-{arch}) non-strict preview must deduplicate TextOverflow warning");
+                    }
+
+                    var afterTxtPrev = await repo.LoadAsync(txtV10Path);
+                    Assert(afterTxtPrev.RuntimeState.LastManualValues["f_txt"] == "KEEP_NET472",
+                        $"TC-TXT-08 (net472-{arch}) preview must not mutate template runtime state");
                 }
 
-                Console.WriteLine($"[NET472-{arch}] Verified 23/23 SDK & Pipeline assertions (incl. TC-SDK-13~16, TC-BC-08, TC-BC-12, TC-BC-20, TC-SHP-08, TC-DS-26, TC-HW-04d/f/h).");
+                Console.WriteLine($"[NET472-{arch}] Verified 25/25 SDK & Pipeline assertions (incl. TC-SDK-13~16, TC-BC-08, TC-BC-12, TC-BC-20, TC-SHP-08, TC-DS-26, TC-HW-04d/f/h, T2.5-P2, TC-TXT-08).");
             }
             finally
             {

@@ -66,6 +66,148 @@ namespace AutoLabel.Core.Configuration
 
         private static bool IsFinite(double v) => !double.IsNaN(v) && !double.IsInfinity(v);
     }
+
+    public sealed class LabelMediaPreset
+    {
+        public string Name { get; set; } = string.Empty;
+        public double LabelWidthMm { get; set; } = 80.0;
+        public double LabelHeightMm { get; set; } = 50.0;
+        public int Rows { get; set; } = 1;
+        public int Columns { get; set; } = 1;
+        public double ColumnGapMm { get; set; }
+        public double RowGapMm { get; set; }
+        public double MarginLeftMm { get; set; }
+        public double MarginRightMm { get; set; }
+        public double MarginTopMm { get; set; }
+        public double MarginBottomMm { get; set; }
+        public Models.PageOrientation Orientation { get; set; } = Models.PageOrientation.Portrait;
+        public Models.LabelPageShape LabelShape { get; set; } = Models.LabelPageShape.Rectangle;
+        public double CornerRadiusMm { get; set; }
+        public Models.PagePrintOrder PrintOrder { get; set; } = Models.PagePrintOrder.TopLeftHorizontal;
+
+        [JsonIgnore]
+        public bool IsBuiltIn { get; set; }
+
+        public LabelMediaPreset Clone() => new LabelMediaPreset
+        {
+            Name = Name ?? string.Empty,
+            LabelWidthMm = LabelWidthMm,
+            LabelHeightMm = LabelHeightMm,
+            Rows = Rows,
+            Columns = Columns,
+            ColumnGapMm = ColumnGapMm,
+            RowGapMm = RowGapMm,
+            MarginLeftMm = MarginLeftMm,
+            MarginRightMm = MarginRightMm,
+            MarginTopMm = MarginTopMm,
+            MarginBottomMm = MarginBottomMm,
+            Orientation = Orientation,
+            LabelShape = LabelShape,
+            CornerRadiusMm = CornerRadiusMm,
+            PrintOrder = PrintOrder,
+            IsBuiltIn = IsBuiltIn
+        };
+
+        public static bool TryValidate(LabelMediaPreset? preset, out string? errorMessage)
+        {
+            if (preset == null)
+            {
+                errorMessage = "耗材预设不能为空。";
+                return false;
+            }
+
+            var trimmedName = (preset.Name ?? string.Empty).Trim();
+            if (trimmedName.Length == 0)
+            {
+                errorMessage = "预设名称不能为空。";
+                return false;
+            }
+
+            if (trimmedName.Length > 64)
+            {
+                errorMessage = "预设名称不能超过 64 个字符。";
+                return false;
+            }
+
+            if (!IsFinitePositive(preset.LabelWidthMm) || !IsFinitePositive(preset.LabelHeightMm))
+            {
+                errorMessage = "预设单张宽高必须为大于 0 的有效数值（mm）。";
+                return false;
+            }
+
+            if (preset.Rows < 1)
+            {
+                errorMessage = "预设行数必须为大于或等于 1 的整数。";
+                return false;
+            }
+
+            if (preset.Columns < 1)
+            {
+                errorMessage = "预设列数必须为大于或等于 1 的整数。";
+                return false;
+            }
+
+            if (!Enum.IsDefined(typeof(Models.PageOrientation), preset.Orientation) ||
+                !Enum.IsDefined(typeof(Models.LabelPageShape), preset.LabelShape) ||
+                !Enum.IsDefined(typeof(Models.PagePrintOrder), preset.PrintOrder))
+            {
+                errorMessage = "预设的方向、标签形状或打印顺序枚举值无效。";
+                return false;
+            }
+
+            if (!IsFiniteNonNegative(preset.CornerRadiusMm) ||
+                preset.CornerRadiusMm > Math.Min(preset.LabelWidthMm, preset.LabelHeightMm) / 2.0 + 1e-6)
+            {
+                errorMessage = "预设圆角半径必须为非负有效数值且不超过单张宽/高较小值的一半。";
+                return false;
+            }
+
+            if (!IsFiniteNonNegative(preset.ColumnGapMm) ||
+                !IsFiniteNonNegative(preset.RowGapMm) ||
+                !IsFiniteNonNegative(preset.MarginLeftMm) ||
+                !IsFiniteNonNegative(preset.MarginRightMm) ||
+                !IsFiniteNonNegative(preset.MarginTopMm) ||
+                !IsFiniteNonNegative(preset.MarginBottomMm))
+            {
+                errorMessage = "预设间距与底纸边距必须为大于或等于 0 的有效数值（mm）。";
+                return false;
+            }
+
+            errorMessage = null;
+            return true;
+        }
+
+        public static LabelMediaPreset? TrySanitize(LabelMediaPreset? source)
+        {
+            if (source == null || !TryValidate(source, out _))
+            {
+                return null;
+            }
+
+            return new LabelMediaPreset
+            {
+                Name = source.Name.Trim(),
+                LabelWidthMm = source.LabelWidthMm,
+                LabelHeightMm = source.LabelHeightMm,
+                Rows = source.Rows,
+                Columns = source.Columns,
+                ColumnGapMm = source.ColumnGapMm,
+                RowGapMm = source.RowGapMm,
+                MarginLeftMm = source.MarginLeftMm,
+                MarginRightMm = source.MarginRightMm,
+                MarginTopMm = source.MarginTopMm,
+                MarginBottomMm = source.MarginBottomMm,
+                Orientation = source.Orientation,
+                LabelShape = source.LabelShape,
+                CornerRadiusMm = source.LabelShape == Models.LabelPageShape.RoundedRectangle ? source.CornerRadiusMm : 0.0,
+                PrintOrder = source.PrintOrder,
+                IsBuiltIn = false
+            };
+        }
+
+        private static bool IsFinitePositive(double v) => !double.IsNaN(v) && !double.IsInfinity(v) && v > 0.0;
+        private static bool IsFiniteNonNegative(double v) => !double.IsNaN(v) && !double.IsInfinity(v) && v >= 0.0;
+    }
     public sealed class McpServerSettings
     {
         public const int DefaultPort = 18765;
@@ -99,6 +241,7 @@ namespace AutoLabel.Core.Configuration
         public string ProtectedApiKey { get; set; } = string.Empty;
         public int TimeoutSeconds { get; set; } = DefaultTimeoutSeconds;
         public bool IncludeCanvasSnapshotDefault { get; set; } = true;
+        public bool ShowProcessingDetails { get; set; } = false;
         public string VerifiedConfigFingerprint { get; set; } = string.Empty;
 
         public static bool IsValidTimeoutSeconds(int seconds) =>
@@ -153,6 +296,7 @@ namespace AutoLabel.Core.Configuration
             ProtectedApiKey = ProtectedApiKey ?? string.Empty,
             TimeoutSeconds = TimeoutSeconds,
             IncludeCanvasSnapshotDefault = IncludeCanvasSnapshotDefault,
+            ShowProcessingDetails = ShowProcessingDetails,
             VerifiedConfigFingerprint = VerifiedConfigFingerprint ?? string.Empty
         };
     }
@@ -164,6 +308,13 @@ namespace AutoLabel.Core.Configuration
         public McpServerSettings Mcp { get; set; } = new McpServerSettings();
         public AiAssistantSettings Ai { get; set; } = new AiAssistantSettings();
         public Dictionary<string, PrinterProfile> PrinterProfiles { get; set; } = new Dictionary<string, PrinterProfile>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>REQ-DES-11 (T2.13): optional custom file path for the global data source store; empty/null uses default %LocalAppData%\AutoLabel\global-data-sources.json.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? GlobalDataSourceStorePath { get; set; }
+
+        /// <summary>REQ-DES-01 (T2.20-P1): user-saved local thermal media presets (local machine only, never written to .albl).</summary>
+        public List<LabelMediaPreset> CustomMediaPresets { get; set; } = new List<LabelMediaPreset>();
     }
 
     public sealed class LocalAppConfigService
@@ -239,6 +390,23 @@ namespace AutoLabel.Core.Configuration
                     }
                 }
                 cfg.PrinterProfiles = normalizedProfiles;
+                cfg.GlobalDataSourceStorePath = string.IsNullOrWhiteSpace(cfg.GlobalDataSourceStorePath)
+                    ? null
+                    : cfg.GlobalDataSourceStorePath!.Trim();
+                var normalizedPresets = new List<LabelMediaPreset>();
+                var seenPresetNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (cfg.CustomMediaPresets != null)
+                {
+                    foreach (var rawPreset in cfg.CustomMediaPresets)
+                    {
+                        var clean = LabelMediaPreset.TrySanitize(rawPreset);
+                        if (clean == null) continue;
+                        if (IsBuiltInMediaPresetName(clean.Name)) continue;
+                        if (!seenPresetNames.Add(clean.Name)) continue;
+                        normalizedPresets.Add(clean);
+                    }
+                }
+                cfg.CustomMediaPresets = normalizedPresets;
                 return cfg;
             }
             catch (Errors.AutoLabelException)
@@ -377,7 +545,9 @@ namespace AutoLabel.Core.Configuration
                 Model = (settings.Model ?? string.Empty).Trim(),
                 ProtectedApiKey = (settings.ProtectedApiKey ?? string.Empty).Trim(),
                 TimeoutSeconds = settings.TimeoutSeconds,
-                IncludeCanvasSnapshotDefault = settings.IncludeCanvasSnapshotDefault
+                IncludeCanvasSnapshotDefault = settings.IncludeCanvasSnapshotDefault,
+                ShowProcessingDetails = settings.ShowProcessingDetails,
+                VerifiedConfigFingerprint = (settings.VerifiedConfigFingerprint ?? string.Empty).Trim()
             };
             Save(cfg);
         }
@@ -421,6 +591,110 @@ namespace AutoLabel.Core.Configuration
             cfg.PrinterProfiles ??= new Dictionary<string, PrinterProfile>(StringComparer.OrdinalIgnoreCase);
             cfg.PrinterProfiles[printerName.Trim()] = PrinterProfile.Sanitize(profile);
             Save(cfg);
+        }
+
+        public static IReadOnlyList<LabelMediaPreset> GetBuiltInMediaPresets() => new[]
+        {
+            new LabelMediaPreset { Name = "40×30", LabelWidthMm = 40.0, LabelHeightMm = 30.0, Columns = 1, IsBuiltIn = true },
+            new LabelMediaPreset { Name = "60×40", LabelWidthMm = 60.0, LabelHeightMm = 40.0, Columns = 1, IsBuiltIn = true },
+            new LabelMediaPreset { Name = "80×50", LabelWidthMm = 80.0, LabelHeightMm = 50.0, Columns = 1, IsBuiltIn = true },
+            new LabelMediaPreset { Name = "100×60", LabelWidthMm = 100.0, LabelHeightMm = 60.0, Columns = 1, IsBuiltIn = true }
+        };
+
+        public static bool IsBuiltInMediaPresetName(string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return false;
+            }
+
+            var trimmed = name!.Trim();
+            foreach (var builtIn in GetBuiltInMediaPresets())
+            {
+                if (string.Equals(builtIn.Name, trimmed, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public IReadOnlyList<LabelMediaPreset> GetCustomMediaPresets()
+        {
+            var cfg = Load();
+            var list = new List<LabelMediaPreset>();
+            if (cfg.CustomMediaPresets != null)
+            {
+                foreach (var p in cfg.CustomMediaPresets)
+                {
+                    list.Add(p.Clone());
+                }
+            }
+
+            return list;
+        }
+
+        public void SaveCustomMediaPreset(LabelMediaPreset preset)
+        {
+            if (!LabelMediaPreset.TryValidate(preset, out var error))
+            {
+                throw new Errors.AutoLabelException(
+                    Errors.AutoLabelErrorCode.InvalidArgument,
+                    error ?? "耗材预设参数无效。");
+            }
+
+            var clean = LabelMediaPreset.TrySanitize(preset)!;
+            if (IsBuiltInMediaPresetName(clean.Name))
+            {
+                throw new Errors.AutoLabelException(
+                    Errors.AutoLabelErrorCode.InvalidArgument,
+                    $"预设名称「{clean.Name}」与内置耗材预设重名，请更换其他名称。");
+            }
+
+            var cfg = Load();
+            cfg.CustomMediaPresets ??= new List<LabelMediaPreset>();
+            foreach (var existing in cfg.CustomMediaPresets)
+            {
+                if (string.Equals(existing.Name, clean.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new Errors.AutoLabelException(
+                        Errors.AutoLabelErrorCode.InvalidArgument,
+                        $"已存在同名自定义预设「{clean.Name}」，请更换名称或先删除旧预设。");
+                }
+            }
+
+            cfg.CustomMediaPresets.Add(clean);
+            Save(cfg);
+        }
+
+        public bool DeleteCustomMediaPreset(string? name)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                throw new Errors.AutoLabelException(
+                    Errors.AutoLabelErrorCode.InvalidArgument,
+                    "请选择要删除的自定义耗材预设。");
+            }
+
+            var trimmed = name!.Trim();
+            if (IsBuiltInMediaPresetName(trimmed))
+            {
+                throw new Errors.AutoLabelException(
+                    Errors.AutoLabelErrorCode.InvalidArgument,
+                    $"内置耗材预设「{trimmed}」不可删除。");
+            }
+
+            var cfg = Load();
+            cfg.CustomMediaPresets ??= new List<LabelMediaPreset>();
+            var removed = cfg.CustomMediaPresets.RemoveAll(
+                p => string.Equals(p.Name, trimmed, StringComparison.OrdinalIgnoreCase)) > 0;
+            if (removed)
+            {
+                Save(cfg);
+            }
+
+            return removed;
         }
     }
 }

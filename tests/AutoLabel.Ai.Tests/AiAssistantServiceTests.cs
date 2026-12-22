@@ -1235,6 +1235,84 @@ namespace AutoLabel.Ai.Tests
             Assert.Equal(2, adjCodes.Count);
         }
 
+        [Fact]
+        public async Task ShowProcessingDetails_PersistsWithoutBreakingFingerprint_AndEmitsLiveSanitizedTrace()
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "AutoLabelAiDetails_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var cfgSvc = new LocalAppConfigService(Path.Combine(tempDir, "cfg.json"));
+                var s1 = CreateConfiguredSettings("sk-secret-trace-test-123456");
+                s1.VerifiedConfigFingerprint = s1.ComputeConnectionFingerprint();
+                s1.ShowProcessingDetails = false;
+                var fpBefore = s1.ComputeConnectionFingerprint();
+
+                s1.ShowProcessingDetails = true;
+                Assert.Equal(fpBefore, s1.ComputeConnectionFingerprint());
+                Assert.True(s1.IsConnectionVerified);
+
+                cfgSvc.SaveAiSettings(s1);
+                var loaded = cfgSvc.Load().Ai;
+                Assert.True(loaded.ShowProcessingDetails);
+                Assert.True(loaded.IsConnectionVerified);
+
+                var handler = new RecordingHttpHandler((req, body) => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        WrapOpenAiResponse("""{"message":"收到","mode":"message_only"}"""),
+                        Encoding.UTF8,
+                        "application/json")
+                });
+                using var client = new OpenAiCompatibleClient(handler, DpapiSecretProtector.Instance);
+                var service = new AiLabelAssistantService(client);
+
+                var streamedSteps = new List<string>();
+                var proposal = await service.GenerateProposalAsync(
+                    "你好",
+                    new AiEditContext { CurrentTemplate = CreateBaseTemplate() },
+                    loaded,
+                    TestContext.Current.CancellationToken,
+                    step => streamedSteps.Add(step));
+
+                Assert.True(proposal.Succeeded);
+                Assert.True(streamedSteps.Count >= 3);
+                Assert.Equal(streamedSteps.Count, proposal.ProcessingTrace.Count);
+                Assert.All(proposal.ProcessingTrace, line => Assert.DoesNotContain("sk-secret-trace-test-123456", line));
+
+                // Custom non-"sk-" token must also be redacted from live stream and ProcessingTrace
+                const string customToken = "custom_gateway_token_99887766";
+                var customSettings = CreateConfiguredSettings(customToken);
+                customSettings.ShowProcessingDetails = true;
+                var echoHandler = new RecordingHttpHandler((req, body) => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        WrapOpenAiResponse("{\"message\":\"ok\",\"mode\":\"replace\",\"template\":{\"name\":\"T\",\"page\":{\"labelWidthMm\":80,\"labelHeightMm\":50},\"fields\":[],\"elements\":[{\"type\":\"text\",\"id\":\"e1\",\"name\":\"" + customToken + "\",\"xMm\":5,\"yMm\":5,\"widthMm\":30,\"heightMm\":8,\"fontFamily\":\"Arial\",\"fontSizePt\":10,\"segments\":[{\"isFieldReference\":false,\"value\":\"A\"}]},{\"type\":\"text\",\"id\":\"e2\",\"name\":\"B\",\"xMm\":5,\"yMm\":5,\"widthMm\":30,\"heightMm\":8,\"fontFamily\":\"Arial\",\"fontSizePt\":10,\"segments\":[{\"isFieldReference\":false,\"value\":\"B\"}]}]}}"),
+                        Encoding.UTF8,
+                        "application/json")
+                });
+                using var echoClient = new OpenAiCompatibleClient(echoHandler, DpapiSecretProtector.Instance);
+                var echoService = new AiLabelAssistantService(echoClient);
+                var customStreamed = new List<string>();
+                var failedProposal = await echoService.GenerateProposalAsync(
+                    "测试自定义密钥脱敏",
+                    new AiEditContext { CurrentTemplate = CreateBaseTemplate() },
+                    customSettings,
+                    TestContext.Current.CancellationToken,
+                    step => customStreamed.Add(step));
+
+                Assert.False(failedProposal.Succeeded);
+                Assert.True(customStreamed.Count >= 2);
+                Assert.Contains(failedProposal.ProcessingTrace, line => line.Contains("<redacted>", StringComparison.Ordinal));
+                Assert.All(customStreamed, line => Assert.DoesNotContain(customToken, line));
+                Assert.All(failedProposal.ProcessingTrace, line => Assert.DoesNotContain(customToken, line));
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
         private static string ComputeSha256(string path)
         {
             using var fs = File.OpenRead(path);

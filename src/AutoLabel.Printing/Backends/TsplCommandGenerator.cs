@@ -60,16 +60,22 @@ namespace AutoLabel.Printing.Backends
                 return Array.Empty<byte>();
             }
 
-            var widthMm = job.Template.Page.TotalRowWidthMm;
-            var heightMm = job.Template.Page.LabelHeightMm;
+            // Thermal RAW TSPL uses effective label grid dimensions (backing liner margins are for driver paper matching & preview only).
+            var effectiveDims = Core.Models.PageLayoutGeometry.GetEffectiveDimensionsMm(job.Template.Page);
+            var widthMm = effectiveDims.GridWidthMm;
+            var heightMm = effectiveDims.GridHeightMm;
+            // For single-row roll media, RowGapMm represents inter-label feed gap.
+            // For multi-row sheet layouts (Rows > 1), RowGapMm is intra-page vertical spacing already included in TotalColumnHeightMm;
+            // inter-page gap defaults to 0 unless explicitly overridden by printer profile.
             var effectiveGapMm = gapMmOverride.HasValue && gapMmOverride.Value >= 0.0
                 ? gapMmOverride.Value
-                : (job.Template.Page.RowGapMm > 0.0 ? job.Template.Page.RowGapMm : 0.0);
+                : (job.Template.Page.Rows <= 1 && job.Template.Page.RowGapMm > 0.0 ? job.Template.Page.RowGapMm : 0.0);
 
             var renderOptions = new RenderOptions
             {
                 Dpi = effectiveDpi,
                 Mode = RenderMode.Print1bpp,
+                ApplyPageMargins = false,
                 ThrowOnMissingFont = false,
                 ThrowOnTextOverflow = false,
                 ThrowOnLowBarcodeClarity = false,

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="独立逐号打印预览（不更新流水号进度）" Width="920" Height="600"
         MinWidth="760" MinHeight="480"
-        WindowStartupLocation="CenterOwner" Background="#F4F6F9">
+        WindowStartupLocation="CenterOwner" Background="#EFF2F6">
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -19,7 +19,7 @@
         </Border>
 
         <!-- Stitch UI-05 逐号导航工具栏（首张 / 上一张 / 页码跳转 / 范围 / 下一张 / 末张） -->
-        <Border Grid.Row="1" Background="White" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,8">
+        <Border Grid.Row="1" Background="#EFF2F6" BorderBrush="#C9D2DD" BorderThickness="0,0,0,1" Padding="12,8">
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Button x:Name="FirstBtn" Content="⏮ 首张" Padding="10,4" Margin="0,0,6,0" Click="OnFirstClick"/>
                 <Button x:Name="PrevBtn" Content="◀ 上一张" Padding="10,4" Margin="0,0,10,0" Click="OnPrevClick"/>
@@ -54,13 +54,19 @@
             <Grid Grid.Column="0" Margin="0,0,12,0">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
                 <Border Grid.Row="0" Background="White" BorderBrush="#CBD5E1" BorderThickness="1"
                         CornerRadius="4" Padding="8,4" HorizontalAlignment="Left" Margin="0,0,0,8">
                     <TextBlock x:Name="SpecBadgeText" Foreground="#475569" FontSize="12"/>
                 </Border>
-                <Border Grid.Row="1" Background="White" BorderBrush="#CBD5E1" BorderThickness="1"
+                <Border x:Name="PrintableAreaRiskBanner" Grid.Row="1" Background="#FFFBEB"
+                        BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="4"
+                        Padding="10,6" Margin="0,0,0,8" Visibility="Collapsed">
+                    <TextBlock x:Name="PrintableAreaRiskText" Foreground="#B45309" FontSize="12" TextWrapping="Wrap"/>
+                </Border>
+                <Border Grid.Row="2" Background="White" BorderBrush="#CBD5E1" BorderThickness="1"
                         CornerRadius="6" Padding="16">
                     <Grid>
                         <Image x:Name="PreviewImage" Stretch="Uniform"/>
@@ -93,13 +99,13 @@
                     <TextBlock Grid.Row="2" Text="条码内容核对（目检）" FontWeight="SemiBold"
                                Foreground="#0F172A" Margin="0,4,0,6"/>
                     <ListBox x:Name="BarcodeValuesList" Grid.Row="3" MaxHeight="150"
-                             BorderBrush="#E2E8F0" BorderThickness="1" Background="#F8FAFC"/>
+                             BorderBrush="#C9D2DD" BorderThickness="1" Background="#F3F6FA"/>
                 </Grid>
             </Border>
         </Grid>
 
         <!-- 底部摘要、导航提示与关闭按钮 -->
-        <Border Grid.Row="3" Background="White" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="14,8">
+        <Border Grid.Row="3" Background="#E9EDF3" BorderBrush="#C9D2DD" BorderThickness="0,1,0,0" Padding="14,8">
             <DockPanel>
                 <Button DockPanel.Dock="Right" Content="关闭预览" Width="96" Height="30" IsCancel="True"/>
                 <StackPanel Orientation="Vertical" VerticalAlignment="Center" Margin="0,0,12,0">

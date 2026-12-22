@@ -14,6 +14,7 @@ namespace AutoLabel.Sdk
         public bool IsRequired { get; set; }
         public int? FixedLength { get; set; }
         public string? DefaultValue { get; set; }
+        public bool IsGlobal { get; set; }
     }
 
     public sealed class SdkPrintRequest
@@ -23,6 +24,7 @@ namespace AutoLabel.Sdk
         public int Quantity { get; set; } = 1;
         public Dictionary<string, string>? FieldValues { get; set; }
         public int ResultBatchSize { get; set; } = 500;
+        public string? GlobalDataSourceStorePath { get; set; }
     }
 
     public sealed class PrintedLabelValues
@@ -58,6 +60,7 @@ namespace AutoLabel.Sdk
         public int? MaxHeightPx { get; set; }
         public bool Use1bpp { get; set; }
         public bool StrictValidation { get; set; } = true;
+        public string? GlobalDataSourceStorePath { get; set; }
     }
 
     public sealed class SdkPreviewResult

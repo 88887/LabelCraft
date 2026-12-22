@@ -70,7 +70,13 @@ namespace AutoLabel.Core.Editing
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> TextElementPatchProperties = new HashSet<string>(
-            CommonElementPatchProperties.Concat(new[] { "fontFamily", "fontSizePt", "isBold", "isItalic", "alignment", "lineSpacing", "wordWrap", "text", "segments" }),
+            CommonElementPatchProperties.Concat(new[]
+            {
+                "fontFamily", "fontSizePt", "isBold", "isItalic", "alignment", "lineSpacing", "wordWrap", "text", "segments",
+                "isUnderline", "isStrikethrough", "fontScaleXPercent", "letterSpacingMm", "invertColors",
+                "verticalAlignment", "autoFitMode", "autoFitMinFontSizePt", "autoFitMinScaleXPercent",
+                "borderEnabled", "borderWidthMm", "borderDashStyle", "borderCornerRadiusMm", "borderPaddingMm"
+            }),
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> BarcodeElementPatchProperties = new HashSet<string>(
@@ -78,7 +84,7 @@ namespace AutoLabel.Core.Editing
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> LineElementPatchProperties = new HashSet<string>(
-            CommonElementPatchProperties.Concat(new[] { "strokeThicknessMm", "isHorizontal" }),
+            CommonElementPatchProperties.Concat(new[] { "strokeThicknessMm", "isHorizontal", "orientation" }),
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> RectElementPatchProperties = new HashSet<string>(
@@ -633,6 +639,20 @@ namespace AutoLabel.Core.Editing
                     if (TryGetEnum<TextAlignment>(patch, "alignment", out var align)) textEl.Alignment = align;
                     if (TryGetDouble(patch, "lineSpacing", out var ls)) textEl.LineSpacing = ls;
                     if (TryGetBool(patch, "wordWrap", out var wrap)) textEl.WordWrap = wrap;
+                    if (TryGetBool(patch, "isUnderline", out var isUnderline)) textEl.IsUnderline = isUnderline;
+                    if (TryGetBool(patch, "isStrikethrough", out var isStrike)) textEl.IsStrikethrough = isStrike;
+                    if (TryGetDouble(patch, "fontScaleXPercent", out var scaleX)) textEl.FontScaleXPercent = scaleX;
+                    if (TryGetDouble(patch, "letterSpacingMm", out var letterSp)) textEl.LetterSpacingMm = letterSp;
+                    if (TryGetBool(patch, "invertColors", out var invert)) textEl.InvertColors = invert;
+                    if (TryGetEnum<TextVerticalAlignment>(patch, "verticalAlignment", out var vAlign)) textEl.VerticalAlignment = vAlign;
+                    if (TryGetEnum<TextAutoFitMode>(patch, "autoFitMode", out var autoFit)) textEl.AutoFitMode = autoFit;
+                    if (TryGetNullableDouble(patch, "autoFitMinFontSizePt", out var minPt)) textEl.AutoFitMinFontSizePt = minPt;
+                    if (TryGetNullableDouble(patch, "autoFitMinScaleXPercent", out var minScaleX)) textEl.AutoFitMinScaleXPercent = minScaleX;
+                    if (TryGetBool(patch, "borderEnabled", out var bEn)) textEl.BorderEnabled = bEn;
+                    if (TryGetDouble(patch, "borderWidthMm", out var bW)) textEl.BorderWidthMm = bW;
+                    if (TryGetEnum<ShapeDashStyle>(patch, "borderDashStyle", out var bDash)) textEl.BorderDashStyle = bDash;
+                    if (TryGetDouble(patch, "borderCornerRadiusMm", out var bRad)) textEl.BorderCornerRadiusMm = bRad;
+                    if (TryGetDouble(patch, "borderPaddingMm", out var bPad)) textEl.BorderPaddingMm = bPad;
                     if (TryGetString(patch, "text", out var literalText))
                     {
                         textEl.Segments = new List<DataSegment> { DataSegment.Fixed(literalText) };
@@ -665,7 +685,29 @@ namespace AutoLabel.Core.Editing
 
                 case LineElement lineEl:
                     if (TryGetDouble(patch, "strokeThicknessMm", out var lStroke)) lineEl.StrokeThicknessMm = lStroke;
-                    if (TryGetBool(patch, "isHorizontal", out var isHoriz)) lineEl.IsHorizontal = isHoriz;
+                    var hasExplicitOrientation = TryGetPropertyCaseInsensitive(patch, "orientation", out var orientationProp);
+                    if (hasExplicitOrientation)
+                    {
+                        if (orientationProp.ValueKind == JsonValueKind.Null)
+                        {
+                            lineEl.Orientation = null;
+                        }
+                        else if (TryGetEnum<LineOrientation>(patch, "orientation", out var lineOrient) &&
+                                 Enum.IsDefined(typeof(LineOrientation), lineOrient))
+                        {
+                            lineEl.SetOrientation(lineOrient);
+                        }
+                        else
+                        {
+                            throw new AutoLabelException(
+                                AutoLabelErrorCode.InvalidArgument,
+                                "patchElements 中的分隔线 orientation 枚举值无效（允许值：Horizontal/Vertical/DiagonalTopLeftToBottomRight/DiagonalBottomLeftToTopRight）。");
+                        }
+                    }
+                    else if (TryGetBool(patch, "isHorizontal", out var isHoriz))
+                    {
+                        lineEl.SetOrientation(isHoriz ? LineOrientation.Horizontal : LineOrientation.Vertical);
+                    }
                     break;
 
                 case RectElement rectEl:

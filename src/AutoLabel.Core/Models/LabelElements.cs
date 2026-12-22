@@ -20,6 +20,21 @@ namespace AutoLabel.Core.Models
         Right = 2
     }
 
+    public enum TextVerticalAlignment
+    {
+        Top = 0,
+        Center = 1,
+        Bottom = 2
+    }
+
+    public enum TextAutoFitMode
+    {
+        None = 0,
+        ShrinkFontSize = 1,
+        ShrinkScaleX = 2,
+        ShrinkFontSizeThenScaleX = 3
+    }
+
     public enum HriPosition
     {
         Bottom = 0,
@@ -116,7 +131,8 @@ namespace AutoLabel.Core.Models
     {
         FixedText = 0,
         FieldReference = 1,
-        ObjectValue = 2
+        ObjectValue = 2,
+        GlobalDataSource = 3
     }
 
     public enum TextCaseMode
@@ -467,6 +483,14 @@ namespace AutoLabel.Core.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool IsObjectReference { get; set; }
 
+        /// <summary>REQ-DES-11 (T2.13): when true, <see cref="Value"/> is the referenced global data source Id (requires schemaVersion=6).</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsGlobalDataSourceReference { get; set; }
+
+        /// <summary>REQ-DES-11 (T2.13): optional read-only display name snapshot saved for missing-reference hints and recovery; never silently overrides Id resolution.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? GlobalDataSourceNameSnapshot { get; set; }
+
         public string Value { get; set; } = string.Empty;
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -500,7 +524,9 @@ namespace AutoLabel.Core.Models
         [JsonIgnore]
         public SegmentSourceKind Kind => IsObjectReference
             ? SegmentSourceKind.ObjectValue
-            : (IsFieldReference ? SegmentSourceKind.FieldReference : SegmentSourceKind.FixedText);
+            : (IsGlobalDataSourceReference
+                ? SegmentSourceKind.GlobalDataSource
+                : (IsFieldReference ? SegmentSourceKind.FieldReference : SegmentSourceKind.FixedText));
 
         /// <summary>True when this segment uses any schema v5 (T2.7-P2 / T2.8-P2) capability.</summary>
         [JsonIgnore]
@@ -528,11 +554,19 @@ namespace AutoLabel.Core.Models
         public static DataSegment Fixed(string text) => new DataSegment { IsFieldReference = false, Value = text };
         public static DataSegment Field(string fieldId) => new DataSegment { IsFieldReference = true, Value = fieldId };
         public static DataSegment ObjectRef(string elementId) => new DataSegment { IsObjectReference = true, Value = elementId };
+        public static DataSegment GlobalDataSource(string globalId, string? nameSnapshot = null) => new DataSegment
+        {
+            IsGlobalDataSourceReference = true,
+            Value = globalId ?? string.Empty,
+            GlobalDataSourceNameSnapshot = string.IsNullOrWhiteSpace(nameSnapshot) ? null : nameSnapshot
+        };
 
         public DataSegment Clone() => new DataSegment
         {
             IsFieldReference = IsFieldReference,
             IsObjectReference = IsObjectReference,
+            IsGlobalDataSourceReference = IsGlobalDataSourceReference,
+            GlobalDataSourceNameSnapshot = GlobalDataSourceNameSnapshot,
             Value = Value,
             Transform = Transform?.Clone(),
             DataType = DataType?.Clone(),
@@ -565,6 +599,14 @@ namespace AutoLabel.Core.Models
 
     public sealed class TextElement : LabelElement
     {
+        public const double DefaultFontScaleXPercent = 100.0;
+        public const double MinFontScaleXPercent = 25.0;
+        public const double MaxFontScaleXPercent = 400.0;
+        public const double MinLetterSpacingMm = -5.0;
+        public const double MaxLetterSpacingMm = 20.0;
+        public const double DefaultAutoFitMinFontSizePt = 4.0;
+        public const double DefaultAutoFitMinScaleXPercent = 25.0;
+
         public List<DataSegment> Segments { get; set; } = new List<DataSegment>();
         public string FontFamily { get; set; } = "Arial";
         public double FontSizePt { get; set; } = 9.0;
@@ -573,6 +615,87 @@ namespace AutoLabel.Core.Models
         public TextAlignment Alignment { get; set; } = TextAlignment.Left;
         public double LineSpacing { get; set; } = 1.0;
         public bool WordWrap { get; set; } = true;
+
+        // T2.22 P0: Font enhancements (default values omitted from JSON so v1-v9 payloads stay unchanged)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsUnderline { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsStrikethrough { get; set; }
+
+        private double? _fontScaleXPercent;
+
+        [JsonIgnore]
+        public double FontScaleXPercent
+        {
+            get => _fontScaleXPercent ?? DefaultFontScaleXPercent;
+            set => _fontScaleXPercent = (!double.IsNaN(value) && !double.IsInfinity(value) && Math.Abs(value - DefaultFontScaleXPercent) <= 1e-9)
+                ? (double?)null
+                : value;
+        }
+
+        [JsonPropertyName("fontScaleXPercent")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? FontScaleXPercentSerialized
+        {
+            get => _fontScaleXPercent;
+            set => _fontScaleXPercent = (value.HasValue && !double.IsNaN(value.Value) && !double.IsInfinity(value.Value) && Math.Abs(value.Value - DefaultFontScaleXPercent) <= 1e-9)
+                ? (double?)null
+                : value;
+        }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double LetterSpacingMm { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool InvertColors { get; set; }
+
+        // T2.22 P0: Text format & Auto Fit
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public TextVerticalAlignment VerticalAlignment { get; set; } = TextVerticalAlignment.Top;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public TextAutoFitMode AutoFitMode { get; set; } = TextAutoFitMode.None;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? AutoFitMinFontSizePt { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? AutoFitMinScaleXPercent { get; set; }
+
+        // T2.22 P0: 1bpp Border (aligned with BarcodeElement)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool BorderEnabled { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double BorderWidthMm { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public ShapeDashStyle BorderDashStyle { get; set; } = ShapeDashStyle.Solid;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double BorderCornerRadiusMm { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double BorderPaddingMm { get; set; }
+
+        /// <summary>True when this text element uses any T2.22 P0 capability (triggers schema v10).</summary>
+        [JsonIgnore]
+        public bool UsesTextFormattingP0Features =>
+            IsUnderline ||
+            IsStrikethrough ||
+            _fontScaleXPercent.HasValue ||
+            double.IsNaN(LetterSpacingMm) || double.IsInfinity(LetterSpacingMm) || Math.Abs(LetterSpacingMm) > 1e-9 ||
+            InvertColors ||
+            VerticalAlignment != TextVerticalAlignment.Top ||
+            AutoFitMode != TextAutoFitMode.None ||
+            AutoFitMinFontSizePt.HasValue ||
+            AutoFitMinScaleXPercent.HasValue ||
+            BorderEnabled ||
+            double.IsNaN(BorderWidthMm) || double.IsInfinity(BorderWidthMm) || Math.Abs(BorderWidthMm) > 1e-9 ||
+            BorderDashStyle != ShapeDashStyle.Solid ||
+            double.IsNaN(BorderCornerRadiusMm) || double.IsInfinity(BorderCornerRadiusMm) || Math.Abs(BorderCornerRadiusMm) > 1e-9 ||
+            double.IsNaN(BorderPaddingMm) || double.IsInfinity(BorderPaddingMm) || Math.Abs(BorderPaddingMm) > 1e-9;
     }
 
     public sealed class BarcodeElement : LabelElement
@@ -730,6 +853,13 @@ namespace AutoLabel.Core.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public double BorderPaddingMm { get; set; }
 
+        internal BarcodeElement ShallowCloneWithSegments(List<DataSegment> segments)
+        {
+            var copy = (BarcodeElement)MemberwiseClone();
+            copy.Segments = segments;
+            return copy;
+        }
+
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public BarcodePrintMethod PrintMethod { get; set; } = BarcodePrintMethod.Raster1Bpp;
 
@@ -810,10 +940,129 @@ namespace AutoLabel.Core.Models
         public bool KeepAspectRatio { get; set; } = true;
     }
 
+    public enum LineOrientation
+    {
+        Horizontal = 0,
+        Vertical = 1,
+        DiagonalTopLeftToBottomRight = 2,
+        DiagonalBottomLeftToTopRight = 3
+    }
+
     public sealed class LineElement : LabelElement
     {
-        public double StrokeThicknessMm { get; set; } = 0.3;
+        public double StrokeThicknessMm { get; set; } = 0.2;
         public bool IsHorizontal { get; set; } = true;
+
+        private LineOrientation? _orientation;
+
+        /// <summary>
+        /// T2.16: Optional explicit line orientation. Null falls back to <see cref="IsHorizontal"/> so legacy horizontal/vertical lines remain v1-compatible.
+        /// Diagonal orientations require .albl schemaVersion >= 7.
+        /// Setting Horizontal/Vertical keeps <see cref="IsHorizontal"/> synchronized so older readers never diverge.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public LineOrientation? Orientation
+        {
+            get => _orientation;
+            set
+            {
+                _orientation = value;
+                if (value == LineOrientation.Horizontal)
+                {
+                    IsHorizontal = true;
+                }
+                else if (value == LineOrientation.Vertical)
+                {
+                    IsHorizontal = false;
+                }
+            }
+        }
+
+        [JsonIgnore]
+        public LineOrientation EffectiveOrientation =>
+            Orientation ?? (IsHorizontal ? LineOrientation.Horizontal : LineOrientation.Vertical);
+
+        [JsonIgnore]
+        public bool UsesDiagonalLineFeatures =>
+            EffectiveOrientation == LineOrientation.DiagonalTopLeftToBottomRight ||
+            EffectiveOrientation == LineOrientation.DiagonalBottomLeftToTopRight;
+
+        /// <summary>
+        /// Sets the line orientation while keeping legacy horizontal/vertical serialization minimal (Orientation = null).
+        /// </summary>
+        public void SetOrientation(LineOrientation orientation)
+        {
+            switch (orientation)
+            {
+                case LineOrientation.Horizontal:
+                    IsHorizontal = true;
+                    Orientation = null;
+                    break;
+                case LineOrientation.Vertical:
+                    IsHorizontal = false;
+                    Orientation = null;
+                    break;
+                case LineOrientation.DiagonalTopLeftToBottomRight:
+                case LineOrientation.DiagonalBottomLeftToTopRight:
+                    IsHorizontal = false;
+                    Orientation = orientation;
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(orientation), orientation, "Unsupported line orientation.");
+            }
+        }
+
+        /// <summary>
+        /// Returns the visual start and end points in template mm coordinates (accounting for element Rotation).
+        /// </summary>
+        public (double StartXMm, double StartYMm, double EndXMm, double EndYMm) GetVisualEndpointsMm()
+        {
+            var effective = GetVisualEffectiveOrientation();
+            switch (effective)
+            {
+                case LineOrientation.Horizontal:
+                {
+                    var cy = YMm + HeightMm / 2.0;
+                    return (XMm, cy, XMm + WidthMm, cy);
+                }
+                case LineOrientation.Vertical:
+                {
+                    var cx = XMm + WidthMm / 2.0;
+                    return (cx, YMm, cx, YMm + HeightMm);
+                }
+                case LineOrientation.DiagonalTopLeftToBottomRight:
+                    return (XMm, YMm, XMm + WidthMm, YMm + HeightMm);
+                case LineOrientation.DiagonalBottomLeftToTopRight:
+                    return (XMm, YMm + HeightMm, XMm + WidthMm, YMm);
+                default:
+                {
+                    var cy = YMm + HeightMm / 2.0;
+                    return (XMm, cy, XMm + WidthMm, cy);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Effective visual orientation inside the element's outer (XMm, YMm, WidthMm, HeightMm) bounding box after applying Rotation (0/90/180/270).
+        /// </summary>
+        public LineOrientation GetVisualEffectiveOrientation()
+        {
+            var quarterTurns = (((int)Rotation / 90) % 4 + 4) % 4;
+            var baseOrientation = EffectiveOrientation;
+            if (quarterTurns % 2 == 0)
+            {
+                return baseOrientation;
+            }
+
+            return baseOrientation switch
+            {
+                LineOrientation.Horizontal => LineOrientation.Vertical,
+                LineOrientation.Vertical => LineOrientation.Horizontal,
+                LineOrientation.DiagonalTopLeftToBottomRight => LineOrientation.DiagonalBottomLeftToTopRight,
+                LineOrientation.DiagonalBottomLeftToTopRight => LineOrientation.DiagonalTopLeftToBottomRight,
+                _ => baseOrientation
+            };
+        }
     }
 
     public enum ShapeKind
@@ -855,7 +1104,7 @@ namespace AutoLabel.Core.Models
 
     public sealed class RectElement : LabelElement
     {
-        public double StrokeThicknessMm { get; set; } = 0.3;
+        public double StrokeThicknessMm { get; set; } = 0.2;
         public double CornerRadiusMm { get; set; } = 0.0;
 
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

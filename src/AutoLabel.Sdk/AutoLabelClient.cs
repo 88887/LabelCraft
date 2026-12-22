@@ -14,6 +14,7 @@ using AutoLabel.Printing.Backends;
 using AutoLabel.Rendering;
 using AutoLabel.Rendering.Barcodes;
 using AutoLabel.Rendering.Fonts;
+using AutoLabel.Rendering.Layout;
 using SkiaSharp;
 
 namespace AutoLabel.Sdk
@@ -21,6 +22,8 @@ namespace AutoLabel.Sdk
     public sealed class AutoLabelClient : IAutoLabelClient
     {
         private readonly ILabelTemplateRepository _repository;
+        private readonly IGlobalDataSourceStore _globalDataSourceStore;
+        private readonly string? _defaultGlobalDataSourceStorePath;
         private readonly ITemplateLockProvider _lockProvider;
         private readonly ILabelValidator _validator;
         private readonly IBatchDataExpander _expander;
@@ -37,11 +40,15 @@ namespace AutoLabel.Sdk
             IPrintBackend? backend = null,
             IClock? clock = null,
             IFontChecker? fontChecker = null,
-            IDiagnosticLogger? logger = null)
+            IDiagnosticLogger? logger = null,
+            IGlobalDataSourceStore? globalDataSourceStore = null,
+            string? globalDataSourceStorePath = null)
         {
             _repository = repository ?? new AlblTemplateRepository();
             _lockProvider = lockProvider ?? new CrossProcessTemplateLockProvider();
-            _validator = new LabelValidator();
+            _defaultGlobalDataSourceStorePath = string.IsNullOrWhiteSpace(globalDataSourceStorePath) ? null : globalDataSourceStorePath!.Trim();
+            _globalDataSourceStore = globalDataSourceStore ?? new FileGlobalDataSourceStore(_defaultGlobalDataSourceStorePath, _lockProvider);
+            _validator = new LabelValidator(new SkiaTextOverflowEvaluator());
             _expander = new BatchDataExpander();
             _fontChecker = fontChecker ?? new SkiaFontChecker();
             _renderer = new SkiaLabelRenderer(_expander, new ZXingBarcodeEncoder(), _fontChecker);
@@ -56,7 +63,8 @@ namespace AutoLabel.Sdk
                 backend: backend,
                 clock: _clock,
                 fontChecker: _fontChecker,
-                logger: _logger);
+                logger: _logger,
+                globalDataSourceStore: _globalDataSourceStore);
         }
 
         public async Task<IReadOnlyList<TemplateFieldInfo>> GetTemplateFieldsAsync(
@@ -76,9 +84,35 @@ namespace AutoLabel.Sdk
                     SourceType = field.SourceType,
                     IsRequired = field.IsRequired,
                     FixedLength = field.FixedLength,
-                    DefaultValue = field.DefaultValue
+                    DefaultValue = field.DefaultValue,
+                    IsGlobal = false
                 });
             }
+
+            if (GlobalDataSourceResolver.HasGlobalReferences(loaded.Template))
+            {
+                var referencedIds = GlobalDataSourceResolver.CollectReferencedGlobalIds(loaded.Template);
+                var globalDoc = await _globalDataSourceStore.LoadAsync(_defaultGlobalDataSourceStorePath, ct).ConfigureAwait(false);
+                var byId = globalDoc.DataSources.ToDictionary(f => f.Id, StringComparer.Ordinal);
+                foreach (var globalId in referencedIds)
+                {
+                    if (byId.TryGetValue(globalId, out var gf))
+                    {
+                        list.Add(new TemplateFieldInfo
+                        {
+                            FieldId = gf.Id,
+                            DisplayName = gf.DisplayName,
+                            SdkFieldName = gf.SdkFieldName,
+                            SourceType = gf.SourceType,
+                            IsRequired = gf.IsRequired,
+                            FixedLength = gf.FixedLength,
+                            DefaultValue = gf.DefaultValue,
+                            IsGlobal = true
+                        });
+                    }
+                }
+            }
+
             return list;
         }
 
@@ -120,6 +154,7 @@ namespace AutoLabel.Sdk
             var pipelineResult = await _pipeline.ExecuteAsync(new PrintPipelineRequest
             {
                 TemplatePath = request.TemplatePath,
+                GlobalDataSourceStorePath = request.GlobalDataSourceStorePath ?? _defaultGlobalDataSourceStorePath,
                 PrinterName = request.PrinterName,
                 SdkFieldValues = request.FieldValues ?? new Dictionary<string, string>(),
                 PersistManualInputs = false, // TC-SDK-08: NEVER write back explicit SDK values
@@ -197,70 +232,170 @@ namespace AutoLabel.Sdk
                 using (lockHandle)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var loaded = await _repository.LoadAsync(request.TemplatePath, ct).ConfigureAwait(false);
+                    var rawLoaded = await _repository.LoadAsync(request.TemplatePath, ct).ConfigureAwait(false);
+                    var hasGlobalRefs = GlobalDataSourceResolver.HasGlobalReferences(rawLoaded.Template);
+                    GlobalDataSourceDocument? globalDoc = null;
+                    IDisposable? globalLockHandle = null;
 
-                    // P3: distinguish caller-supplied extreme DPI overflow from corrupted template dimensions
-                    if (IsDpiExceedingSafePixelRange(loaded.Template, request.Dpi))
+                    try
                     {
-                        return PreviewErrorResult(AutoLabelErrorCode.InvalidArgument, "预览分辨率（DPI）超出可渲染像素尺寸范围。");
-                    }
-
-                    var mapError = PrintPipeline.TryMapSdkFieldValues(
-                        loaded.Template,
-                        request.FieldValues ?? new Dictionary<string, string>(),
-                        out var providedInputs);
-                    if (mapError != null)
-                    {
-                        var mappedFail = new SdkPreviewResult
+                        if (hasGlobalRefs)
                         {
-                            Succeeded = false,
-                            ErrorCode = mapError.ErrorCode,
-                            ErrorMessage = mapError.ErrorMessage
+                            var resolvedGlobalPath = _globalDataSourceStore.ResolveStorePath(request.GlobalDataSourceStorePath ?? _defaultGlobalDataSourceStorePath);
+                            globalLockHandle = _lockProvider is IReadOnlyTemplateLockProvider roLock
+                                ? await roLock.AcquireReadOnlyAsync(resolvedGlobalPath, TimeSpan.FromSeconds(15), ct).ConfigureAwait(false)
+                                : await _lockProvider.AcquireAsync(resolvedGlobalPath, TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
+                            globalDoc = await _globalDataSourceStore.LoadUnlockedAsync(resolvedGlobalPath, ct).ConfigureAwait(false);
+                        }
+
+                        var projected = GlobalDataSourceResolver.Project(rawLoaded.Template, rawLoaded.RuntimeState, globalDoc);
+                        if (projected.MissingReferences.Count > 0)
+                        {
+                            var missingIssues = GlobalDataSourceResolver.BuildMissingValidationIssues(projected.MissingReferences);
+                            if (request.StrictValidation)
+                            {
+                                var firstMissing = missingIssues[0];
+                                _logger.LogError("SdkPreview", firstMissing.ErrorCode.ToString(), firstMissing.Message);
+                                var strictFail = new SdkPreviewResult
+                                {
+                                    Succeeded = false,
+                                    ErrorCode = firstMissing.ErrorCode,
+                                    ErrorMessage = firstMissing.Message
+                                };
+                                foreach (var issue in missingIssues)
+                                {
+                                    strictFail.ValidationErrors.Add(new FieldValidationError
+                                    {
+                                        ErrorCode = issue.ErrorCode,
+                                        FieldName = issue.FieldName,
+                                        ElementId = issue.ElementId,
+                                        Message = issue.Message
+                                    });
+                                }
+                                return strictFail;
+                            }
+
+                            foreach (var issue in missingIssues)
+                            {
+                                nonFatalErrors.Add(new FieldValidationError
+                                {
+                                    ErrorCode = issue.ErrorCode,
+                                    FieldName = issue.FieldName,
+                                    ElementId = issue.ElementId,
+                                    Message = issue.Message
+                                });
+                            }
+                        }
+
+                        var loaded = projected.HasGlobalReferences
+                            ? new LoadedTemplate
+                            {
+                                Manifest = rawLoaded.Manifest,
+                                Template = projected.EffectiveTemplate,
+                                RuntimeState = projected.EffectiveRuntimeState,
+                                Assets = rawLoaded.Assets,
+                                PreviewPng = rawLoaded.PreviewPng
+                            }
+                            : rawLoaded;
+
+                        // P3: distinguish caller-supplied extreme DPI overflow from corrupted template dimensions
+                        if (IsDpiExceedingSafePixelRange(loaded.Template, request.Dpi))
+                        {
+                            return PreviewErrorResult(AutoLabelErrorCode.InvalidArgument, "预览分辨率（DPI）超出可渲染像素尺寸范围。");
+                        }
+
+                        var mapError = PrintPipeline.TryMapSdkFieldValues(
+                            loaded.Template,
+                            request.FieldValues ?? new Dictionary<string, string>(),
+                            out var providedInputs);
+                        if (mapError != null)
+                        {
+                            var mappedFail = new SdkPreviewResult
+                            {
+                                Succeeded = false,
+                                ErrorCode = mapError.ErrorCode,
+                                ErrorMessage = mapError.ErrorMessage
+                            };
+                            foreach (var issue in mapError.ValidationIssues)
+                            {
+                                mappedFail.ValidationErrors.Add(new FieldValidationError
+                                {
+                                    ErrorCode = issue.ErrorCode,
+                                    FieldName = issue.FieldName,
+                                    ElementId = issue.ElementId,
+                                    Message = issue.Message
+                                });
+                            }
+                            return mappedFail;
+                        }
+
+                        var mergedManualInputs = PrintPipeline.MergeManualInputs(loaded, providedInputs, isSdkMode: true);
+                        var missingFonts = _fontChecker.FindMissingFonts(loaded.Template);
+
+                        var virtualMedia = new PrinterMediaInfo
+                        {
+                            PrinterName = "AutoLabelPreviewVirtual",
+                            IsAvailable = true,
+                            DpiX = request.Dpi,
+                            DpiY = request.Dpi,
+                            PaperSizeAvailable = true,
+                            PaperWidthMm = loaded.Template.Page?.EffectivePaperWidthMm ?? 0,
+                            PaperHeightMm = loaded.Template.Page?.EffectivePaperHeightMm ?? 0
                         };
-                        foreach (var issue in mapError.ValidationIssues)
+
+                        var preCheck = _validator.ValidateBeforeExpand(loaded.Template, virtualMedia, mergedManualInputs, missingFonts);
+
+                        if (!preCheck.IsValid)
                         {
-                            mappedFail.ValidationErrors.Add(new FieldValidationError
+                            if (request.StrictValidation)
                             {
-                                ErrorCode = issue.ErrorCode,
-                                FieldName = issue.FieldName,
-                                ElementId = issue.ElementId,
-                                Message = issue.Message
-                            });
-                        }
-                        return mappedFail;
-                    }
+                                var first = preCheck.Issues[0];
+                                _logger.LogError("SdkPreview", first.ErrorCode.ToString(), first.Message);
+                                var strictFail = new SdkPreviewResult
+                                {
+                                    Succeeded = false,
+                                    ErrorCode = first.ErrorCode,
+                                    ErrorMessage = first.Message
+                                };
+                                foreach (var issue in preCheck.Issues)
+                                {
+                                    strictFail.ValidationErrors.Add(new FieldValidationError
+                                    {
+                                        ErrorCode = issue.ErrorCode,
+                                        FieldName = issue.FieldName,
+                                        ElementId = issue.ElementId,
+                                        Message = issue.Message
+                                    });
+                                }
+                                return strictFail;
+                            }
 
-                    var mergedManualInputs = PrintPipeline.MergeManualInputs(loaded, providedInputs, isSdkMode: true);
-                    var missingFonts = _fontChecker.FindMissingFonts(loaded.Template);
-
-                    var virtualMedia = new PrinterMediaInfo
-                    {
-                        PrinterName = "AutoLabelPreviewVirtual",
-                        IsAvailable = true,
-                        DpiX = request.Dpi,
-                        DpiY = request.Dpi,
-                        PaperSizeAvailable = true,
-                        PaperWidthMm = loaded.Template.Page?.TotalRowWidthMm ?? 0,
-                        PaperHeightMm = loaded.Template.Page?.LabelHeightMm ?? 0
-                    };
-
-                    var preCheck = _validator.ValidateBeforeExpand(loaded.Template, virtualMedia, mergedManualInputs, missingFonts);
-
-                    if (!preCheck.IsValid)
-                    {
-                        if (request.StrictValidation)
-                        {
-                            var first = preCheck.Issues[0];
-                            _logger.LogError("SdkPreview", first.ErrorCode.ToString(), first.Message);
-                            var strictFail = new SdkPreviewResult
+                            var hardError = preCheck.Issues.FirstOrDefault(i => !IsNonFatalPreviewPreCheckIssue(i.ErrorCode));
+                            if (hardError != null)
                             {
-                                Succeeded = false,
-                                ErrorCode = first.ErrorCode,
-                                ErrorMessage = first.Message
-                            };
+                                _logger.LogError("SdkPreview", hardError.ErrorCode.ToString(), hardError.Message);
+                                var hardFail = new SdkPreviewResult
+                                {
+                                    Succeeded = false,
+                                    ErrorCode = hardError.ErrorCode,
+                                    ErrorMessage = hardError.Message
+                                };
+                                foreach (var issue in preCheck.Issues)
+                                {
+                                    hardFail.ValidationErrors.Add(new FieldValidationError
+                                    {
+                                        ErrorCode = issue.ErrorCode,
+                                        FieldName = issue.FieldName,
+                                        ElementId = issue.ElementId,
+                                        Message = issue.Message
+                                    });
+                                }
+                                return hardFail;
+                            }
+
                             foreach (var issue in preCheck.Issues)
                             {
-                                strictFail.ValidationErrors.Add(new FieldValidationError
+                                nonFatalErrors.Add(new FieldValidationError
                                 {
                                     ErrorCode = issue.ErrorCode,
                                     FieldName = issue.FieldName,
@@ -268,161 +403,144 @@ namespace AutoLabel.Sdk
                                     Message = issue.Message
                                 });
                             }
-                            return strictFail;
                         }
 
-                        var hardError = preCheck.Issues.FirstOrDefault(i => !IsNonFatalPreviewPreCheckIssue(i.ErrorCode));
-                        if (hardError != null)
+                        var plan = new PrintExecutionPlan
                         {
-                            _logger.LogError("SdkPreview", hardError.ErrorCode.ToString(), hardError.Message);
-                            var hardFail = new SdkPreviewResult
-                            {
-                                Succeeded = false,
-                                ErrorCode = hardError.ErrorCode,
-                                ErrorMessage = hardError.Message
-                            };
-                            foreach (var issue in preCheck.Issues)
-                            {
-                                hardFail.ValidationErrors.Add(new FieldValidationError
+                            Mode = PrintMode.SdkFixedSerial,
+                            FixedQuantity = 1,
+                            ResolvedManualInputs = mergedManualInputs,
+                            OnNonFatalElementLengthMismatch = request.StrictValidation
+                                ? (Action<AutoLabelErrorCode, string, string?>?)null
+                                : (code, msg, elementId) => nonFatalErrors.Add(new FieldValidationError
                                 {
-                                    ErrorCode = issue.ErrorCode,
-                                    FieldName = issue.FieldName,
-                                    ElementId = issue.ElementId,
-                                    Message = issue.Message
-                                });
-                            }
-                            return hardFail;
+                                    ErrorCode = code,
+                                    ElementId = elementId,
+                                    Message = msg
+                                })
+                        };
+
+                        ct.ThrowIfCancellationRequested();
+                        var expanded = _expander.Expand(loaded.Template, loaded.RuntimeState, plan, _clock).FirstOrDefault();
+                        if (expanded == null)
+                        {
+                            return PreviewErrorResult(AutoLabelErrorCode.TemplateCorrupted, "无法展开模板预览数据。");
                         }
 
-                        foreach (var issue in preCheck.Issues)
+                        var renderOptions = new RenderOptions
                         {
-                            nonFatalErrors.Add(new FieldValidationError
+                            Dpi = request.Dpi,
+                            Mode = request.Use1bpp ? RenderMode.Print1bpp : RenderMode.Preview,
+                            ThrowOnMissingFont = true,
+                            ThrowOnTextOverflow = request.StrictValidation,
+                            ThrowOnLowBarcodeClarity = request.StrictValidation,
+                            ThrowOnBarcodeDataInvalid = true,
+                            AllowEmptyBarcodePlaceholder = !request.StrictValidation,
+                            OnNonFatalIssue = request.StrictValidation
+                                ? (Action<AutoLabelErrorCode, string, string?>?)null
+                                : (code, msg, elementId) =>
+                                {
+                                    if (nonFatalErrors.Any(e => e.ErrorCode == code && string.Equals(e.ElementId, elementId, StringComparison.Ordinal)))
+                                    {
+                                        return;
+                                    }
+                                    nonFatalErrors.Add(new FieldValidationError
+                                    {
+                                        ErrorCode = code,
+                                        ElementId = elementId,
+                                        Message = msg
+                                    });
+                                }
+                        };
+
+                        ct.ThrowIfCancellationRequested();
+                        using (var rendered = _renderer.RenderLabel(loaded.Template, expanded, loaded.Assets, renderOptions))
+                        {
+                            SKBitmap? resized = null;
+                            try
                             {
-                                ErrorCode = issue.ErrorCode,
-                                FieldName = issue.FieldName,
-                                ElementId = issue.ElementId,
-                                Message = issue.Message
-                            });
+                                var finalBitmap = rendered;
+                                var srcW = rendered.Width;
+                                var srcH = rendered.Height;
+                                double scale = 1.0;
+
+                                if (request.MaxWidthPx.HasValue)
+                                {
+                                    scale = Math.Min(scale, (double)request.MaxWidthPx.Value / srcW);
+                                }
+
+                                if (request.MaxHeightPx.HasValue)
+                                {
+                                    scale = Math.Min(scale, (double)request.MaxHeightPx.Value / srcH);
+                                }
+
+                                if (scale < 1.0)
+                                {
+                                    var targetW = Math.Max(1, (int)Math.Floor(srcW * scale));
+                                    var targetH = Math.Max(1, (int)Math.Floor(srcH * scale));
+                                    if (request.MaxWidthPx.HasValue && targetW > request.MaxWidthPx.Value)
+                                    {
+                                        targetW = request.MaxWidthPx.Value;
+                                    }
+                                    if (request.MaxHeightPx.HasValue && targetH > request.MaxHeightPx.Value)
+                                    {
+                                        targetH = request.MaxHeightPx.Value;
+                                    }
+
+                                    var targetInfo = new SKImageInfo(targetW, targetH, SKColorType.Bgra8888, SKAlphaType.Premul);
+                                    resized = rendered.Resize(targetInfo, request.Use1bpp ? SKFilterQuality.Medium : SKFilterQuality.High);
+                                    if (resized == null)
+                                    {
+                                        return PreviewErrorResult(AutoLabelErrorCode.InternalError, "缩略图缩放失败，请查看本地诊断日志。");
+                                    }
+
+                                    if (request.Use1bpp)
+                                    {
+                                        SkiaLabelRenderer.BinarizeInPlace(resized);
+                                    }
+
+                                    finalBitmap = resized;
+                                }
+
+                                byte[] pngBytes;
+                                using (var image = SKImage.FromBitmap(finalBitmap))
+                                using (var encoded = image.Encode(SKEncodedImageFormat.Png, 100))
+                                {
+                                    if (encoded == null)
+                                    {
+                                        return PreviewErrorResult(AutoLabelErrorCode.InternalError, "预览图 PNG 编码失败，请查看本地诊断日志。");
+                                    }
+                                    pngBytes = encoded.ToArray();
+                                }
+
+                                var resolvedFieldValues = new Dictionary<string, string>(StringComparer.Ordinal);
+                                foreach (var kv in expanded.FieldValues)
+                                {
+                                    var unwrappedKey = projected.ProjectedToGlobalId.TryGetValue(kv.Key, out var gid) ? gid : kv.Key;
+                                    resolvedFieldValues[unwrappedKey] = kv.Value;
+                                }
+
+                                var ok = new SdkPreviewResult
+                                {
+                                    Succeeded = true,
+                                    ErrorCode = AutoLabelErrorCode.None,
+                                    PngBytes = pngBytes,
+                                    WidthPx = finalBitmap.Width,
+                                    HeightPx = finalBitmap.Height,
+                                    ResolvedFieldValues = resolvedFieldValues
+                                };
+                                ok.ValidationErrors.AddRange(nonFatalErrors);
+                                return ok;
+                            }
+                            finally
+                            {
+                                resized?.Dispose();
+                            }
                         }
                     }
-
-                    var plan = new PrintExecutionPlan
+                    finally
                     {
-                        Mode = PrintMode.SdkFixedSerial,
-                        FixedQuantity = 1,
-                        ResolvedManualInputs = mergedManualInputs,
-                        OnNonFatalElementLengthMismatch = request.StrictValidation
-                            ? (Action<AutoLabelErrorCode, string, string?>?)null
-                            : (code, msg, elementId) => nonFatalErrors.Add(new FieldValidationError
-                            {
-                                ErrorCode = code,
-                                ElementId = elementId,
-                                Message = msg
-                            })
-                    };
-
-                    ct.ThrowIfCancellationRequested();
-                    var expanded = _expander.Expand(loaded.Template, loaded.RuntimeState, plan, _clock).FirstOrDefault();
-                    if (expanded == null)
-                    {
-                        return PreviewErrorResult(AutoLabelErrorCode.TemplateCorrupted, "无法展开模板预览数据。");
-                    }
-
-                    var renderOptions = new RenderOptions
-                    {
-                        Dpi = request.Dpi,
-                        Mode = request.Use1bpp ? RenderMode.Print1bpp : RenderMode.Preview,
-                        ThrowOnMissingFont = true,
-                        ThrowOnTextOverflow = request.StrictValidation,
-                        ThrowOnLowBarcodeClarity = request.StrictValidation,
-                        ThrowOnBarcodeDataInvalid = true,
-                        AllowEmptyBarcodePlaceholder = !request.StrictValidation,
-                        OnNonFatalIssue = request.StrictValidation
-                            ? (Action<AutoLabelErrorCode, string, string?>?)null
-                            : (code, msg, elementId) => nonFatalErrors.Add(new FieldValidationError
-                            {
-                                ErrorCode = code,
-                                ElementId = elementId,
-                                Message = msg
-                            })
-                    };
-
-                    ct.ThrowIfCancellationRequested();
-                    using (var rendered = _renderer.RenderLabel(loaded.Template, expanded, loaded.Assets, renderOptions))
-                    {
-                        SKBitmap? resized = null;
-                        try
-                        {
-                            var finalBitmap = rendered;
-                            var srcW = rendered.Width;
-                            var srcH = rendered.Height;
-                            double scale = 1.0;
-
-                            if (request.MaxWidthPx.HasValue)
-                            {
-                                scale = Math.Min(scale, (double)request.MaxWidthPx.Value / srcW);
-                            }
-
-                            if (request.MaxHeightPx.HasValue)
-                            {
-                                scale = Math.Min(scale, (double)request.MaxHeightPx.Value / srcH);
-                            }
-
-                            if (scale < 1.0)
-                            {
-                                var targetW = Math.Max(1, (int)Math.Floor(srcW * scale));
-                                var targetH = Math.Max(1, (int)Math.Floor(srcH * scale));
-                                if (request.MaxWidthPx.HasValue && targetW > request.MaxWidthPx.Value)
-                                {
-                                    targetW = request.MaxWidthPx.Value;
-                                }
-                                if (request.MaxHeightPx.HasValue && targetH > request.MaxHeightPx.Value)
-                                {
-                                    targetH = request.MaxHeightPx.Value;
-                                }
-
-                                var targetInfo = new SKImageInfo(targetW, targetH, SKColorType.Bgra8888, SKAlphaType.Premul);
-                                resized = rendered.Resize(targetInfo, request.Use1bpp ? SKFilterQuality.Medium : SKFilterQuality.High);
-                                if (resized == null)
-                                {
-                                    return PreviewErrorResult(AutoLabelErrorCode.InternalError, "缩略图缩放失败，请查看本地诊断日志。");
-                                }
-
-                                if (request.Use1bpp)
-                                {
-                                    SkiaLabelRenderer.BinarizeInPlace(resized);
-                                }
-
-                                finalBitmap = resized;
-                            }
-
-                            byte[] pngBytes;
-                            using (var image = SKImage.FromBitmap(finalBitmap))
-                            using (var encoded = image.Encode(SKEncodedImageFormat.Png, 100))
-                            {
-                                if (encoded == null)
-                                {
-                                    return PreviewErrorResult(AutoLabelErrorCode.InternalError, "预览图 PNG 编码失败，请查看本地诊断日志。");
-                                }
-                                pngBytes = encoded.ToArray();
-                            }
-
-                            var ok = new SdkPreviewResult
-                            {
-                                Succeeded = true,
-                                ErrorCode = AutoLabelErrorCode.None,
-                                PngBytes = pngBytes,
-                                WidthPx = finalBitmap.Width,
-                                HeightPx = finalBitmap.Height,
-                                ResolvedFieldValues = new Dictionary<string, string>(expanded.FieldValues, StringComparer.Ordinal)
-                            };
-                            ok.ValidationErrors.AddRange(nonFatalErrors);
-                            return ok;
-                        }
-                        finally
-                        {
-                            resized?.Dispose();
-                        }
+                        globalLockHandle?.Dispose();
                     }
                 }
             }
@@ -458,17 +576,33 @@ namespace AutoLabel.Sdk
             var page = template.Page;
             var pageMmValid = !double.IsNaN(page.LabelWidthMm) && !double.IsInfinity(page.LabelWidthMm) && page.LabelWidthMm > 0
                 && !double.IsNaN(page.LabelHeightMm) && !double.IsInfinity(page.LabelHeightMm) && page.LabelHeightMm > 0
+                && page.Rows >= 1
                 && page.Columns >= 1
+                && page.SlotsPerPageLong <= PageSetup.MaxSlotsPerPage
+                && Enum.IsDefined(typeof(PageOrientation), page.Orientation)
+                && Enum.IsDefined(typeof(LabelPageShape), page.LabelShape)
+                && Enum.IsDefined(typeof(PagePrintOrder), page.PrintOrder)
+                && !double.IsNaN(page.CornerRadiusMm) && !double.IsInfinity(page.CornerRadiusMm) && page.CornerRadiusMm >= 0
+                && page.CornerRadiusMm <= (Math.Min(page.LabelWidthMm, page.LabelHeightMm) / 2.0) + 1e-6
                 && !double.IsNaN(page.ColumnGapMm) && !double.IsInfinity(page.ColumnGapMm) && page.ColumnGapMm >= 0
                 && !double.IsNaN(page.RowGapMm) && !double.IsInfinity(page.RowGapMm) && page.RowGapMm >= 0
-                && !double.IsNaN(page.TotalRowWidthMm) && !double.IsInfinity(page.TotalRowWidthMm) && page.TotalRowWidthMm > 0;
+                && !double.IsNaN(page.MarginLeftMm) && !double.IsInfinity(page.MarginLeftMm) && page.MarginLeftMm >= 0
+                && !double.IsNaN(page.MarginRightMm) && !double.IsInfinity(page.MarginRightMm) && page.MarginRightMm >= 0
+                && !double.IsNaN(page.MarginTopMm) && !double.IsInfinity(page.MarginTopMm) && page.MarginTopMm >= 0
+                && !double.IsNaN(page.MarginBottomMm) && !double.IsInfinity(page.MarginBottomMm) && page.MarginBottomMm >= 0
+                && !double.IsNaN(page.TotalRowWidthMm) && !double.IsInfinity(page.TotalRowWidthMm) && page.TotalRowWidthMm > 0
+                && !double.IsNaN(page.TotalPaperWidthMm) && !double.IsInfinity(page.TotalPaperWidthMm) && page.TotalPaperWidthMm > 0
+                && !double.IsNaN(page.TotalPaperHeightMm) && !double.IsInfinity(page.TotalPaperHeightMm) && page.TotalPaperHeightMm > 0;
 
             if (pageMmValid)
             {
-                var rowPx = page.TotalRowWidthMm / 25.4 * dpi;
+                var effectiveDims = PageLayoutGeometry.GetEffectiveDimensionsMm(page);
+                var rowPx = effectiveDims.PaperWidthMm / 25.4 * dpi;
+                var paperHPx = effectiveDims.PaperHeightMm / 25.4 * dpi;
                 var labelWPx = page.LabelWidthMm / 25.4 * dpi;
                 var labelHPx = page.LabelHeightMm / 25.4 * dpi;
                 if (double.IsNaN(rowPx) || double.IsInfinity(rowPx) || rowPx > maxSafePixels
+                    || double.IsNaN(paperHPx) || double.IsInfinity(paperHPx) || paperHPx > maxSafePixels
                     || double.IsNaN(labelWPx) || double.IsInfinity(labelWPx) || labelWPx > maxSafePixels
                     || double.IsNaN(labelHPx) || double.IsInfinity(labelHPx) || labelHPx > maxSafePixels)
                 {
@@ -498,7 +632,8 @@ namespace AutoLabel.Sdk
         private static bool IsNonFatalPreviewPreCheckIssue(AutoLabelErrorCode code)
         {
             return code == AutoLabelErrorCode.FieldRequiredEmpty
-                || code == AutoLabelErrorCode.FieldLengthMismatch;
+                || code == AutoLabelErrorCode.FieldLengthMismatch
+                || code == AutoLabelErrorCode.TextOverflow;
         }
 
         private static SdkPreviewResult PreviewErrorResult(

@@ -104,7 +104,7 @@ namespace AutoLabel.Core.Models
                 YMm = yMm,
                 WidthMm = preset.DefaultWidthMm,
                 HeightMm = preset.DefaultHeightMm,
-                StrokeThicknessMm = 0.3,
+                StrokeThicknessMm = 0.2,
                 CornerRadiusMm = preset.DefaultCornerRadiusMm,
                 ShapeKind = preset.ShapeKind
             };

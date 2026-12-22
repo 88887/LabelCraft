@@ -28,6 +28,19 @@ namespace AutoLabel.Rendering
         public bool ThrowOnLowBarcodeClarity { get; set; } = true;
         public bool ThrowOnBarcodeDataInvalid { get; set; } = true;
         public bool AllowEmptyBarcodePlaceholder { get; set; } = false;
+        /// <summary>
+        /// 是否在整排/整页光栅渲染中叠加底纸四边距（MarginLeft/Right/Top/Bottom）。
+        /// GDI 整页驱动打印默认为 true；ZPL/TSPL 热敏卷纸直发按 BarTender 行为置为 false（底纸边距仅用于驱动纸张核对与预览，不额外平移起印坐标）。
+        /// </summary>
+        public bool ApplyPageMargins { get; set; } = true;
+        /// <summary>
+        /// 打印头级后置水平像素偏移（在页面旋转完成后沿最终打印头 X 轴施加，默认 0）。
+        /// </summary>
+        public int PostRotateOffsetXPx { get; set; }
+        /// <summary>
+        /// 打印头级后置垂直像素偏移（在页面旋转完成后沿最终打印头 Y 轴施加，默认 0）。
+        /// </summary>
+        public int PostRotateOffsetYPx { get; set; }
         public Action<AutoLabelErrorCode, string, string?>? OnNonFatalIssue { get; set; }
         public Func<LabelElement, bool>? ElementFilter { get; set; }
     }
@@ -65,7 +78,7 @@ namespace AutoLabel.Rendering
 
         public static int MmToDots(double mm, int dpi)
         {
-            return (int)Math.Round(mm / 25.4 * dpi, MidpointRounding.AwayFromZero);
+            return PageLayoutGeometry.MmToDots(mm, dpi);
         }
 
         public SKBitmap RenderLabel(
@@ -118,6 +131,27 @@ namespace AutoLabel.Rendering
             }
         }
 
+        /// <summary>
+        /// 计算整页纸张渲染像素宽高（含多行/多列、四边距、末行/末列取整兜底及 Landscape 90° 宽高交换），确保光栅画布与驱动纸张保持一致。
+        /// </summary>
+        public static (int WidthPx, int HeightPx) ComputeRowPixelSize(PageSetup page, int dpi)
+        {
+            return ComputeRowPixelSize(page, dpi, includePageMargins: true);
+        }
+
+        /// <summary>
+        /// 计算整排/整页渲染像素宽高；<paramref name="includePageMargins"/> 为 false 时仅按有效标签排布区计算（用于 ZPL/TSPL 热敏直发对齐 BarTender 坐标语义）。
+        /// </summary>
+        public static (int WidthPx, int HeightPx) ComputeRowPixelSize(PageSetup page, int dpi, bool includePageMargins)
+        {
+            return PageLayoutGeometry.ComputePagePixelSize(page, dpi, includePageMargins);
+        }
+
+        private static (int WidthPx, int HeightPx) ComputeUnrotatedPagePixelSize(PageSetup page, int dpi, bool includePageMargins)
+        {
+            return PageLayoutGeometry.ComputeUnrotatedPagePixelSize(page, dpi, includePageMargins);
+        }
+
         public SKBitmap RenderRow(
             LabelTemplate template,
             PrintRow row,
@@ -139,42 +173,82 @@ namespace AutoLabel.Rendering
                 }
             }
 
-            var rowWidthPx = Math.Max(1, MmToDots(template.Page.TotalRowWidthMm, options.Dpi));
-            var rowHeightPx = Math.Max(1, MmToDots(template.Page.LabelHeightMm, options.Dpi));
+            var includeMargins = options.ApplyPageMargins;
+            var isLandscape = template.Page.Orientation == PageOrientation.Landscape;
+            var marginLeftPx = includeMargins ? MmToDots(template.Page.MarginLeftMm, options.Dpi) : 0;
+            var marginTopPx = includeMargins ? MmToDots(template.Page.MarginTopMm, options.Dpi) : 0;
+            var preRotatePostOffsetX = isLandscape ? 0 : options.PostRotateOffsetXPx;
+            var preRotatePostOffsetY = isLandscape ? 0 : options.PostRotateOffsetYPx;
+            var postExtraW = Math.Max(0, options.PostRotateOffsetXPx);
+            var postExtraH = Math.Max(0, options.PostRotateOffsetYPx);
+            var (unrotW, unrotH) = ComputeUnrotatedPagePixelSize(template.Page, options.Dpi, includeMargins);
 
-            var bitmap = new SKBitmap(rowWidthPx, rowHeightPx, SKColorType.Bgra8888, SKAlphaType.Premul);
+            var unrotCanvasW = isLandscape ? unrotW : unrotW + postExtraW;
+            var unrotCanvasH = isLandscape ? unrotH : unrotH + postExtraH;
+            var unrotatedBitmap = new SKBitmap(unrotCanvasW, unrotCanvasH, SKColorType.Bgra8888, SKAlphaType.Premul);
+            SKBitmap? finalBitmap = null;
             try
             {
-                using (var canvas = new SKCanvas(bitmap))
+                using (var canvas = new SKCanvas(unrotatedBitmap))
                 {
                     canvas.Clear(SKColors.White);
                     var offsetX = MmToDots(template.CalibrationOffset.OffsetXMm, options.Dpi);
                     var offsetY = MmToDots(template.CalibrationOffset.OffsetYMm, options.Dpi);
 
-                    for (var col = 0; col < row.Slots.Length; col++)
+                    for (var slotIdx = 0; slotIdx < row.Slots.Length; slotIdx++)
                     {
-                        var slotData = row.Slots[col];
+                        var slotData = row.Slots[slotIdx];
                         if (slotData == null)
                         {
-                            continue; // Blank trailing column
+                            continue; // Blank trailing slot
                         }
 
-                        var colOriginMm = col * (template.Page.LabelWidthMm + template.Page.ColumnGapMm);
+                        var (gridRow, gridCol) = template.Page.ComputeSlotGridPosition(slotIdx);
+                        var colOriginMm = gridCol * (template.Page.LabelWidthMm + template.Page.ColumnGapMm);
+                        var rowOriginMm = gridRow * (template.Page.LabelHeightMm + template.Page.RowGapMm);
                         var colOriginPx = MmToDots(colOriginMm, options.Dpi);
-                        DrawLabelElements(canvas, template, slotData, assets, options, colOriginPx + offsetX, offsetY);
+                        var rowOriginPx = MmToDots(rowOriginMm, options.Dpi);
+                        DrawLabelElements(
+                            canvas,
+                            template,
+                            slotData,
+                            assets,
+                            options,
+                            marginLeftPx + colOriginPx + offsetX + preRotatePostOffsetX,
+                            marginTopPx + rowOriginPx + offsetY + preRotatePostOffsetY);
                     }
+                }
+
+                if (isLandscape)
+                {
+                    finalBitmap = new SKBitmap(unrotH + postExtraW, unrotW + postExtraH, SKColorType.Bgra8888, SKAlphaType.Premul);
+                    using (var rotCanvas = new SKCanvas(finalBitmap))
+                    {
+                        rotCanvas.Clear(SKColors.White);
+                        rotCanvas.Translate(unrotH + options.PostRotateOffsetXPx, options.PostRotateOffsetYPx);
+                        rotCanvas.RotateDegrees(90);
+                        rotCanvas.DrawBitmap(unrotatedBitmap, 0, 0);
+                    }
+                    unrotatedBitmap.Dispose();
+                    unrotatedBitmap = null!;
+                }
+                else
+                {
+                    finalBitmap = unrotatedBitmap;
+                    unrotatedBitmap = null!;
                 }
 
                 if (options.Mode == RenderMode.Print1bpp)
                 {
-                    BinarizeInPlace(bitmap);
+                    BinarizeInPlace(finalBitmap);
                 }
 
-                return bitmap;
+                return finalBitmap;
             }
             catch
             {
-                bitmap.Dispose();
+                unrotatedBitmap?.Dispose();
+                finalBitmap?.Dispose();
                 throw;
             }
         }
@@ -279,6 +353,89 @@ namespace AutoLabel.Rendering
         {
             var isPrint = options.Mode == RenderMode.Print1bpp;
 
+            var hasBorder = element.BorderEnabled;
+            var borderStrokePx = hasBorder ? Math.Max(1, MmToDots(element.BorderWidthMm, options.Dpi)) : 0;
+            var paddingPx = element.BorderPaddingMm > 0 ? Math.Max(0, MmToDots(element.BorderPaddingMm, options.Dpi)) : 0;
+            var borderRadiusPx = element.BorderCornerRadiusMm > 0 ? Math.Max(0, MmToDots(element.BorderCornerRadiusMm, options.Dpi)) : 0;
+            var insetPx = borderStrokePx + paddingPx;
+            var contentLeft = insetPx;
+            var contentTop = insetPx;
+            var contentW = drawW - (2 * insetPx);
+            var contentH = drawH - (2 * insetPx);
+
+            if (contentW <= 0 || contentH <= 0)
+            {
+                const string collapseMsg = "文本边框线宽与内边距之和过大，有效内容区域不足。";
+                if (options.ThrowOnTextOverflow)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.TextOverflow,
+                        collapseMsg,
+                        elementId: element.Id);
+                }
+
+                options.OnNonFatalIssue?.Invoke(AutoLabelErrorCode.TextOverflow, collapseMsg, element.Id);
+                return;
+            }
+
+            // 1. Border outer frame (1bpp pixel-aligned)
+            if (hasBorder && borderStrokePx > 0)
+            {
+                var halfStroke = borderStrokePx / 2f;
+                var borderRect = new SKRect(halfStroke, halfStroke, drawW - halfStroke, drawH - halfStroke);
+                var maxRadius = Math.Min(borderRect.Width, borderRect.Height) / 2f;
+                var clampedRadius = Math.Min(borderRadiusPx, maxRadius);
+                using (var dashEffect = ShapeGeometryBuilder.CreateDashEffect(element.BorderDashStyle, borderStrokePx))
+                using (var borderPaint = new SKPaint
+                {
+                    Color = SKColors.Black,
+                    StrokeWidth = borderStrokePx,
+                    IsAntialias = false,
+                    Style = SKPaintStyle.Stroke,
+                    StrokeJoin = SKStrokeJoin.Miter,
+                    StrokeCap = SKStrokeCap.Butt,
+                    PathEffect = dashEffect
+                })
+                {
+                    if (clampedRadius > 0.5f)
+                    {
+                        canvas.DrawRoundRect(borderRect, clampedRadius, clampedRadius, borderPaint);
+                    }
+                    else
+                    {
+                        canvas.DrawRect(borderRect, borderPaint);
+                    }
+                }
+            }
+
+            // 2. Padding white separation band (preserved between borderStrokePx and contentRect)
+            var contentRect = new SKRect(contentLeft, contentTop, contentLeft + contentW, contentTop + contentH);
+
+            // 3. Inverted solid black background fill (if InvertColors)
+            if (element.InvertColors)
+            {
+                var innerRadius = Math.Max(0f, borderRadiusPx - insetPx);
+                var maxInnerRadius = Math.Min(contentRect.Width, contentRect.Height) / 2f;
+                innerRadius = Math.Min(innerRadius, maxInnerRadius);
+                using (var bgPaint = new SKPaint
+                {
+                    Color = SKColors.Black,
+                    IsAntialias = false,
+                    Style = SKPaintStyle.Fill
+                })
+                {
+                    if (innerRadius > 0.5f)
+                    {
+                        canvas.DrawRoundRect(contentRect, innerRadius, innerRadius, bgPaint);
+                    }
+                    else
+                    {
+                        canvas.DrawRect(contentRect, bgPaint);
+                    }
+                }
+            }
+
+            // 4. Text + underline / strikethrough
             var style = new SKFontStyle(
                 element.IsBold ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal,
                 SKFontStyleWidth.Normal,
@@ -290,13 +447,15 @@ namespace AutoLabel.Rendering
             {
                 Typeface = fallbackTypeface ?? primaryTypeface,
                 TextSize = (float)(element.FontSizePt / 72.0 * options.Dpi),
-                Color = SKColors.Black,
+                TextScaleX = (float)(element.FontScaleXPercent / 100.0),
+                Color = element.InvertColors ? SKColors.White : SKColors.Black,
                 IsAntialias = !isPrint,
                 SubpixelText = !isPrint,
                 LcdRenderText = false
             })
             {
-                var layout = TextLayoutEngine.LayoutText(text, paint, drawW, drawH, element.LineSpacing, element.WordWrap);
+                var fit = TextLayoutEngine.LayoutWithAutoFit(element, text, paint, contentW, contentH, options.Dpi);
+                var layout = fit.Layout;
                 if (layout.IsOverflow)
                 {
                     const string overflowMsg = "文字内容超出设定文本框区域，请缩短输入或调整模板版式。";
@@ -311,23 +470,111 @@ namespace AutoLabel.Rendering
                     options.OnNonFatalIssue?.Invoke(AutoLabelErrorCode.TextOverflow, overflowMsg, element.Id);
                 }
 
-                var baselineOffset = -paint.FontMetrics.Ascent;
-                for (var i = 0; i < layout.Lines.Count; i++)
+                var letterSpacingPx = (float)(element.LetterSpacingMm / 25.4 * options.Dpi);
+                var metrics = paint.FontMetrics;
+                var baselineOffset = -metrics.Ascent;
+                var underlineThicknessPx = Math.Max(1, (int)Math.Round(metrics.UnderlineThickness ?? (paint.TextSize * 0.07f), MidpointRounding.AwayFromZero));
+                var strikeThicknessPx = Math.Max(1, (int)Math.Round(metrics.StrikeoutThickness ?? (paint.TextSize * 0.07f), MidpointRounding.AwayFromZero));
+                var underlineOffset = metrics.UnderlinePosition ?? Math.Max(1f, metrics.Descent * 0.45f);
+                var strikeOffset = metrics.StrikeoutPosition ?? (metrics.Ascent * 0.35f);
+                var underlineExtraBottom = element.IsUnderline
+                    ? Math.Max(0f, underlineOffset + (underlineThicknessPx * 0.5f) - metrics.Descent + 1f)
+                    : 0f;
+                var effectiveTotalHeight = layout.TotalHeightPx + underlineExtraBottom;
+                var verticalOffset = element.VerticalAlignment switch
                 {
-                    var line = layout.Lines[i];
-                    var lineW = paint.MeasureText(line);
-                    float drawX = 0f;
-                    if (element.Alignment == TextAlignment.Center)
+                    TextVerticalAlignment.Center => (contentH - effectiveTotalHeight) / 2f,
+                    TextVerticalAlignment.Bottom => contentH - effectiveTotalHeight,
+                    _ => 0f
+                };
+
+                var clipToContent = hasBorder || element.InvertColors || paddingPx > 0;
+                if (clipToContent)
+                {
+                    canvas.Save();
+                    canvas.ClipRect(contentRect);
+                }
+
+                try
+                {
+                    var usePerGlyphSpacing = Math.Abs(letterSpacingPx) > 1e-4f;
+                    SKPaint? decorationPaint = null;
+                    if (element.IsUnderline || element.IsStrikethrough)
                     {
-                        drawX = (drawW - lineW) / 2f;
-                    }
-                    else if (element.Alignment == TextAlignment.Right)
-                    {
-                        drawX = drawW - lineW;
+                        decorationPaint = new SKPaint
+                        {
+                            Color = element.InvertColors ? SKColors.White : SKColors.Black,
+                            IsAntialias = false,
+                            Style = SKPaintStyle.Stroke,
+                            StrokeCap = SKStrokeCap.Butt
+                        };
                     }
 
-                    var drawY = baselineOffset + (i * layout.LineHeightPx);
-                    canvas.DrawText(line, drawX, drawY, paint);
+                    try
+                    {
+                        for (var i = 0; i < layout.Lines.Count; i++)
+                        {
+                            var line = layout.Lines[i];
+                            var span = TextLayoutEngine.MeasureLineHorizontalSpan(line, paint, letterSpacingPx);
+                            var lineW = span.Width;
+                            float drawX = contentLeft;
+                            if (element.Alignment == TextAlignment.Center)
+                            {
+                                drawX = contentLeft + ((contentW - lineW) / 2f);
+                            }
+                            else if (element.Alignment == TextAlignment.Right)
+                            {
+                                drawX = contentLeft + (contentW - lineW);
+                            }
+
+                            var drawY = contentTop + verticalOffset + baselineOffset + (i * layout.LineHeightPx);
+                            if (!usePerGlyphSpacing)
+                            {
+                                canvas.DrawText(line, drawX, drawY, paint);
+                            }
+                            else
+                            {
+                                var graphemes = TextLayoutEngine.SplitGraphemes(line);
+                                var cursorX = drawX - span.MinX;
+                                for (var g = 0; g < graphemes.Count; g++)
+                                {
+                                    var token = graphemes[g];
+                                    canvas.DrawText(token, cursorX, drawY, paint);
+                                    cursorX += paint.MeasureText(token) + letterSpacingPx;
+                                }
+                            }
+
+                            if (decorationPaint != null && lineW > 0.5f)
+                            {
+                                var xStart = (float)Math.Floor(drawX);
+                                var xEnd = (float)Math.Ceiling(drawX + lineW);
+                                if (element.IsUnderline)
+                                {
+                                    decorationPaint.StrokeWidth = underlineThicknessPx;
+                                    var uY = (float)Math.Round(drawY + underlineOffset, MidpointRounding.AwayFromZero) + ((underlineThicknessPx % 2 == 1) ? 0.5f : 0f);
+                                    canvas.DrawLine(xStart, uY, xEnd, uY, decorationPaint);
+                                }
+
+                                if (element.IsStrikethrough)
+                                {
+                                    decorationPaint.StrokeWidth = strikeThicknessPx;
+                                    var sY = (float)Math.Round(drawY + strikeOffset, MidpointRounding.AwayFromZero) + ((strikeThicknessPx % 2 == 1) ? 0.5f : 0f);
+                                    canvas.DrawLine(xStart, sY, xEnd, sY, decorationPaint);
+                                }
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        decorationPaint?.Dispose();
+                    }
+                }
+                finally
+                {
+                    if (clipToContent)
+                    {
+                        canvas.Restore();
+                    }
                 }
             }
         }
@@ -1202,15 +1449,32 @@ namespace AutoLabel.Rendering
             var strokePx = Math.Max(1, MmToDots(element.StrokeThicknessMm, options.Dpi));
             using (var paint = new SKPaint { Color = SKColors.Black, StrokeWidth = strokePx, IsAntialias = false, Style = SKPaintStyle.Stroke })
             {
-                if (element.IsHorizontal)
+                switch (element.EffectiveOrientation)
                 {
-                    var cy = drawH / 2f;
-                    canvas.DrawLine(0, cy, drawW, cy, paint);
-                }
-                else
-                {
-                    var cx = drawW / 2f;
-                    canvas.DrawLine(cx, 0, cx, drawH, paint);
+                    case LineOrientation.Horizontal:
+                    {
+                        var cy = drawH / 2f;
+                        canvas.DrawLine(0, cy, drawW, cy, paint);
+                        break;
+                    }
+                    case LineOrientation.Vertical:
+                    {
+                        var cx = drawW / 2f;
+                        canvas.DrawLine(cx, 0, cx, drawH, paint);
+                        break;
+                    }
+                    case LineOrientation.DiagonalTopLeftToBottomRight:
+                        canvas.DrawLine(0, 0, drawW, drawH, paint);
+                        break;
+                    case LineOrientation.DiagonalBottomLeftToTopRight:
+                        canvas.DrawLine(0, drawH, drawW, 0, paint);
+                        break;
+                    default:
+                    {
+                        var cy = drawH / 2f;
+                        canvas.DrawLine(0, cy, drawW, cy, paint);
+                        break;
+                    }
                 }
             }
         }

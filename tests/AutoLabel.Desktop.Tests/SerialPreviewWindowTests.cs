@@ -13,6 +13,7 @@ using System.Windows.Threading;
 using AutoLabel.Core.Batch;
 using AutoLabel.Core.Models;
 using AutoLabel.Core.Storage;
+using AutoLabel.Core.Validation;
 using AutoLabel.Desktop.Views;
 using AutoLabel.Rendering;
 using Xunit;
@@ -484,6 +485,117 @@ namespace AutoLabel.Desktop.Tests
                     Directory.Delete(tempDir, recursive: true);
                 }
             }
+        }
+
+        [Fact]
+        public void TC_UI_57_SerialPreviewWindow_PrintableAreaRisk_SafeZone_UnreliableMedia_AndLandscape()
+        {
+            var loaded = CreateSerialTemplateWithProgress(lastUsed: 10);
+            loaded.Template.Page = new PageSetup
+            {
+                LabelWidthMm = 80,
+                LabelHeightMm = 50,
+                MarginLeftMm = 0.0,
+                MarginRightMm = 0.0,
+                MarginTopMm = 0.0,
+                MarginBottomMm = 0.0
+            };
+            loaded.Template.Elements.Clear();
+            loaded.Template.Elements.Add(new TextElement
+            {
+                Id = "el_edge",
+                XMm = 2.0,
+                YMm = 6.0,
+                WidthMm = 40.0,
+                HeightMm = 8.0,
+                Segments = new List<DataSegment> { DataSegment.Fixed("EDGE-TEST") }
+            });
+
+            var labels = ExpandSerialRange(loaded, serialCount: 3);
+            var zt410Media = new PrinterMediaInfo
+            {
+                PrinterName = "ZDesigner ZT410-300dpi ZPL",
+                IsAvailable = true,
+                IsHardwareDpiMeasured = true,
+                DpiX = 304,
+                DpiY = 304,
+                PhysicalOffsetXDots = 36, // ~3.01 mm
+                PhysicalOffsetYDots = 0
+            };
+
+            RunOnStaThread(() =>
+            {
+                // 1. 可靠物理偏移且内容侵入：显示非阻塞风险横幅，预览图正常渲染，不推进流水号进度
+                var riskWin = new SerialPreviewWindow(loaded.Template, labels, loaded.Assets, new SkiaLabelRenderer(), zt410Media);
+                Assert.True(riskWin.LastPrintableAreaRisk.HasReliablePrintableArea);
+                Assert.True(riskWin.LastPrintableAreaRisk.HasContentRisk);
+                Assert.True(riskWin.LastPrintableAreaRisk.IsLeftRisk);
+                Assert.True(riskWin.IsPrintableAreaRiskBannerVisible);
+                Assert.NotNull(riskWin.PreviewImage.Source);
+                Assert.Equal(10L, loaded.RuntimeState.SerialProgressMap["f_sn"].LastUsedNumber);
+                riskWin.Close();
+
+                // 2. 可靠物理偏移但增加左边距使内容进入安全区：无误报，风险横幅隐藏
+                var safeTemplate = new LabelTemplate
+                {
+                    Name = loaded.Template.Name,
+                    Page = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 50, MarginLeftMm = 1.5, MarginRightMm = 1.5 },
+                    Fields = loaded.Template.Fields,
+                    Elements = loaded.Template.Elements
+                };
+                var safeWin = new SerialPreviewWindow(safeTemplate, labels, loaded.Assets, new SkiaLabelRenderer(), zt410Media);
+                Assert.True(safeWin.LastPrintableAreaRisk.HasReliablePrintableArea);
+                Assert.False(safeWin.LastPrintableAreaRisk.HasContentRisk);
+                Assert.False(safeWin.IsPrintableAreaRiskBannerVisible);
+                Assert.Contains("纸张 83.0 × 50.0 mm", safeWin.SpecBadgeText.Text);
+                Assert.Contains("边距 L1.5/R1.5/T0/B0 mm", safeWin.SpecBadgeText.Text);
+                safeWin.Close();
+
+                // 3. 不可靠媒体（离线 / Generic / Text Only / 未实测 DPI / 零物理偏移）：只显示纸张与标签边界，横幅 Collapsed
+                var unreliableMedias = new PrinterMediaInfo?[]
+                {
+                    null,
+                    new PrinterMediaInfo { PrinterName = "Offline", IsAvailable = false, IsHardwareDpiMeasured = true, DpiX = 304, DpiY = 304, PhysicalOffsetXDots = 36 },
+                    new PrinterMediaInfo { PrinterName = "Generic / Text Only", IsAvailable = true, IsHardwareDpiMeasured = false, DpiX = 203, DpiY = 203, PhysicalOffsetXDots = 36 },
+                    new PrinterMediaInfo { PrinterName = "ZeroOffset", IsAvailable = true, IsHardwareDpiMeasured = true, DpiX = 203, DpiY = 203, PhysicalOffsetXDots = 0, PhysicalOffsetYDots = 0 }
+                };
+                foreach (var m in unreliableMedias)
+                {
+                    var uWin = new SerialPreviewWindow(loaded.Template, labels, loaded.Assets, new SkiaLabelRenderer(), m);
+                    Assert.False(uWin.LastPrintableAreaRisk.HasReliablePrintableArea);
+                    Assert.False(uWin.IsPrintableAreaRiskBannerVisible);
+                    Assert.NotNull(uWin.PreviewImage.Source);
+                    uWin.Close();
+                }
+
+                // 4. Landscape 90° 旋转：MarginBottom 变为有效左边距，预览图宽高同步交换
+                var landscapeTemplate = new LabelTemplate
+                {
+                    Name = "landscape_risk",
+                    Page = new PageSetup
+                    {
+                        LabelWidthMm = 80,
+                        LabelHeightMm = 50,
+                        MarginBottomMm = 0.0,
+                        MarginLeftMm = 4.0,
+                        Orientation = PageOrientation.Landscape
+                    },
+                    Fields = loaded.Template.Fields,
+                    Elements = new List<LabelElement>
+                    {
+                        // 未旋转画布底边距离 = 50 - (42 + 6) = 2.0 mm -> 旋转后 XMm = 2.0 mm < 3.01 mm => 触发左侧风险
+                        new TextElement { Id = "el_bottom", XMm = 5.0, YMm = 42.0, WidthMm = 20.0, HeightMm = 6.0, Segments = new List<DataSegment> { DataSegment.Fixed("ROT") } }
+                    }
+                };
+                var landWin = new SerialPreviewWindow(landscapeTemplate, labels, loaded.Assets, new SkiaLabelRenderer(), zt410Media);
+                Assert.True(landWin.LastPrintableAreaRisk.HasContentRisk);
+                Assert.True(landWin.LastPrintableAreaRisk.IsLeftRisk);
+                Assert.True(landWin.IsPrintableAreaRiskBannerVisible);
+                Assert.Contains("横向 90°", landWin.SpecBadgeText.Text);
+                var bmp = Assert.IsAssignableFrom<System.Windows.Media.Imaging.BitmapSource>(landWin.PreviewImage.Source);
+                Assert.True(bmp.PixelHeight > bmp.PixelWidth, "Landscape 80×50 label preview must swap output dimensions (50×84).");
+                landWin.Close();
+            });
         }
     }
 }

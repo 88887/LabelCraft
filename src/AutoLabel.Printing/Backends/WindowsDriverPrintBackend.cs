@@ -67,12 +67,19 @@ namespace AutoLabel.Printing.Backends
 
                 int dcDpiX = 0;
                 int dcDpiY = 0;
-                TryReadHardwareDpi(settings, pageSettings, out dcDpiX, out dcDpiY);
+                int physOffsetX = 0;
+                int physOffsetY = 0;
+                var dcMeasured = TryReadHardwareDpi(settings, pageSettings, out dcDpiX, out dcDpiY, out physOffsetX, out physOffsetY);
 
                 var resolvedDpi = ResolveEffectiveDpi(dcDpiX, dcDpiY, resX, resY, out var measured);
                 info.DpiX = resolvedDpi.DpiX;
                 info.DpiY = resolvedDpi.DpiY;
                 info.IsHardwareDpiMeasured = measured;
+                if (dcMeasured && dcDpiX > 0 && dcDpiY > 0)
+                {
+                    info.PhysicalOffsetXDots = Math.Max(0, physOffsetX);
+                    info.PhysicalOffsetYDots = Math.Max(0, physOffsetY);
+                }
 
                 var paper = pageSettings.PaperSize;
                 if (paper != null && paper.Width > 0 && paper.Height > 0)
@@ -160,10 +167,11 @@ namespace AutoLabel.Printing.Backends
                     });
                 }
 
+                var effectivePaperDims = Core.Models.PageLayoutGeometry.GetEffectiveDimensionsMm(job.Template.Page);
                 var targetPaperSize = ResolvePaperSize(
                     EnumeratePaperSizes(settings),
-                    job.Template.Page.TotalRowWidthMm,
-                    job.Template.Page.LabelHeightMm);
+                    effectivePaperDims.PaperWidthMm,
+                    effectivePaperDims.PaperHeightMm);
 
                 // Collapse homogeneous single-run batch into hardware driver Copies when supported
                 var useHardwareCopies =
@@ -441,15 +449,23 @@ namespace AutoLabel.Printing.Backends
             }
         }
 
-        private static bool TryReadHardwareDpi(PrinterSettings settings, PageSettings pageSettings, out int dpiX, out int dpiY)
+        private static bool TryReadHardwareDpi(
+            PrinterSettings settings,
+            PageSettings pageSettings,
+            out int dpiX,
+            out int dpiY,
+            out int physOffsetX,
+            out int physOffsetY)
         {
             dpiX = 0;
             dpiY = 0;
+            physOffsetX = 0;
+            physOffsetY = 0;
             try
             {
                 using (var g = settings.CreateMeasurementGraphics(pageSettings))
                 {
-                    if (TryReadGraphicsDeviceCaps(g, out dpiX, out dpiY, out _, out _))
+                    if (TryReadGraphicsDeviceCaps(g, out dpiX, out dpiY, out physOffsetX, out physOffsetY))
                     {
                         return dpiX > 0 && dpiY > 0;
                     }

@@ -833,3 +833,164 @@ REQ-BRAND-01，UI-01/02。资源通过，Win11 100% 实窗及桌面回归 174/17
 - **范围与确认**：L3 增量扩展，用户明确确认按「范围 1（零 UI/XAML 改动）」补充 TSPL/TSPL2 原生指令直发与 `config.json` 打印机设备档案，现场含 TSC 实机。
 - **模型分工与闭环**：**Codex 6.1 Terra（Medium）** 负责拆解与 R1～R2 独立复核（R1 提出 `StartPage` 0 字节回退边界 P1 及跨框架核验 P2；R2 实跑预编译产物核验后结论 **通过 PASS**）；主线 **Gemini 4 Neon（Medium）** 负责实现。
 - **验证与证据**：`Core.Tests` **101/101**、`Rendering.Tests` **69/69**（含 `TC-HW-04f`～`04h`）、`Mcp.Tests` **19/19**、`Sdk.Net472Tests`（`net472` x64 & x86）各 **23/23** 全通过；证据见 [exec-2026-12-16-t4-2.md](../testing/executions/exec-2026-12-16-t4-2.md) §6。Zebra 300 DPI 与 TSC 实机验证待补验，保持「待验证（未结项）」。
+
+
+## 2026-12-17：T2.13（全局数据源管理、导入导出与 4 码版本联动）待开始 → 待验证
+
+- **变化原因**：用户确认 L3 方案（全局数据源库 + 跨机缺失方案 A + 标准 JSON 导入导出 + 4 码版本 `1.6.0.0` 第 2 码绑定 `.albl` Schema 版本），完成 Terra 拆解、Stitch `UI-04` 归档（`screens/117bcd3caf3f406c9e108be6ad2643eb`）、基线文档同步、全分层实现、自动化与 `net472` x64/x86 全量回归及 Terra R1~R6 独立复核闭环（R6 终审 **通过**）。
+- **版本与影响范围**：软件/SDK 版本升至 `1.6.0.0`（`.albl` 按需升版至 `v6`，`v7+` fail-closed）；覆盖 `Directory.Build.props`、`AppVersionInfo.cs`、`AutoLabelErrorCode.cs`、`LocalAppConfigService.cs`、`TemplateModels.cs`、`LabelElements.cs`、`GlobalDataSourceStore.cs`、`GlobalDataSourceResolver.cs`、`LabelValidator.cs`、`PrintPipeline.cs`、`SdkModels.cs`、`AutoLabelClient.cs`、`McpLabelToolDispatcher.cs`、`FieldManagementDialog.xaml(.cs)`、`ElementPropertiesDialog.xaml.cs`、`MainWindow.xaml.cs` 及测试与文档。
+- **案例与结果**：`Core.Tests` 110/110、`Rendering.Tests` 72/72、`Desktop.Tests` 191/191（R5 整改后 `GlobalDataSourceUiTests` 2/2）、`Mcp.Tests` 19/19、`Ai.Tests` 17/17、`Sdk.Net472Tests` x64 23/23 & x86 23/23 全部通过；证据见 [exec-2026-12-17-t2-13.md](../testing/executions/exec-2026-12-17-t2-13.md)。
+- **复核结论与处置**：Codex 6.1 Terra（Medium）R1~R6 独立复核，逐条闭环 R1（运行态全量校验 + `packageKind` 必填）、R2（防导出覆盖当前库路径 + 原始 JSON `dataSources` 数组强检）、R5（全局时间按钮 `CurrentTime` + 双校验后再写盘），R6 结论 **通过**。
+- **未执行项及下一步**：待在 Windows 10/11 真实交互桌面实窗与真实两机环境补验 `TC-GDS-08` / `TC-GDS-10` 及物理热敏打印实测后方可结项。
+
+
+## 2026-12-17：T2.14（画布无上限缩放与文字/条码边距测量标尺）待开始 → 待验证
+
+- **变化原因**：用户确认 L3 推荐方案并授权本次跳过 Stitch（`不走sticth`），完成 Codex 6.1 Terra (Medium) 任务拆解与基线文档同步、主线 Gemini 4 Neon (Medium) 开发实现与全量回归、以及 Terra R1～R3 独立复核闭环（R3 终审 **通过**）。
+- **版本与指纹**：`HEAD = 1aa70fc25c17c5394a77aa5f248f321775a186be` + 本地改动；涉及 `MainWindow.xaml`、`MainWindow.xaml.cs`、`MainWindow.MeasurementRulers.cs`、`CanvasMeasurementRulerService.cs`、`CanvasSnapAndEditingTests.cs`、`CanvasUnboundedZoomAndRulerTests.cs`、`prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿 §8）与 [exec-2026-12-17-t2-14.md](../testing/executions/exec-2026-12-17-t2-14.md)（完整 SHA-256 见执行记录 §2）。
+- **案例与结果**：`AutoLabel.Desktop.Tests` 全量 **198/198 通过（失败 0、跳过 0）**（含新增 `TC-UI-29`～`TC-UI-34` 及回归 `TC-UI-07/10/11/12/16/16a/16e/16f/16h`、`TC-BC-07`），独立复核 R2 隔离复跑亦 **198/198 通过**。
+- **复核结论与处置**：Codex 6.1 Terra (Medium) R1 提出 `[B1]`（测距墨迹吸附依赖标尺开关与选中状态）与 `[B2]`（并行 AI 测试偶发 1 项失败）→ 采纳整改新增独立全画布墨迹吸附缓存并补齐单测，R2 复验 `[B1]`/`[B2]` 通过并提出 `[NB1]`（用户手册两处表述冲突）→ 统一修正手册后 R3 终审 **通过**。
+- **未执行项及下一步**：Windows 10/11 高 DPI 交互实窗与独立整体测试 `TC-E2E-01/02` 尚未执行，保持「待验证（未结项）」。
+
+
+## 2026-12-17：T2.15（顶栏外显新建标签与 BTW 转换入口）待开始 → 待验证
+
+- **变化原因**：用户明确确认 L3 方案 A（仅在 `UI-02` 模板设计模式顶部融合标题栏「文件 ▾」右侧外显「新建」和「BTW 转换」快捷按钮，保留文件菜单完整 5 项与 `UI-01` 日常打印模式只读守卫，1120px 最小宽含 AI 助手时拖拽区 `>= 80px`），完成 Codex 6.1 Terra (Medium) 任务拆解、Stitch `UI-02` 原图同步（`screens/8eba732b89964d79aff9c4f18c74ebee`）、主线 Gemini 4 Neon (Medium) 实现与全量自动化回归，以及 Terra R1～R3 独立复核闭环（R3 终审 **通过**）。
+- **版本与指纹**：`HEAD = 1aa70fc25c17c5394a77aa5f248f321775a186be` + 本地改动；涉及 `MainWindow.xaml`、`MainWindow.xaml.cs`、`MergedTitleBarUiTests.cs`、`UI-02-designer.png`、`prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md` 与 [exec-2026-12-17-t2-15.md](../testing/executions/exec-2026-12-17-t2-15.md)（完整 SHA-256 见执行记录）。
+- **案例与结果**：`MergedTitleBarUiTests` **10/10 通过**（含 `TC-UI-23` 顺序同步及新增 `TC-UI-35`、`TC-UI-36` 自动化部分），`AutoLabel.Desktop.Tests` 全量 **200/200 通过（失败 0、跳过 0）**。
+- **复核结论与处置**：Codex 6.1 Terra (Medium) R1 确认代码实现与守卫无缺陷，提出 `R1-1`（实窗/四档 DPI/整体测试未执行不得标已完成）、`R1-2`（测试证据表述边界）、`R1-3`（PRD 状态同步）→ 已全部采纳整改；R2 核验 `R1-2`/`R1-3` 已闭环并指出三件套尚未回写 `T2.15` → 按顺序回写三件套后，R3 终审结论 **通过**；随后按用户实窗反馈将「BTW 转换」移至「预览 (F5)」右侧并同步 Stitch `UI-02`（`screens/bb53c3f4176d4039a20a277135aa5555`）与文档，经 R4/R5 复核后 R5 结论 **通过**。
+- **未执行项及下一步**：Windows 10/11 交互实窗、100%/125%/150%/200% DPI 视觉与命中及独立整体测试 `TC-E2E-01/02` 尚未执行，保持「待验证（未结项）」。
+
+
+## 2026-12-17 — T2.16 形状与任意方向分隔线拖拽绘制实现及 Terra R8 独立复核通过：待验证（自动化全通过，实窗与实机待补验）
+
+- **范围与授权**：L3，用户 2026-12-17 确认实施方案并授权复用现有设计系统跳过 Stitch 出图；基线 HEAD `1aa70fc`，保护并行未提交改动；拆解与独立复核由 Codex 6.1 Terra (Medium) 负责，实现由主线 Gemini 4 Neon (Medium) 负责。
+- **验证与复核**：全解决方案自动化回归通过（Core 113/113、Rendering 75/75、Desktop 205/205、MCP 30/30、AI 17/17、`AutoLabel.Sdk.Net472Tests` x64 23/23 & x86 23/23）；经 Terra R1~R8 逐项闭环全部 6 项复核意见（原生 ZPL 横竖线居中、离网固定端不漂移、追溯状态同步、`Orientation` 同步 `IsHorizontal`、`"999"` 枚举校验、拖出再移回 `<4px` 回退、鼠标捕获释放重入顺序），R8 终审结论 **通过**。证据：[exec-2026-12-17-t2-16.md](../testing/executions/exec-2026-12-17-t2-16.md)。
+- **文档同步**：PRD、architecture、ui-coverage（含跳过 Stitch 授权）、task-plan、test-cases、traceability、user-manual（草稿）、sdk-guide（草稿）、deployment-and-migration（草稿）、executions、status-now/task-status/changelog 均已同步；AGENTS/workflow、CONTEXT、reference 无影响。
+- **交接四要素**：① 做到哪一步：全链路代码实现、自动化回归与 Terra R8 独立复核通过；② 证据在哪：[exec-2026-12-17-t2-16.md](../testing/executions/exec-2026-12-17-t2-16.md)；③ 下一步唯一动作：在 Win10/11 高 DPI 实窗、真实 GDI/TSPL/ZPL 物理打印机、旧版软件拒绝 v7 与独立整体 `TC-E2E-01/02` 补验；④ 阻塞与恢复条件：当前本地无实体热敏机与多系统实窗环境，具备实机环境后补验。
+
+
+## 2026-12-17：T2.17（桌面端 UI 工业冷灰分层配色·方案 A）待开始 → 待验证
+
+- **变化原因**：响应用户“UI 整体太白”反馈并明确选定**方案 A（工业冷灰分层，L2 标准）**，完成 Stitch 统一设计系统 `assets/d1383cc39e114a84b304d636321230ab` 与 `UI-01`/`UI-02` 同步原图更新、主线 Gemini 4 Neon (Medium) 主题画刷与主窗体/10 弹窗配色重构、`AutoLabel.Desktop.Tests` 207/207 回归通过及 Codex 6.1 Terra (Medium) R1～R4 独立复核闭环（R4 终审 **通过**）。
+- **版本与影响范围**：基线 `HEAD = 1aa70fc25c17c5394a77aa5f248f321775a186be` + 本地改动（保护 T2.13～T2.16 未提交改动）；涉及 `Themes/FluentLight.xaml`、`MainWindow.xaml(.cs)`、`MainWindow.AiAssistant.cs`、全部 10 个 `Views/*.xaml` 弹窗、`IndustrialCoolGrayThemeTests.cs`、`MergedTitleBarUiTests.cs`、`UI-01-daily-print.png`、`UI-02-designer.png`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md` 与 [exec-2026-12-17-t2-17.md](../testing/executions/exec-2026-12-17-t2-17.md)。
+- **案例与结果**：`AutoLabel.Desktop.Tests` **207/207 通过（失败 0、跳过 0）**，含新增 `TC-UI-37`（自动化通过）与 `TC-UI-38`（自动化通过；Win10/11 高 DPI 实窗待补验）。
+- **复核结论与处置**：Codex 6.1 Terra (Medium) R1 指出 4 个弹窗顶底栏残留纯白/旧边框、`TC-UI-38` 覆盖不足与 `traceability.md` 状态未同步；R2/R3 进一步补强标签页切换互换、日常只读拦截、零残留 `#DDE2E8` 与顶层/嵌套结构条必填属性断言；逐条整改复验后 R4 终审结论 **通过**。
+- **交接四要素**：① 做到哪一步：Stitch 设计系统与 `UI-01`/`UI-02` 原图同步、WPF 工业冷灰分层实现、207/207 自动化回归与 Terra R4 独立复核通过；② 证据在哪：[exec-2026-12-17-t2-17.md](../testing/executions/exec-2026-12-17-t2-17.md)；③ 下一步唯一动作：在 Win10/11 及 100%/125%/150%/200% DPI 实窗核对整体视觉观感与独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：当前无多系统交互实窗人工观感验收环境，实窗核验通过后即可结项。
+
+
+## 2026-12-18：T2.18（主窗口拖放 `.albl` 模板自动打开）待开始 → 待验证
+
+- **变化原因**：响应用户需求「支持 albl 文件往程序里面拖放自动打开功能」（L2 标准，单模块 `AutoLabel.Desktop` 交互增强），完成 Codex 6.1 Terra (Medium) 任务拆解、主线 Gemini 4 Neon (Medium) 实现与自动化回归，以及 Terra R1～R3 独立复核闭环（R3 终审 **通过**）。
+- **版本与指纹**：基线 `HEAD = 1aa70fc` + 本地改动（保护 T2.13～T2.17 未提交改动）；涉及 `TemplateFileDropService.cs`、`MainWindow.xaml`、`MainWindow.xaml.cs`、`MainWindow.AiAssistant.cs`、`TemplateFileDropTests.cs`、`prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）与 [exec-2026-12-18-t2-18.md](../testing/executions/exec-2026-12-18-t2-18.md)（完整 SHA-256 见执行记录）。
+- **案例与结果**：专项 `TemplateFileDropTests` **7/7 通过**（覆盖 `TC-FILE-15`～`TC-FILE-19`、真实 WPF 路由与非法路径筛除），`AutoLabel.Desktop.Tests` 全量 **214/214 通过（失败 0、跳过 0）**，`AutoLabel.Core.Tests` 全量 **113/113 通过（失败 0、跳过 0）**。
+- **复核结论与处置**：Codex 6.1 Terra (Medium) R1 指出 `F-01`（缺少真实 WPF 拖放事件路由测试）、`F-02`（非法路径字符未被筛除）、`F-03`（追溯状态未同步）→ 全部采纳整改；R2 复现专项 7/7 通过并发现 `R2-F-01`（`Path.GetFullPath` 折叠 `..` 前可能消除非法目录段如 `bad|segment\..\valid.albl`）→ 采纳并在 `GetFullPath` 前校验原始路径各段及补反例；R3 独立核验哈希与复跑 7/7 通过，终审结论 **通过**。
+- **交接四要素**：① 做到哪一步：主窗口拖放自动打开实现、全量自动化回归与 Terra R3 独立复核通过；② 证据在哪：[exec-2026-12-18-t2-18.md](../testing/executions/exec-2026-12-18-t2-18.md)；③ 下一步唯一动作：在 Win10/11 资源管理器实窗补验单/多 `.albl`、混合文件与 AI 面板拖放，以及独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：当前无多系统交互桌面资源管理器人工拖放实窗环境，具备环境补验通过后即可结项。
+
+
+## 2026-12-18：T2.5-P2（纸张与底纸四边距及总纸张尺寸联动）待开始 → 待验证
+
+- **变化原因**：响应用户对照 BarTender `82×53 mm` 纸张 / `80×50 mm` 模板（上下 `1.5 mm`、左右 `1.0 mm` 底纸边距）后明确确认按产品级方案落地（L3 复杂任务），完成 Stitch `UI-03` 原图归档、Codex 6.1 Terra (Medium) 拆解、主线 Gemini 4 Neon (Medium) 全链路实现（`.albl` Schema v8 + `1.8.0.0` + 渲染/ZPL/TSPL/GDI/SDK/桌面 UI-03）及 Terra R1～R7 独立复核闭环（**R7 终审软件侧通过**）。
+- **验证与复核**：`Core.Tests` **113/113**、`Rendering.Tests` **77/77**（含 R4/R5/R6 单列/多列 203 DPI 边缘取整与 ZPL `^PW` 一致性回归）、`Desktop.Tests` **216/216**（含 `PageMarginsUiTests` 2/2）、`Sdk.Net472Tests` x64 & x86 各 **24/24**（216 图 SHA-256 `1EF8C7EDBA188D44D08E047DE771E45C780EC3550B85412DB54ACC83581D0E50` 零漂移）。Terra R1/R2 闭环 `1.8.0.0` 版本联动与测试断言；R4/R5/R6 闭环单列/多列取整防 1px 裁切并抽离 `SkiaLabelRenderer.ComputeRowPixelSize` 统一 `RenderRow` 与 ZPL `^PW`/`^LL`；R7 终审结论 **通过（软件侧）**。证据：[exec-2026-12-18-t2-5-p2.md](../testing/executions/exec-2026-12-18-t2-5-p2.md)。
+- **交接四要素**：① 做到哪一步：全链路实现、Stitch `UI-03` 归档、全量自动化回归与 Terra R7 软件侧终审通过；② 证据在哪：[exec-2026-12-18-t2-5-p2.md](../testing/executions/exec-2026-12-18-t2-5-p2.md)；③ 下一步唯一动作：用户在 Zebra ZT410 (300 dpi) 实机对 `sample_ES3DB_80x50.albl` 配置上/下 `1.5 mm`、左/右 `1.0 mm` 边距并对照 BarTender 样张尺测验收；④ 阻塞与恢复条件：需真实 Zebra ZT410 打印机实打确认。
+
+
+## 2026-12-18：T2.19（状态栏右下角版本号显示与关于弹窗恢复·方案 B）待开始 → 待验证
+
+- **变化原因**：响应用户需求「右下角增加版本号显示」并明确选定**方案 B（恢复原 `AboutVersionDialog` 弹窗，放到右下角，L3 复杂）**，完成 Codex 6.1 Terra (Medium) 任务拆解、Stitch `UI-11` 原图生成归档、主线 Gemini 4 Neon (Medium) 实现与自动化回归，以及 Terra R1～R2 独立复核闭环（R2 终审 **通过**）。
+- **版本与指纹**：基线 `HEAD = 1aa70fc` + 本地改动（保护 T2.13～T2.18 未提交改动）；涉及 `MainWindow.xaml`、`MainWindow.xaml.cs`、`Views/AboutVersionDialog.xaml(.cs)`、`CanvasSnapAndEditingTests.cs`、`IndustrialCoolGrayThemeTests.cs`、`UI-11-about-version.png`、`prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）与 [exec-2026-12-18-t2-19.md](../testing/executions/exec-2026-12-18-t2-19.md)（完整 SHA-256 见执行记录）。
+- **案例与结果**：`AutoLabel.Desktop.Tests` 全量 **225/225 通过（失败 0、跳过 0）**（覆盖 `TC-UI-01b`、`TC-UI-37/38`、`TC-UI-39`、`TC-UI-40`、`TC-UI-01a/02a/23`），`AutoLabel.Core.Tests` 全量 **113/113 通过（失败 0、跳过 0）**（覆盖 `TC-GDS-09`、`TC-DRAW-05`）。
+- **复核结论与处置**：Codex 6.1 Terra (Medium) R1 指出 `R1-01`（阻断：版本入口弹窗打开行为未被自动化验证）与 `R1-02`（非阻断：`TC-GDS-09` 追溯状态和 `T2.19` 关联未同步）→ 全部采纳整改（新增 `ShowAboutVersionDialogOverride` 钩子并在 `TC_UI_40` 中补充双模式点击实际构造弹窗、核对预期 `Owner`/`CenterOwner` 与版本字段绑定断言，并同步 `traceability.md` 与执行记录）；复验 225/225 通过后 R2 终审结论 **通过（0 阻断）**。
+- **交接四要素**：① 做到哪一步：Stitch `UI-11` 原图归档、底栏右下角版本入口与工业冷灰配色关于弹窗恢复、全量自动化回归与 Terra R2 独立复核通过；② 证据在哪：[exec-2026-12-18-t2-19.md](../testing/executions/exec-2026-12-18-t2-19.md)；③ 下一步唯一动作：在 Win10/11 1120px 最小窗宽与 100%/125%/150%/200% DPI 实窗补验底栏版本按钮命中、关于弹窗居中与系统剪贴板复制，以及独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：当前无多系统交互桌面与四档 DPI 实窗验收环境，具备环境补验通过后即可结项。
+
+
+## 2026-12-18：T2.20-P1 页面布局与间距动态标尺对齐 BarTender（一期，方案 B）自动化验证与 Terra R5 独立复核通过（待实窗补验）
+
+- **状态与边界**：L3 复杂（用户 2026-12-18 明确确认**方案 B**，并指定 `UI-03` 保持现有「左设置单页卡片 + 右实时预览」双栏结构，不拆分为左侧 Tab）。主线程 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/f6ecf237-71f3-47da-9bf9-455cee8d90e9`，基线 HEAD `1aa70fc`。一期零 `.albl` schema 升版（保持 v8）。
+- **设计、实现与验证**：① 通过 Stitch 项目 `projects/958565078278369753`（设计系统 `assets/d1383cc39e114a84b304d636321230ab`）生成并归档 `UI-03` 原图 `screens/b0c50cd502ce4cd0b8ec66d62011bb21`（[UI-03-page-setup.png](../design/ui/UI-03-page-setup.png)）；② 在 `LocalAppConfigService` 新增 `LabelMediaPreset` 及本机自定义耗材预设读写/校验/删除与内置保护（仅存 `config.json`，不写入 `.albl`）；③ 在 `PageSetupService` 新增正反算（先舍入 6 位后校验）、对称边距判定及 `BuildRulerDescriptor`；④ 在 `PageSetupDialog.xaml(.cs)` 升级单页 5 卡片 + 右侧连续卷纸预览与 12 项焦点联动动态标尺（含 `0 mm` 可视、单列列间距禁用保留原值、对称边距联动、纸张/模板双向联动防递归、非阻塞黄色驱动警示）；⑤ 自动化回归 `AutoLabel.Desktop.Tests` **225/225**（其中页面设置定向 **35/35**）、`AutoLabel.Core.Tests` **113/113**、`AutoLabel.Rendering.Tests` **77/77** 全通过；⑥ 经 Codex 6.1 Terra (Medium) 拆解（`t2-20-decompose-terra-01`）与 R1～R5 独立复核（`t2-20-p1-review-terra-r5`），**R5 终审结论：通过**。
+- **交接四要素**：① 做到哪一步：T2.20-P1 一期 Stitch 设计、服务与弹窗实现、415 项自动化回归、Terra R5 独立复核与文档同步全部完成；② 证据在哪：[exec-2026-12-18-t2-20-p1.md](../testing/executions/exec-2026-12-18-t2-20-p1.md)；③ 下一步唯一动作：在 Win10/11 与四档 DPI 实窗补验 `TC-UI-48/49`、`TC-E2E-01/02` 与物理实打，并按方案 B 排期推进二期 `T2.20-P2`（多行 `Rows`、页面方向、标签形状、打印顺序与 `.btw` 迁移）；④ 阻塞与恢复条件：当前无 Win10/11 交互实窗及实机打印验收环境，具备环境补验后即可结项。
+
+
+## 2026-12-18：T2.19 后续微调（去掉版本号 `v` 前缀且大版本从 `0` 开始）待验证 → 待验证
+
+- **变化原因**：响应用户指令「版本号里面去掉V吧 大版本从0 开始」，将 `Directory.Build.props` `<VersionPrefix>` 调整为 `0.8.0.0`（保留第 2 码与 `MaxSupportedSchemaVersion=8` 联动），去掉 `AppVersionInfo.ShortTag`、剪贴板组件版本及 `AboutVersionDialog`/`MainWindow` 界面展示中的软件版本 `v` 前缀（保留 `.albl Schema v8` 格式标识）。
+- **验证与复核**：`AutoLabel.Core.Tests` **113/113 通过**、`AutoLabel.Desktop.Tests` **225/225 通过**（0 失败，0 跳过）；经 Codex 6.1 Terra (Medium) R3 指出执行记录第 3 节与 `TC-PAGE-01` 版本号残留并逐项修正后，R4 终审 **通过（0 阻断）**。证据：[exec-2026-12-18-t2-19.md](../testing/executions/exec-2026-12-18-t2-19.md)。
+- **交接四要素**：① 做到哪一步：去 `v` 前缀与大版本 `0` 起算实现、回归与 Terra R4 独立复核通过；② 证据在哪：[exec-2026-12-18-t2-19.md](../testing/executions/exec-2026-12-18-t2-19.md)；③ 下一步唯一动作：Win10/11 1120px 与四档 DPI 实窗补验底栏版本号 `0.8.0.0` 命中、关于弹窗居中/剪贴板及独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：当前无多系统交互实窗环境，具备环境补验后结项。
+
+
+## 2026-12-18：T2.20-P2 页面布局二期（多行、方向、形状、打印顺序、迁移与 Schema v9 / `0.9.0.0`）自动化验证与 Terra R2 独立复核通过（待实窗与实机补验）
+
+- **状态与边界**：L3 复杂（延续用户确认的方案 B 与「保持现有左设置单页卡片 + 右实时预览」结构）。主线程 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/f6ecf237-71f3-47da-9bf9-455cee8d90e9`，遵循 `REQ-VER-01` 升级 `Directory.Build.props` 至 **`0.9.0.0`**，`.albl` 按需升版至 **Schema `v9`**。
+- **设计、实现与验证**：① 通过 Stitch 归档二期 `UI-03` 原图 `screens/766bc32c059047ca9da1fd42fc008c6d`（[UI-03-page-setup.png](../design/ui/UI-03-page-setup.png)）；② `PageSetup` 新增 `Rows`、`Orientation`、`LabelShape`、`CornerRadiusMm`、`PrintOrder` 及 `SlotsPerPageLong`（上限 `MaxSlotsPerPage = 10000`）、`EffectivePaperWidthMm/HeightMm`、`ComputeSlotGridPosition`，加载器校验版本一致与非法值 fail-closed，校验器新增圆角矩形/椭圆保守越界校验；③ `SkiaLabelRenderer`、`PrintPipeline`、ZPL、TSPL（区分单行/多行 GAP）、GDI 与 SDK 统一适配多行整页、8 种打印顺序与 `Landscape` 整页顺时针 90° 单次旋转；④ `BtwXmlMigrationAnalyzer` 支持只读提取多行/多列/四边距/行列间距/方向/形状，缺失项标记 `PageLayoutDefaulted`；⑤ `PageSetupDialog` 与 `MainWindow` 同步支持多行网格、填充序号、形状轮廓与焦点标尺；⑥ 自动化验证 `Core.Tests` **113/113**、`Rendering.Tests` **84/84**（含 `TC-PAGE-03`～`09`）、页面设置定向 `Desktop.Tests` **38/38**（含 `TC-UI-50`～`52`）、`Sdk.Net472Tests` x64 **24/24** 与 `McpDiagonalLineContractTests` 全部通过；⑦ 经 Codex 6.1 Terra (Medium) 二期拆解（`t2-20-p2-decompose-terra-01`）与 R1～R2 独立复核（`t2-20-p2-review-terra-r2`），**R2 终审结论：通过**。
+- **交接四要素**：① 做到哪一步：T2.20 方案 B 一期（P1）与二期（P2）设计、全链路实现、自动化回归、Terra 独立复核与文档同步全部完成；② 证据在哪：[exec-2026-12-18-t2-20-p2.md](../testing/executions/exec-2026-12-18-t2-20-p2.md) 与 [exec-2026-12-18-t2-20-p1.md](../testing/executions/exec-2026-12-18-t2-20-p1.md)；③ 下一步唯一动作：在 Win10/11 四档 DPI 实窗补验 `TC-UI-48/49/53`、物理打印机实打多行与 `Landscape` 90° 对齐、旧版二进制打开 v9、net472 x86 及独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：当前无多系统交互实窗及物理打印机验收环境，具备环境补验通过后即可结项。
+
+
+## 2026-12-18：T2.5-P2 增量修正（方案 A：ZPL/TSPL 热敏直发底纸边距语义对齐 BarTender PRN）待验证 → 待验证
+
+- **变化原因**：Zebra ZT410 (300 dpi) 实打 `ES3DB_80x50_2.prn` 对照 BarTender `H00001_1.btw_1.prn`（纸张 `82×53` + `L1/R1/T1.5/B1.5` 边距下 ZPL 起点仍为 `^FO8,176` 即 `0.67 mm < 1.0 mm`）证实 BarTender 热敏直发不把底纸边距叠加进 `^FO` 平移；用户明确确认「按方案 A」修正（L2 标准）。
+- **实现与复核**：① `SkiaLabelRenderer.cs` 新增 `RenderOptions.ApplyPageMargins`（默认 `true` 保持 GDI 驱动与既有调用零回归）及 `ComputeRowPixelSize(page, dpi, includePageMargins)` 重载；② `ZplCommandGenerator.cs` 与 `TsplCommandGenerator.cs` 在热敏直发路径置 `ApplyPageMargins = false`，`^PW` / `SIZE` 按有效标签排布尺寸（Landscape 互换）下发，整体偏移完全由 `CalibrationOffset` 控制；③ 响应 Codex 6.1 Terra (Medium) R1 复核指出的负偏移边界问题，`GenerateJob` 负偏移自动转交 `GenerateFullFidelityJob`，混合原生条码原点 `< 0` 自动回退统一 1bpp 光栅防止截零错位，并补齐回归测试；④ 经 Terra R2 独立复核（`t2-5-p2-plan-a-review-terra-r2`）**通过（PASS）**，独立复跑 `AutoLabel.Rendering.Tests` **85/85**、`AutoLabel.Sdk.Net472Tests` **x64 24/24、x86 24/24**（`Core.Tests` **113/113**）。证据：[exec-2026-12-18-t2-5-p2.md](../testing/executions/exec-2026-12-18-t2-5-p2.md)。
+- **交接四要素**：① 做到哪一步：方案 A 代码修改、负偏移边界闭环、自动化回归与 Terra R2 独立复核通过；② 证据在哪：[exec-2026-12-18-t2-5-p2.md](../testing/executions/exec-2026-12-18-t2-5-p2.md)；③ 下一步唯一动作：关闭运行中的 `AutoLabel.Desktop` 进程重编 Release 产物，在 Zebra ZT410 (300 dpi) 实机复验 `sample_ES3DB_80x50.albl` 对齐；④ 阻塞与恢复条件：需关闭锁定的桌面进程并实机出纸验收。
+
+
+## 2026-12-18：T2.5-P2 硬件物理偏移补偿根治（ZPL RAW 读取 `PHYSICALOFFSETX/Y`）待验证 → 待验证
+
+- **变化原因**：实机自检页（`LEFT POSITION=+0000`、`LABEL TOP=+000`、`12/MM FULL`）与打印站 `GetDeviceCaps` 实测（`DPI=304x304`、`PHYSICALOFFSET=36, 0`）联合证实 BarTender ZPL `^FO8` / `^FO643` 来自 `X_template + MarginLeft(12) - PHYSICALOFFSETX(36) = X_template - 24 dots`；用户确认按根治方案落地（L2 标准）。
+- **实现与复核**：由 **Gemini 4 Neon（Medium）** 实现驱动硬件物理偏移读取/透传、非实测/`Generic / Text Only` 清零、Portrait/Landscape 打印头坐标系后置补偿、零边距 82mm 驱动纸张对称底纸自动推算，并闭环 **Codex 6.1 Terra（Medium）** R1/R2 提出的正向 X/Y 补偿画布与 `^PW`/`^LL` 扩展防裁切；Terra **R7 终审结论：PASS（软件侧）**，8 文件 SHA-256 核对一致，独立串行实跑 `AutoLabel.Rendering.Tests` **90/90**、`AutoLabel.Core.Tests` **113/113**、`AutoLabel.Sdk.Net472Tests` **x64 24/24、x86 24/24**，`AutoLabel.Desktop` Release **0 警告 0 错误**。证据：[exec-2026-12-18-t2-5-p2.md](../testing/executions/exec-2026-12-18-t2-5-p2.md)。
+- **交接四要素**：① 做到哪一步：硬件物理偏移补偿实现、Terra R7 终审通过、Release 编译与文档同步全部完成；② 证据在哪：[exec-2026-12-18-t2-5-p2.md](../testing/executions/exec-2026-12-18-t2-5-p2.md)；③ 下一步唯一动作：用户在 Zebra ZT410 (300 dpi) 实机运行最新 Release `AutoLabel.Desktop.exe` 验证零手工偏移下左右/上下居中对齐；④ 阻塞与恢复条件：需物理打印机实打验收后结项。
+
+
+## 2026-12-18：T2.5-P2 R8 增量修复（移除 `104 mm` 默认纸宽对称推算误右偏）待验证 → 待验证
+
+- **变化原因**：实机抓包 `ES3DB_80x50_5.prn`（`^PW1065`、`^FO136,35`）发现 ZT410 驱动默认纸张宽为 `104 mm`，零边距时的对称推算 `(DriverPaperWidthMm - gridWidthMm)/2` 误加 `+12 mm (+144 dots)` 导致右偏 `+9 mm`。
+- **修复与复核**：移除 `ZplCommandGenerator.ComputeHardwareOriginShiftDots` 中对称底纸推算分支（始终仅按显式底纸左边距减 `DriverPhysicalOffsetXDots`），更新 `PageMarginsAndPaperAlignmentTests.cs` 覆盖 `104 mm` 满宽纸张回归并重编 Release（0 警告 0 错误）；**Codex 6.1 Terra（Medium）R8 独立复核结论：PASS（软件侧）**（`t2-5-p2-physoffset-review-terra-r8`，独立实跑 Rendering **90/90**、net472 SDK **x64/x86 各 24/24**）。证据：[exec-2026-12-18-t2-5-p2.md](../testing/executions/exec-2026-12-18-t2-5-p2.md)。
+- **交接四要素**：① 做到哪一步：`104 mm` 满宽误推算修复、Terra R8 复核通过与 Release 重编完成；② 证据在哪：[exec-2026-12-18-t2-5-p2.md](../testing/executions/exec-2026-12-18-t2-5-p2.md)；③ 下一步唯一动作：用户在 Zebra ZT410 (300 dpi) 实机运行最新 Release，配置模板 `80×50` + 边距 `L1/R1/T1.5/B1.5`（偏移 `0,0`）验收对齐；④ 阻塞与恢复条件：需物理实打验收后结项。
+
+## 2026-12-18 T2.5-P2 上边距 P0 启动
+
+用户确认「先按P0实施」。L3 涉及既有模板打印保真。仅改纵向单排 ZPL 和对应测试。同步 REQ-DES-01、任务计划、TC-PAGE-02（REQ-VAL-01、REQ-ACC-01）、追溯、手册待验说明、执行及状态记录。无流程、参考资料、术语、架构决策、界面设计、SDK 契约、部署或迁移变化。保留 R8 及工作区已有改动。
+
+T2.5-P2 P0 已登记 TC-PAGE-02 和手册草稿。Neon 开发 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A6548adc9-e0f9-4c5d-8fed-94ad06f8928b%3Adelegate-task%3A1be837bc-e233-4ba6-84d6-ab0124641913` 限 ZPL 生成器和边距回归测试。
+
+T2.5-P2 P0 开发回归 91/91，桌面 Release 已编，进入独立复核。实机留白与扫码待验。见[执行记录](../testing/executions/exec-2026-12-18-t2-5-p2.md)。
+
+2026-12-18 T2.5-P2 P0 Terra 独立复验通过，无整改。Rendering 91/91，net472 x64、x86 各 24/24。下一步在 ZT410 实测 TC-PAGE-02，未结项。[执行记录](../testing/executions/exec-2026-12-18-t2-5-p2.md)
+
+T2.5-P2 P0 实机位置未通过，保留软件复验记录。[新抓包分析](../testing/executions/exec-2026-12-18-t2-5-p2.md)显示 Y 未变，待核对实际打印模板与版本。
+
+## 2026-12-18 T2.5-P2 继续 P1–P3，取消 P4
+
+用户明确选定 P1–P3，L3 涉及打印输出和预览。P1 核对 90°、非对称边距及多行多列，P2 统一页面几何并保留各后端设备适配，P3 以 Stitch 设计完善预览和不可打印区提示。不新增按打印机保存偏移。核对 REQ-DES-01、REQ-ACC-01、TC-PAGE-02/03/06/07、UI-03/05，预计同步 PRD、架构、计划、案例、追溯、设计覆盖、执行、用户手册和治理记录。流程、参考、术语、SDK 契约、部署迁移暂不变。Terra Medium 拆解 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Abfe89502-9ce0-405a-b1d9-9478a7a7aa58%3Adelegate-task%3A2245d8e7-a574-4e9a-9b9e-7c81027f9388`。
+
+T2.5-P2 P1 由 Gemini 4 Neon Medium 开发 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Abfe89502-9ce0-405a-b1d9-9478a7a7aa58%3Adelegate-task%3A22f3fbd1-267b-4e13-a909-cb32f3df6b70`，仅修改 PageLayoutP2PipelineAndMigrationTests.cs，初始 SHA-256 AE96B31F4E6A1478969DA2C8763BB90E4F8A381138451D6A605B19626C1179E1。P3 Stitch 依赖只读核验 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Abfe89502-9ce0-405a-b1d9-9478a7a7aa58%3Adelegate-task%3A16e715c0-899b-4f6c-be74-2a8a29b3fa60`。
+
+
+## 2026-12-18 T2.21 方向键精准微调与焦点路由优化
+
+- **状态变化**：`待开始 → 进行中 → 已实现 → 待复核 → 需整改 → 待复核 → 待验证`（L2 标准任务；Terra 拆解后主线 Neon 实现，R1 因 Terra 额度不足按约定降级由 Gemini 4 Carbon Medium 复核提出 4 项意见，整改复验后 R2 结论 **通过**；因实窗 `TC-UI-56` 与独立整体 `TC-E2E-01/02` 未执行，状态记为 `待验证`）。
+- **版本与指纹**：基线 HEAD `1aa70fc`，产品版本 `0.9.0.0`（`.albl Schema v9` 未变更）；修改文件 SHA-256 见 [exec-2026-12-18-t2-21.md](../testing/executions/exec-2026-12-18-t2-21.md)。
+- **影响范围**：`REQ-DES-03`、`REQ-AUTH-01`、`REQ-AUTH-02` / `UI-02`、`UI-01` / `src/AutoLabel.Desktop/MainWindow.xaml`、`src/AutoLabel.Desktop/MainWindow.xaml.cs`、`tests/AutoLabel.Desktop.Tests/CanvasSnapAndEditingTests.cs`。
+- **案例与结果**：`TC-UI-54`、`TC-UI-55` 自动化 **通过**（定向 2/2，全量 Release `AutoLabel.Desktop.Tests` **239/239 通过**，0 失败 0 跳过）；`TC-UI-56` 与 `TC-E2E-01/02` 待实窗/整体补验。
+- **复核结论与处置**：拆解由 Codex 6.1 Terra (Medium) 完成（`t2-21-decompose-terra-01`）；R1 委派 Terra 额度不足（`usage limit until 6:35 PM`）按约定降级由 Gemini 4 Carbon (Medium) 执行（`t2-21-review-carbon-r1` 提 `R1-01`～`R1-04` 4 项意见，全部采纳整改并复验）；R2 复验（`t2-21-review-carbon-r2`）**通过**，问题清单为无。
+- **文档核对**：`prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）、`exec-2026-12-18-t2-21.md` 及状态三件套已同步；`AGENTS/workflow`、`docs/reference/`、`CONTEXT`、`architecture/ADR`、`sdk-guide`、`deployment-and-migration` 无影响。
+- **交接四要素**：① 做到哪一步：开发、R1 整改、自动化 239/239 回归、R2 独立复验通过与文档同步完成；② 证据在哪：[exec-2026-12-18-t2-21.md](../testing/executions/exec-2026-12-18-t2-21.md)；③ 下一步唯一动作：在 Windows 10/11 多档 DPI 实窗补验 `TC-UI-56` 及独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：需真实交互桌面实窗与整体测试环境补验后方可标记已完成。
+
+
+## 2026-12-18：T2.5-P2 P1–P3（非对称横向三通道回归、共享页面几何 `PageLayoutGeometry` 与 `UI-05`/`UI-03` 不可打印区风险提示；P4 取消）进行中 → 待验证
+
+- **变化原因与用户确认**：用户确认「p1-P3 继续 P4 取消」，并明确两项 P3 规则（进入可靠设备不可打印区时高亮风险并提示、允许继续打印且预览不推进流水号；无可靠可打印区时只显示纸张与标签边界、不额外提示）。
+- **设计、实现与独立复核闭环**：
+  - Stitch 设计：在项目 `projects/958565078278369753`（设计系统 `assets/d1383cc39e114a84b304d636321230ab`）同步归档 `UI-05`（`screens/510c1330a99346d4a141ec28d897de6a` → `UI-05-serial-preview.png`）与 `UI-03`（`screens/b7aa153c687844cd88251d52e23dab33` → `UI-03-page-setup.png`）并更新 `ui-coverage.md`。
+  - 拆解与实现：**Codex 6.1 Terra（Medium）** 完成 P1–P3 拆解；**Gemini 4 Neon（Medium）** 完成 P1（`TC-PAGE-07` 横向 90°/四边异值/`2×3`/校准/驱动偏移/末页空槽三通道实像素回归）、P2（`AutoLabel.Core.Models.PageLayoutGeometry` 共享几何与不可打印区评估层及 Rendering/ZPL/TSPL/GDI/SDK 复用，`TC-PAGE-10`）与 P3（`UI-05`/`UI-03`/`MainWindow` 预览与非阻塞风险提示，`TC-UI-57`）。
+  - 独立复核（Terra 限额至 18:35 依规降级由 **Gemini 4 Carbon Medium** 执行）：R1（`t2-5-p2-p1p2p3-review-carbon-r1`）发现 3 项问题（P1-1 `UI-03` 横向 90° 风险叠层方向映射、P1-2 `MainWindow`/`PageSetupDialog` 驱动查询异常捕获、P2-1 `SerialPreviewWindow` `SKPathEffect` 显式释放）→ 全部整改并补齐测试后，R2（`t2-5-p2-p1p2p3-review-carbon-r2`）终审结论 **PASS（软件侧通过）**，14 文件 SHA-256 零漂移。
+- **验证与文档核对**：`Core.Tests` **115/115**、`Rendering.Tests` **104/104**、`Desktop.Tests` 全量 **242/242**（R2 整改后定向 `SerialPreviewWindowTests` / `PageSetupLayoutAndRulerTests` / `PageMarginsUiTests` **22/22**）、`Sdk.Net472Tests` **x64/x86 各 24/24**、`AutoLabel.Desktop` Release **0 警告 0 错误**。已同步 `prd.md`、`architecture.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）、`exec-2026-12-18-t2-5-p2.md` 及治理三件套；`AGENTS/workflow`、`docs/reference/`、`CONTEXT`、`sdk-guide`、`deployment-and-migration` 无影响。
+- **交接四要素**：① 做到哪一步：P1–P3 全部实现、Stitch `UI-05`/`UI-03` 归档、全套自动化回归、Carbon R2 独立复核通过、Release 编译与文档同步完成（P4 已取消）；② 证据在哪：[exec-2026-12-18-t2-5-p2.md](../testing/executions/exec-2026-12-18-t2-5-p2.md)；③ 下一步唯一动作：在 Win10/11 多档 DPI 实窗补验 `TC-UI-58`，在 Zebra ZT410 / TSC 实机补验精确尺测与扫码（`TC-PAGE-02`/`TC-PAGE-07`/`TC-HW-04`），并执行独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：需真实 Win10/11 交互实窗与物理热敏机环境补验后方可标记已完成。
+
+
+## 2026-12-18 T2.22 文本属性 P0 对标 BarTender（Schema v10 / `0.10.0.0`）
+
+- **状态变化**：`待开始 → 进行中 → 已实现 → 待复核 → 需整改 → 待复核 → 待验证`（L3 复杂任务，方案由用户明确确认；因 Codex 6.1 Terra 明确报 usage limit 额度不足，按 `AGENTS.md` 预授权降级由 **Gemini 4 Carbon Medium** 完成拆解与 R1/R2 独立复核；主线 **Gemini 4 Neon Medium** 完成开发与 R1 全部 5 项阻断+2 项建议整改，R2 终审 **通过**；因实窗 `TC-TXT-09`、物理实打 `TC-TXT-10`、旧版二进制拒绝 `v10` 及 `TC-E2E-01/02` 未执行，状态记为 `待验证`）。
+- **版本与指纹**：基线 HEAD `1aa70fc`，产品与 SDK 版本 `0.10.0.0`（`.albl` Schema 按需升版 `v10`，`MaxSupportedSchemaVersion = 10`）；Stitch `UI-08` 文本属性页原图归档为 [UI-08-text-properties.png](../design/ui/UI-08-text-properties.png)（`screens/c1095e16a3cd414c9de9b2a8b825fe19`）。
+- **影响范围**：`REQ-DES-02/03`、`REQ-VAL-02/03`、`REQ-FILE-01/04`、`REQ-VER-01`、`REQ-ACC-01`、`REQ-SDK-01/05`、`REQ-MCP-01/02`、`REQ-AI-02` / `UI-08`、`UI-02`、`UI-06`、`UI-01`、`UI-11` / `Directory.Build.props`、`AutoLabel.Core`、`AutoLabel.Rendering`、`AutoLabel.Printing`、`AutoLabel.Sdk`、`AutoLabel.Desktop`、`AutoLabel.Mcp`、`AutoLabel.Ai` 及 6 套测试项目。
+- **案例与结果**：`TC-TXT-01`~`TC-TXT-08` 自动化全部 **通过**（`Core.Tests` **116/116**、`Rendering.Tests` **106/106**、`Desktop.Tests` **242/242**、`Mcp.Tests` **31/31**、`Ai.Tests` **17/17**、`Sdk.Net472Tests` **x64 & x86 各 25/25**）；`TC-TXT-09`、`TC-TXT-10`、旧版实机拒绝 `v10` 及 `TC-E2E-01/02` 待实窗/实机补验。
+- **文档核对**：`prd.md`、`architecture.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）、`sdk-guide.md`（草稿）、`deployment-and-migration.md`（草稿）、`exec-2026-12-18-t2-22.md` 及状态三件套已同步；`AGENTS/workflow`、`docs/reference/`、`CONTEXT` 无影响。
+- **交接四要素**：① 做到哪一步：Stitch 设计、拆解、Core/Rendering/Printing/Sdk/Desktop/Mcp/Ai 全链路开发、R1 整改、全仓 6 套测试通过、Carbon R2 独立复核通过与文档同步完成；② 证据在哪：[exec-2026-12-18-t2-22.md](../testing/executions/exec-2026-12-18-t2-22.md)；③ 下一步唯一动作：在 Win10/11 四档 DPI 实窗补验 `TC-TXT-09`，在物理热敏机（GDI/ZPL/TSPL）补验 `TC-TXT-10`，实机验证旧版二进制打开 `v10` 拒绝与独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：需真实交互实窗与物理打印机环境补验后方可标记已完成。

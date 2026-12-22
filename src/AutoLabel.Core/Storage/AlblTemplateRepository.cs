@@ -86,6 +86,14 @@ namespace AutoLabel.Core.Storage
                         !IsFinite(template.Page.LabelHeightMm) ||
                         !IsFinite(template.Page.ColumnGapMm) ||
                         !IsFinite(template.Page.RowGapMm) ||
+                        !IsFinite(template.Page.MarginLeftMm) ||
+                        !IsFinite(template.Page.MarginRightMm) ||
+                        !IsFinite(template.Page.MarginTopMm) ||
+                        !IsFinite(template.Page.MarginBottomMm) ||
+                        template.Page.MarginLeftMm < 0 ||
+                        template.Page.MarginRightMm < 0 ||
+                        template.Page.MarginTopMm < 0 ||
+                        template.Page.MarginBottomMm < 0 ||
                         !IsFinite(template.CalibrationOffset.OffsetXMm) ||
                         !IsFinite(template.CalibrationOffset.OffsetYMm))
                     {
@@ -138,6 +146,34 @@ namespace AutoLabel.Core.Storage
                                 }
                             }
                         }
+                    }
+
+                    if (template.Page != null)
+                    {
+                        if (template.Page.Rows < 1 ||
+                            template.Page.Columns < 1 ||
+                            template.Page.SlotsPerPageLong > PageSetup.MaxSlotsPerPage ||
+                            !Enum.IsDefined(typeof(PageOrientation), template.Page.Orientation) ||
+                            !Enum.IsDefined(typeof(LabelPageShape), template.Page.LabelShape) ||
+                            !Enum.IsDefined(typeof(PagePrintOrder), template.Page.PrintOrder) ||
+                            double.IsNaN(template.Page.CornerRadiusMm) ||
+                            double.IsInfinity(template.Page.CornerRadiusMm) ||
+                            template.Page.CornerRadiusMm < 0 ||
+                            (template.Page.LabelWidthMm > 0 && template.Page.LabelHeightMm > 0 &&
+                             template.Page.CornerRadiusMm > (Math.Min(template.Page.LabelWidthMm, template.Page.LabelHeightMm) / 2.0) + 1e-6))
+                        {
+                            throw new AutoLabelException(
+                                AutoLabelErrorCode.TemplateCorrupted,
+                                "模板页面布局参数（行数、方向、形状圆角或打印顺序）无效，文件已损坏。");
+                        }
+                    }
+
+                    var requiredSchemaVersion = TemplateManifest.ComputeRequiredSchemaVersion(template);
+                    if (requiredSchemaVersion > manifest.SchemaVersion)
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.TemplateCorrupted,
+                            $"模板内容需要 Schema v{requiredSchemaVersion}，但文件声明版本为 v{manifest.SchemaVersion}，文件已损坏。");
                     }
 
                     var runtimeStateEntry = archive.GetEntry(RuntimeStateEntryName);

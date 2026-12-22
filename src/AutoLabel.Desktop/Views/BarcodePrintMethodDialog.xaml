@@ -6,7 +6,7 @@
         SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
-        Background="#F4F6F9"
+        Background="#EFF2F6"
         FontFamily="Segoe UI, Microsoft YaHei UI">
     <Grid Margin="16">
         <Grid.RowDefinitions>
@@ -25,7 +25,7 @@
 
         <Border Grid.Row="1"
                 Background="#FFFFFF"
-                BorderBrush="#DDE2E8"
+                BorderBrush="#C9D2DD"
                 BorderThickness="1"
                 CornerRadius="7"
                 Padding="14"

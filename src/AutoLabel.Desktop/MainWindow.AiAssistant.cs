@@ -21,6 +21,7 @@ using AutoLabel.Core.Editing;
 using AutoLabel.Core.Errors;
 using AutoLabel.Core.Migration;
 using AutoLabel.Core.Models;
+using AutoLabel.Desktop.Services;
 using AutoLabel.Desktop.Views;
 using AutoLabel.Rendering;
 using Microsoft.Win32;
@@ -488,8 +489,8 @@ namespace AutoLabel.Desktop
                 AiAssistantPanelCol.MinWidth = 0;
                 AiAssistantPanelCol.Width = new GridLength(0);
 
-                AiAssistantToggleBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
-                AiAssistantToggleBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
+                AiAssistantToggleBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F3F6FA"));
+                AiAssistantToggleBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#B8C3D0"));
             }
 
             RefreshAiContextSummary();
@@ -848,16 +849,47 @@ namespace AutoLabel.Desktop
             }
         }
 
+        internal DragDropEffects EvaluateAiPanelFileDropDragOver(string[]? files)
+        {
+            if (TemplateFileDropService.HasTemplateFiles(files))
+            {
+                return DragDropEffects.Copy;
+            }
+
+            return _isDesignMode && files != null
+                ? DragDropEffects.Copy
+                : DragDropEffects.None;
+        }
+
+        internal async Task<bool> HandleAiPanelFileDropAsync(string[]? files)
+        {
+            if (TemplateFileDropService.HasTemplateFiles(files))
+            {
+                await OpenDroppedTemplateFilesAsync(files);
+                return true;
+            }
+
+            if (!_isDesignMode || files == null)
+            {
+                return false;
+            }
+
+            foreach (var file in files)
+            {
+                await AddAttachmentFileAsync(file, AiAttachmentKind.ReferenceImage);
+            }
+
+            return true;
+        }
+
         private void OnAiPanelDragOver(object sender, DragEventArgs e)
         {
-            if (_isDesignMode && e.Data.GetDataPresent(DataFormats.FileDrop))
+            var files = TryExtractFileDropPaths(e.Data);
+            var effect = EvaluateAiPanelFileDropDragOver(files);
+            e.Effects = effect;
+            if (effect != DragDropEffects.None)
             {
-                e.Effects = DragDropEffects.Copy;
                 e.Handled = true;
-            }
-            else
-            {
-                e.Effects = DragDropEffects.None;
             }
         }
 
@@ -865,18 +897,11 @@ namespace AutoLabel.Desktop
         {
             try
             {
-                if (!_isDesignMode || !e.Data.GetDataPresent(DataFormats.FileDrop))
+                var files = TryExtractFileDropPaths(e.Data);
+                if (TemplateFileDropService.HasTemplateFiles(files) || (_isDesignMode && files != null))
                 {
-                    return;
-                }
-
-                e.Handled = true;
-                if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
-                {
-                    foreach (var file in files)
-                    {
-                        await AddAttachmentFileAsync(file, AiAttachmentKind.ReferenceImage);
-                    }
+                    e.Handled = true;
+                    await HandleAiPanelFileDropAsync(files);
                 }
             }
             catch (Exception ex)
@@ -938,7 +963,14 @@ namespace AutoLabel.Desktop
             }
         }
 
+        internal Func<ModifierKeys> KeyboardModifiersProviderForTest { get; set; } = () => Keyboard.Modifiers;
+
         private async void OnAiPromptInputPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            await HandleAiPromptPreviewKeyDownAsync(e, KeyboardModifiersProviderForTest());
+        }
+
+        internal async Task HandleAiPromptPreviewKeyDownAsync(KeyEventArgs e, ModifierKeys modifiers)
         {
             try
             {
@@ -955,23 +987,17 @@ namespace AutoLabel.Desktop
 
                 if (e.Key == Key.Enter)
                 {
-                    var mods = Keyboard.Modifiers;
-                    var isShiftOnly = (mods & ModifierKeys.Shift) == ModifierKeys.Shift && (mods & ModifierKeys.Control) == 0;
-                    if (isShiftOnly)
-                    {
-                        // Shift+Enter inserts a newline.
-                        return;
-                    }
-
-                    // Enter or Ctrl+Enter sends the prompt.
                     e.Handled = true;
-                    await SendAiPromptFromUiAsync();
+                    if (HandleAiPromptEnterKey(modifiers))
+                    {
+                        await SendAiPromptFromUiAsync();
+                    }
                     return;
                 }
 
                 var isPasteShortcut =
-                    (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control) ||
-                    (e.Key == Key.Insert && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift);
+                    (e.Key == Key.V && (modifiers & ModifierKeys.Control) == ModifierKeys.Control) ||
+                    (e.Key == Key.Insert && (modifiers & ModifierKeys.Shift) == ModifierKeys.Shift);
 
                 if (isPasteShortcut && HasClipboardAttachmentData())
                 {
@@ -982,6 +1008,39 @@ namespace AutoLabel.Desktop
             catch (Exception ex)
             {
                 ReportAiUnexpectedErrorToDialog("快捷键操作", ex);
+            }
+        }
+
+        internal bool HandleAiPromptEnterKey(ModifierKeys modifiers)
+        {
+            var isShiftNewLine = (modifiers & ModifierKeys.Shift) == ModifierKeys.Shift
+                                 && (modifiers & ModifierKeys.Control) == 0
+                                 && (modifiers & ModifierKeys.Alt) == 0;
+            if (isShiftNewLine)
+            {
+                // WPF TextBox does not bind Shift+Enter to line breaks by default; insert explicitly.
+                InsertNewLineAtAiPromptCaret();
+                return false;
+            }
+
+            return true;
+        }
+
+        internal void InsertNewLineAtAiPromptCaret()
+        {
+            if (AiPromptInputBox == null || AiPromptInputBox.IsReadOnly)
+            {
+                return;
+            }
+
+            var selectionStart = AiPromptInputBox.SelectionStart;
+            AiPromptInputBox.SelectedText = Environment.NewLine;
+            var nextCaret = selectionStart + Environment.NewLine.Length;
+            AiPromptInputBox.Select(nextCaret, 0);
+            var lineIndex = AiPromptInputBox.GetLineIndexFromCharacterIndex(nextCaret);
+            if (lineIndex >= 0)
+            {
+                AiPromptInputBox.ScrollToLine(lineIndex);
             }
         }
 
@@ -1401,11 +1460,46 @@ namespace AutoLabel.Desktop
             var requestSession = _currentAiSession;
             _isAiRequestInFlight = true;
             if (AiSendBtn != null) AiSendBtn.IsEnabled = false;
-            var loadingBanner = AppendAiSystemNotice("AI 正在生成方案并进行 LabelValidator 校验...", isError: false);
+            var showDetails = _aiSettings.ShowProcessingDetails;
+            StackPanel? liveTracePanel = null;
+            var loadingBanner = showDetails
+                ? AppendAiLiveProgressCard(requestSession, out liveTracePanel)
+                : AppendAiSystemNotice("AI 正在生成方案并进行 LabelValidator 校验...", isError: false);
 
             _aiRequestCts?.Cancel();
             _aiRequestCts?.Dispose();
             _aiRequestCts = new CancellationTokenSource();
+
+            Action<string>? onProgress = null;
+            if (showDetails && liveTracePanel != null)
+            {
+                var capturedPanel = liveTracePanel;
+                onProgress = stepLine =>
+                {
+                    if (string.IsNullOrWhiteSpace(stepLine)) return;
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        try
+                        {
+                            capturedPanel.Children.Add(new TextBlock
+                            {
+                                Text = "• " + stepLine,
+                                FontSize = 11,
+                                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#475569")),
+                                TextWrapping = TextWrapping.Wrap,
+                                Margin = new Thickness(0, 2, 0, 0)
+                            });
+                            if (ReferenceEquals(requestSession, _currentAiSession))
+                            {
+                                AiChatScrollViewer?.ScrollToEnd();
+                            }
+                        }
+                        catch
+                        {
+                        }
+                    });
+                };
+            }
 
             try
             {
@@ -1413,7 +1507,8 @@ namespace AutoLabel.Desktop
                     prompt,
                     context,
                     _aiSettings,
-                    _aiRequestCts.Token);
+                    _aiRequestCts.Token,
+                    onProgress);
 
                 _aiProposalBindings.AddOrUpdate(proposal, requestBinding);
                 requestSession.LastProposal = proposal;
@@ -2012,6 +2107,36 @@ namespace AutoLabel.Desktop
             viewer.ShowDialog();
         }
 
+        private UIElement AppendAiLiveProgressCard(AiTabSessionState targetSession, out StackPanel stepsPanel)
+        {
+            var card = new Border
+            {
+                Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC")),
+                BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1")),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(0, 0, 8, 10)
+            };
+
+            var root = new StackPanel();
+            root.Children.Add(new TextBlock
+            {
+                Text = "AI 正在处理（实时明细）...",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0F172A")),
+                Margin = new Thickness(0, 0, 0, 4)
+            });
+
+            stepsPanel = new StackPanel();
+            root.Children.Add(stepsPanel);
+            card.Child = root;
+
+            AddAiVisualToSession(targetSession, card);
+            return card;
+        }
+
         private UIElement BuildAiProposalBubble(AiEditProposal proposal, bool autoApplied = false, int autoCreatedCount = 0)
         {
             var bubble = new Border
@@ -2036,6 +2161,49 @@ namespace AutoLabel.Desktop
                 fe.Margin = new Thickness(0, 0, 0, 8);
             }
             stack.Children.Add(renderedIntro);
+
+            // Optional collapsible processing details when ShowProcessingDetails is enabled in AI settings
+            if (_aiSettings.ShowProcessingDetails && proposal.ProcessingTrace != null && proposal.ProcessingTrace.Count > 0)
+            {
+                var elapsedSec = proposal.ElapsedMs > 0 ? $"{proposal.ElapsedMs / 1000.0:0.1}s" : "0.0s";
+                var traceBorder = new Border
+                {
+                    Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC")),
+                    BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#E2E8F0")),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(8, 5, 8, 5),
+                    Margin = new Thickness(0, 0, 0, 8)
+                };
+
+                var traceList = new StackPanel { Margin = new Thickness(2, 5, 0, 2) };
+                foreach (var line in proposal.ProcessingTrace)
+                {
+                    traceList.Children.Add(new TextBlock
+                    {
+                        Text = "• " + line,
+                        FontSize = 11,
+                        Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#475569")),
+                        TextWrapping = TextWrapping.Wrap,
+                        Margin = new Thickness(0, 1.5, 0, 1.5)
+                    });
+                }
+
+                var expander = new Expander
+                {
+                    Header = new TextBlock
+                    {
+                        Text = $"处理明细（{proposal.ProcessingTrace.Count} 步 · {elapsedSec}）",
+                        FontSize = 11.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334155"))
+                    },
+                    IsExpanded = false,
+                    Content = traceList
+                };
+                traceBorder.Child = expander;
+                stack.Children.Add(traceBorder);
+            }
 
             // Multi-label batch card (mode = multi_templates)
             if (proposal.ActionKind == AiProposedActionKind.MultiTemplates && proposal.CandidateTemplates.Count > 0)

@@ -5,7 +5,7 @@
         Width="560" SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
-        Background="#F3F5F8"
+        Background="#EFF2F6"
         FontFamily="Microsoft YaHei UI, Segoe UI"
         TextOptions.TextFormattingMode="Display">
     <Window.Resources>
@@ -18,7 +18,7 @@
 
     <DockPanel>
         <!-- Bottom Action Bar -->
-        <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="16,10">
+        <Border DockPanel.Dock="Bottom" Background="#E9EDF3" BorderBrush="#C9D2DD" BorderThickness="0,1,0,0" Padding="16,10">
             <DockPanel>
                 <Button x:Name="TestConnectionBtn" DockPanel.Dock="Left" Content="测试连接" Height="32" MinWidth="88" Click="OnTestConnectionClick"/>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
@@ -30,7 +30,7 @@
 
         <StackPanel Margin="16,14,16,10">
             <!-- Card 1: OpenAI-Compatible Endpoint & Model -->
-            <Border Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
+            <Border Background="#FFFFFF" BorderBrush="#C9D2DD" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock Text="OpenAI-Compatible 接口配置" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,4"/>
                     <TextBlock Text="支持内网 Ollama / vLLM 或公网兼容 /v1/chat/completions 网关；未配置或离线不影响常规设计与打印。" FontSize="11.5" Foreground="#64748B" TextWrapping="Wrap" Margin="0,0,0,10"/>
@@ -51,7 +51,7 @@
             </Border>
 
             <!-- Card 2: Timeout & Context Preferences -->
-            <Border Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
+            <Border Background="#FFFFFF" BorderBrush="#C9D2DD" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
                 <StackPanel>
                     <TextBlock Text="请求超时与上下文偏好" FontSize="13" FontWeight="SemiBold" Foreground="#0F172A" Margin="0,0,0,10"/>
 
@@ -61,7 +61,8 @@
                         <TextBlock Text="范围 5–300 秒，默认 60 秒" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center" Margin="10,0,0,0"/>
                     </StackPanel>
 
-                    <CheckBox x:Name="IncludeCanvasSnapshotCheck" Content="发送请求时默认勾选「附带当前画布截图」（需要视觉多模态模型）" FontSize="12" Foreground="#1E293B"/>
+                    <CheckBox x:Name="IncludeCanvasSnapshotCheck" Content="发送请求时默认勾选「附带当前画布截图」（需要视觉多模态模型）" FontSize="12" Foreground="#1E293B" Margin="0,0,0,8"/>
+                    <CheckBox x:Name="ShowProcessingDetailsCheck" Content="显示 AI 处理过程明细（实时展示本地量尺、校验修正、双图精修与像素对齐步骤）" FontSize="12" Foreground="#1E293B"/>
                 </StackPanel>
             </Border>
 

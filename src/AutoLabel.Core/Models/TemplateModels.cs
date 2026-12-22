@@ -21,8 +21,23 @@ namespace AutoLabel.Core.Models
         /// <summary>Schema version required by T2.7-P2 data source transforms and serialization (ADR-0003).</summary>
         public const int DataSourceP2SchemaVersion = 5;
 
+        /// <summary>Schema version required by T2.13 global data source references (ADR-0008).</summary>
+        public const int GlobalDataSourceSchemaVersion = 6;
+
+        /// <summary>Schema version required by T2.16 diagonal / arbitrary-angle line orientations.</summary>
+        public const int DiagonalLineSchemaVersion = 7;
+
+        /// <summary>Schema version required by T2.5-P2 non-zero paper/liner page margins.</summary>
+        public const int PageMarginsSchemaVersion = 8;
+
+        /// <summary>Schema version required by T2.20-P2 multi-row, orientation, label shape, and print order page layout features.</summary>
+        public const int PageLayoutP2SchemaVersion = 9;
+
+        /// <summary>Schema version required by T2.22 P0 text formatting (font scale/spacing/underline/strikethrough/invert, vertical alignment, auto-fit, 1bpp border).</summary>
+        public const int TextFormattingP0SchemaVersion = 10;
+
         /// <summary>Highest schema version this software can read; higher versions fail-closed.</summary>
-        public const int MaxSupportedSchemaVersion = DataSourceP2SchemaVersion;
+        public const int MaxSupportedSchemaVersion = TextFormattingP0SchemaVersion;
 
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
         public Guid TemplateId { get; set; } = Guid.NewGuid();
@@ -35,6 +50,17 @@ namespace AutoLabel.Core.Models
             if (template == null) return CurrentSchemaVersion;
 
             var requiredVersion = CurrentSchemaVersion;
+            if (template.Page != null)
+            {
+                if (template.Page.HasP2LayoutFeatures)
+                {
+                    requiredVersion = Math.Max(requiredVersion, PageLayoutP2SchemaVersion);
+                }
+                if (template.Page.HasNonZeroMargins)
+                {
+                    requiredVersion = Math.Max(requiredVersion, PageMarginsSchemaVersion);
+                }
+            }
             if (template.Fields != null)
             {
                 foreach (var field in template.Fields)
@@ -43,7 +69,7 @@ namespace AutoLabel.Core.Models
                     {
                         if (field.SerialRule.UsesP2Features)
                         {
-                            return DataSourceP2SchemaVersion;
+                            requiredVersion = Math.Max(requiredVersion, DataSourceP2SchemaVersion);
                         }
                         if (field.SerialRule.UsesRc3Features)
                         {
@@ -57,16 +83,26 @@ namespace AutoLabel.Core.Models
             {
                 foreach (var element in template.Elements)
                 {
+                    if (element is LineElement line && line.UsesDiagonalLineFeatures)
+                    {
+                        requiredVersion = Math.Max(requiredVersion, DiagonalLineSchemaVersion);
+                    }
+
                     if (element is RectElement rect && rect.UsesExtendedShapeFeatures)
                     {
                         requiredVersion = Math.Max(requiredVersion, ShapeSchemaVersion);
+                    }
+
+                    if (element is TextElement textEl && textEl.UsesTextFormattingP0Features)
+                    {
+                        requiredVersion = Math.Max(requiredVersion, TextFormattingP0SchemaVersion);
                     }
 
                     if (element is BarcodeElement bc)
                     {
                         if (bc.UsesBarcodeP2Features)
                         {
-                            return DataSourceP2SchemaVersion;
+                            requiredVersion = Math.Max(requiredVersion, DataSourceP2SchemaVersion);
                         }
                         if (bc.UsesBtBarcodeFeatures)
                         {
@@ -84,11 +120,15 @@ namespace AutoLabel.Core.Models
                     foreach (var seg in segments)
                     {
                         if (seg == null) continue;
+                        if (seg.IsGlobalDataSourceReference)
+                        {
+                            requiredVersion = Math.Max(requiredVersion, GlobalDataSourceSchemaVersion);
+                        }
                         if (seg.UsesP2Features)
                         {
-                            return DataSourceP2SchemaVersion;
+                            requiredVersion = Math.Max(requiredVersion, DataSourceP2SchemaVersion);
                         }
-                        if (seg.UsesRc3Features)
+                        else if (seg.UsesRc3Features)
                         {
                             requiredVersion = Math.Max(requiredVersion, Rc3SchemaVersion);
                         }
@@ -115,16 +155,150 @@ namespace AutoLabel.Core.Models
         public List<LabelElement> Elements { get; set; } = new List<LabelElement>();
     }
 
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public enum PageOrientation
+    {
+        Portrait = 0,
+        Landscape = 1
+    }
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public enum LabelPageShape
+    {
+        Rectangle = 0,
+        RoundedRectangle = 1,
+        Ellipse = 2
+    }
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public enum PagePrintOrder
+    {
+        TopLeftHorizontal = 0,
+        TopRightHorizontal = 1,
+        BottomLeftHorizontal = 2,
+        BottomRightHorizontal = 3,
+        TopLeftVertical = 4,
+        TopRightVertical = 5,
+        BottomLeftVertical = 6,
+        BottomRightVertical = 7
+    }
+
     public sealed class PageSetup
     {
         public double LabelWidthMm { get; set; } = 80.0;
         public double LabelHeightMm { get; set; } = 50.0;
+        public int Rows { get; set; } = 1;
         public int Columns { get; set; } = 1;
         public double ColumnGapMm { get; set; } = 0.0;
         public double RowGapMm { get; set; } = 0.0;
+        public double MarginLeftMm { get; set; } = 0.0;
+        public double MarginRightMm { get; set; } = 0.0;
+        public double MarginTopMm { get; set; } = 0.0;
+        public double MarginBottomMm { get; set; } = 0.0;
+        public PageOrientation Orientation { get; set; } = PageOrientation.Portrait;
+        public LabelPageShape LabelShape { get; set; } = LabelPageShape.Rectangle;
+        public double CornerRadiusMm { get; set; } = 0.0;
+        public PagePrintOrder PrintOrder { get; set; } = PagePrintOrder.TopLeftHorizontal;
 
         public double TotalRowWidthMm =>
             Columns <= 1 ? LabelWidthMm : (LabelWidthMm * Columns) + (ColumnGapMm * (Columns - 1));
+
+        [JsonIgnore]
+        public double TotalColumnHeightMm =>
+            Rows <= 1 ? LabelHeightMm : (LabelHeightMm * Rows) + (RowGapMm * (Rows - 1));
+
+        public const int MaxSlotsPerPage = 10000;
+
+        [JsonIgnore]
+        public long SlotsPerPageLong => (long)Math.Max(1, Rows) * Math.Max(1, Columns);
+
+        [JsonIgnore]
+        public int SlotsPerPage => (int)Math.Min(int.MaxValue, SlotsPerPageLong);
+
+        [JsonIgnore]
+        public bool HasNonZeroMargins =>
+            MarginLeftMm > 0.0 || MarginRightMm > 0.0 || MarginTopMm > 0.0 || MarginBottomMm > 0.0;
+
+        [JsonIgnore]
+        public bool HasP2LayoutFeatures =>
+            Rows > 1 ||
+            Orientation != PageOrientation.Portrait ||
+            LabelShape != LabelPageShape.Rectangle ||
+            CornerRadiusMm > 0.0 ||
+            PrintOrder != PagePrintOrder.TopLeftHorizontal;
+
+        [JsonIgnore]
+        public double TotalPaperWidthMm => TotalRowWidthMm + MarginLeftMm + MarginRightMm;
+
+        [JsonIgnore]
+        public double TotalPaperHeightMm => TotalColumnHeightMm + MarginTopMm + MarginBottomMm;
+
+        [JsonIgnore]
+        public double EffectivePaperWidthMm =>
+            Orientation == PageOrientation.Landscape ? TotalPaperHeightMm : TotalPaperWidthMm;
+
+        [JsonIgnore]
+        public double EffectivePaperHeightMm =>
+            Orientation == PageOrientation.Landscape ? TotalPaperWidthMm : TotalPaperHeightMm;
+
+        public (int Row, int Col) ComputeSlotGridPosition(int slotIndex)
+        {
+            var rows = Math.Max(1, Rows);
+            var cols = Math.Max(1, Columns);
+            if (slotIndex < 0) slotIndex = 0;
+
+            bool isVertical =
+                PrintOrder == PagePrintOrder.TopLeftVertical ||
+                PrintOrder == PagePrintOrder.TopRightVertical ||
+                PrintOrder == PagePrintOrder.BottomLeftVertical ||
+                PrintOrder == PagePrintOrder.BottomRightVertical;
+
+            bool startRight =
+                PrintOrder == PagePrintOrder.TopRightHorizontal ||
+                PrintOrder == PagePrintOrder.BottomRightHorizontal ||
+                PrintOrder == PagePrintOrder.TopRightVertical ||
+                PrintOrder == PagePrintOrder.BottomRightVertical;
+
+            bool startBottom =
+                PrintOrder == PagePrintOrder.BottomLeftHorizontal ||
+                PrintOrder == PagePrintOrder.BottomRightHorizontal ||
+                PrintOrder == PagePrintOrder.BottomLeftVertical ||
+                PrintOrder == PagePrintOrder.BottomRightVertical;
+
+            int r, c;
+            if (isVertical)
+            {
+                c = slotIndex / rows;
+                r = slotIndex % rows;
+            }
+            else
+            {
+                r = slotIndex / cols;
+                c = slotIndex % cols;
+            }
+
+            if (startRight) c = (cols - 1) - c;
+            if (startBottom) r = (rows - 1) - r;
+            return (Math.Max(0, Math.Min(rows - 1, r)), Math.Max(0, Math.Min(cols - 1, c)));
+        }
+
+        public PageSetup Clone() => new PageSetup
+        {
+            LabelWidthMm = LabelWidthMm,
+            LabelHeightMm = LabelHeightMm,
+            Rows = Rows,
+            Columns = Columns,
+            ColumnGapMm = ColumnGapMm,
+            RowGapMm = RowGapMm,
+            MarginLeftMm = MarginLeftMm,
+            MarginRightMm = MarginRightMm,
+            MarginTopMm = MarginTopMm,
+            MarginBottomMm = MarginBottomMm,
+            Orientation = Orientation,
+            LabelShape = LabelShape,
+            CornerRadiusMm = CornerRadiusMm,
+            PrintOrder = PrintOrder
+        };
     }
 
     public sealed class PrintOffset
@@ -161,6 +335,19 @@ namespace AutoLabel.Core.Models
 
         // SerialNumber
         public SerialRule? SerialRule { get; set; }
+
+        public TemplateField Clone() => new TemplateField
+        {
+            Id = Id,
+            DisplayName = DisplayName,
+            SourceType = SourceType,
+            SdkFieldName = SdkFieldName,
+            IsRequired = IsRequired,
+            FixedLength = FixedLength,
+            DefaultValue = DefaultValue,
+            DateTimeFormat = DateTimeFormat,
+            SerialRule = SerialRule?.Clone()
+        };
     }
 
     public enum SerialResetPolicy

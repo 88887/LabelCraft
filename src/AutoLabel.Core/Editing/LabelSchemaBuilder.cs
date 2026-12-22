@@ -35,16 +35,26 @@ namespace AutoLabel.Core.Editing
                     {
                         widthMm = "> 0 (finite double)",
                         heightMm = "> 0 (finite double)",
-                        text = "requires segments (list of DataSegment), fontFamily (installed Windows font), fontSizePt > 0",
+                        text = "requires segments (list of DataSegment), fontFamily (installed Windows font), fontSizePt > 0; optional T2.22 P0 (schemaVersion=10): isUnderline, isStrikethrough, fontScaleXPercent (25..400, default 100), letterSpacingMm (-5..20, default 0), invertColors, verticalAlignment (Top/Center/Bottom), autoFitMode (None/ShrinkFontSize/ShrinkScaleX/ShrinkFontSizeThenScaleX), autoFitMinFontSizePt, autoFitMinScaleXPercent (25..100), borderEnabled, borderWidthMm, borderDashStyle, borderCornerRadiusMm, borderPaddingMm",
                         barcode = "requires symbology, segments (list of DataSegment); 1D default xDimensionMm=0.30, 2D default xDimensionMm=0.40",
+                        line = "uses strokeThicknessMm (> 0), isHorizontal (bool), optional orientation (Horizontal/Vertical/DiagonalTopLeftToBottomRight/DiagonalBottomLeftToTopRight; diagonal requires schemaVersion=7)",
                         rect = "supports 18 ShapeKind geometries, 4 ShapeDashStyle, isFilled (1bpp solid black)"
                     }
+                },
+                textProperties = new[]
+                {
+                    "segments", "fontFamily", "fontSizePt", "isBold", "isItalic", "alignment", "lineSpacing", "wordWrap",
+                    "isUnderline", "isStrikethrough", "fontScaleXPercent", "letterSpacingMm", "invertColors",
+                    "verticalAlignment", "autoFitMode", "autoFitMinFontSizePt", "autoFitMinScaleXPercent",
+                    "borderEnabled", "borderWidthMm", "borderDashStyle", "borderCornerRadiusMm", "borderPaddingMm"
                 },
                 enums = new
                 {
                     fieldSourceType = Enum.GetNames(typeof(FieldSourceType)),
                     rotationDegrees = Enum.GetNames(typeof(RotationDegrees)),
                     textAlignment = Enum.GetNames(typeof(TextAlignment)),
+                    textVerticalAlignment = Enum.GetNames(typeof(TextVerticalAlignment)),
+                    textAutoFitMode = Enum.GetNames(typeof(TextAutoFitMode)),
                     barcodeSymbology = Enum.GetNames(typeof(BarcodeSymbology)),
                     hriPosition = Enum.GetNames(typeof(HriPosition)),
                     barcodeHriAlignment = Enum.GetNames(typeof(BarcodeHriAlignment)),
@@ -58,6 +68,7 @@ namespace AutoLabel.Core.Editing
                     shapeKind = Enum.GetNames(typeof(ShapeKind)),
                     shapeDashStyle = Enum.GetNames(typeof(ShapeDashStyle)),
                     shapeArcClosure = Enum.GetNames(typeof(ShapeArcClosure)),
+                    lineOrientation = Enum.GetNames(typeof(LineOrientation)),
                     segmentValueType = Enum.GetNames(typeof(SegmentValueType)),
                     segmentCharacterFilter = Enum.GetNames(typeof(SegmentCharacterFilter)),
                     textCaseMode = Enum.GetNames(typeof(TextCaseMode)),
@@ -183,11 +194,20 @@ namespace AutoLabel.Core.Editing
                     "patchElements",
                     "removeElementIds"
                 },
+                textProperties = new[]
+                {
+                    "segments", "fontFamily", "fontSizePt", "isBold", "isItalic", "alignment", "lineSpacing", "wordWrap",
+                    "isUnderline", "isStrikethrough", "fontScaleXPercent", "letterSpacingMm", "invertColors",
+                    "verticalAlignment", "autoFitMode", "autoFitMinFontSizePt", "autoFitMinScaleXPercent",
+                    "borderEnabled", "borderWidthMm", "borderDashStyle", "borderCornerRadiusMm", "borderPaddingMm"
+                },
                 enums = new
                 {
                     fieldSourceType = Enum.GetNames(typeof(FieldSourceType)),
                     rotationDegrees = Enum.GetNames(typeof(RotationDegrees)),
                     textAlignment = Enum.GetNames(typeof(TextAlignment)),
+                    textVerticalAlignment = Enum.GetNames(typeof(TextVerticalAlignment)),
+                    textAutoFitMode = Enum.GetNames(typeof(TextAutoFitMode)),
                     barcodeSymbology = Enum.GetNames(typeof(BarcodeSymbology)),
                     hriPosition = Enum.GetNames(typeof(HriPosition)),
                     shapeKind = Enum.GetNames(typeof(ShapeKind)),

@@ -170,6 +170,8 @@ namespace AutoLabel.Ai.Models
         public int AutoCorrectionRoundsUsed { get; set; }
         public bool VisualRefinementApplied { get; set; }
         public int PixelAlignedElementCount { get; set; }
+        public long ElapsedMs { get; set; }
+        public List<string> ProcessingTrace { get; set; } = new List<string>();
         public byte[]? PrimaryReferenceUnderlayPng { get; set; }
         public List<string> MigrationRisks { get; set; } = new List<string>();
         public string? BarTenderParseMode { get; set; }

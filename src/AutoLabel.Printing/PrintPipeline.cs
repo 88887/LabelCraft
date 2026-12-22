@@ -13,6 +13,7 @@ using AutoLabel.Printing.Backends;
 using AutoLabel.Rendering;
 using AutoLabel.Rendering.Barcodes;
 using AutoLabel.Rendering.Fonts;
+using AutoLabel.Rendering.Layout;
 
 namespace AutoLabel.Printing
 {
@@ -20,6 +21,8 @@ namespace AutoLabel.Printing
     {
         public string TemplatePath { get; set; } = string.Empty;
         public LoadedTemplate? InMemoryTemplate { get; set; }
+        public string? GlobalDataSourceStorePath { get; set; }
+        public GlobalDataSourceDocument? InMemoryGlobalDataSources { get; set; }
         public string PrinterName { get; set; } = string.Empty;
         public PrintExecutionPlan Plan { get; set; } = new PrintExecutionPlan();
         public Dictionary<string, string>? SdkFieldValues { get; set; }
@@ -60,6 +63,7 @@ namespace AutoLabel.Printing
     public sealed class PrintPipeline
     {
         private readonly ILabelTemplateRepository _repository;
+        private readonly IGlobalDataSourceStore _globalDataSourceStore;
         private readonly ITemplateLockProvider _lockProvider;
         private readonly ILabelValidator _validator;
         private readonly IBatchDataExpander _expander;
@@ -80,18 +84,20 @@ namespace AutoLabel.Printing
             IPrintBackend? backend = null,
             IClock? clock = null,
             IDiagnosticLogger? logger = null,
-            TimeSpan? lockTimeout = null)
+            TimeSpan? lockTimeout = null,
+            IGlobalDataSourceStore? globalDataSourceStore = null)
         {
             _repository = repository ?? new AlblTemplateRepository();
             _lockProvider = lockProvider ?? new CrossProcessTemplateLockProvider();
-            _validator = validator ?? new LabelValidator();
+            _lockTimeout = lockTimeout ?? TimeSpan.FromSeconds(15);
+            _globalDataSourceStore = globalDataSourceStore ?? new FileGlobalDataSourceStore(lockProvider: _lockProvider, lockTimeout: _lockTimeout);
+            _validator = validator ?? new LabelValidator(new SkiaTextOverflowEvaluator());
             _expander = expander ?? new BatchDataExpander();
             _renderer = renderer ?? new SkiaLabelRenderer(_expander, new ZXingBarcodeEncoder(), fontChecker);
             _fontChecker = fontChecker ?? new SkiaFontChecker();
             _logger = logger ?? new FileDiagnosticLogger();
             _backend = backend ?? new AutoRoutingPrintBackend(_renderer, _logger, _expander);
             _clock = clock ?? SystemClock.Instance;
-            _lockTimeout = lockTimeout ?? TimeSpan.FromSeconds(15);
         }
 
         public async Task<PrintPipelineResult> ExecuteAsync(PrintPipelineRequest request, CancellationToken ct = default)
@@ -103,217 +109,310 @@ namespace AutoLabel.Printing
             try
             {
                 var isInMemoryDraft = request.InMemoryTemplate != null;
+                var isSdkModeRequest = request.Plan.Mode == PrintMode.SdkFixedSerial;
                 using (isInMemoryDraft ? null : await _lockProvider.AcquireAsync(request.TemplatePath, _lockTimeout, ct).ConfigureAwait(false))
                 {
-                    var loaded = request.InMemoryTemplate ?? await _repository.LoadAsync(request.TemplatePath, ct).ConfigureAwait(false);
-                    var media = _backend.QueryPrinterMedia(request.PrinterName);
-                    if (media.IsAvailable && media.DpiX > 0 && media.DpiY > 0 && media.DpiX != media.DpiY)
+                    var rawLoaded = request.InMemoryTemplate ?? await _repository.LoadAsync(request.TemplatePath, ct).ConfigureAwait(false);
+                    var hasGlobalRefs = GlobalDataSourceResolver.HasGlobalReferences(rawLoaded.Template);
+
+                    string? resolvedGlobalPath = null;
+                    IDisposable? globalLockHandle = null;
+                    GlobalDataSourceDocument? globalDoc = null;
+
+                    try
                     {
-                        var dpiMsg = $"当前打印机水平与垂直分辨率不一致（{media.DpiX}×{media.DpiY} dpi），暂不支持非等轴 DPI 打印。";
-                        var dpiFail = new PrintPipelineResult
+                        if (hasGlobalRefs)
                         {
-                            Submitted = false,
-                            ErrorCode = AutoLabelErrorCode.PaperSizeUnavailable,
-                            ErrorMessage = dpiMsg
-                        };
-                        dpiFail.ValidationIssues.Add(new ValidationIssue
-                        {
-                            ErrorCode = AutoLabelErrorCode.PaperSizeUnavailable,
-                            Message = dpiMsg
-                        });
-                        return dpiFail;
-                    }
-
-                    // If SDK field values are provided, map them INSIDE the template lock (no TOCTOU!)
-                    var providedInputs = request.Plan.ResolvedManualInputs;
-                    if (request.SdkFieldValues != null)
-                    {
-                        var mapError = TryMapSdkFieldValues(loaded.Template, request.SdkFieldValues, out providedInputs);
-                        if (mapError != null)
-                        {
-                            return mapError;
-                        }
-                    }
-
-                    var missingFonts = _fontChecker.FindMissingFonts(loaded.Template);
-
-                    var isSdkInputMode = request.SdkFieldValues != null || request.Plan.Mode == PrintMode.SdkFixedSerial;
-                    var mergedManualInputs = MergeManualInputs(loaded, providedInputs, isSdkInputMode);
-                    var preCheck = _validator.ValidateBeforeExpand(loaded.Template, media, mergedManualInputs, missingFonts);
-                    if (!preCheck.IsValid)
-                    {
-                        var first = preCheck.Issues[0];
-                        _logger.LogError("PrintPipeline", first.ErrorCode.ToString(), first.Message);
-                        var fail = new PrintPipelineResult
-                        {
-                            Submitted = false,
-                            ErrorCode = first.ErrorCode,
-                            ErrorMessage = first.Message
-                        };
-                        fail.ValidationIssues.AddRange(preCheck.Issues);
-                        return fail;
-                    }
-
-                    // Build effective plan with merged manual inputs
-                    var effectivePlan = new PrintExecutionPlan
-                    {
-                        Mode = request.Plan.Mode,
-                        FixedQuantity = request.Plan.FixedQuantity,
-                        SerialCount = request.Plan.SerialCount,
-                        CopiesPerSerial = request.Plan.CopiesPerSerial,
-                        ManualSerialStarts = request.Plan.ManualSerialStarts != null
-                            ? new Dictionary<string, long>(request.Plan.ManualSerialStarts, StringComparer.Ordinal)
-                            : new Dictionary<string, long>(StringComparer.Ordinal),
-                        SerialRuleConfirmations = CloneSerialRuleConfirmations(request.Plan.SerialRuleConfirmations),
-                        ResolvedManualInputs = mergedManualInputs
-                    };
-
-                    var targetDpi = media.DpiX > 0 ? media.DpiX : 203;
-                    var renderValidateOptions = new RenderOptions
-                    {
-                        Dpi = targetDpi,
-                        Mode = RenderMode.Print1bpp,
-                        ThrowOnMissingFont = true,
-                        ThrowOnTextOverflow = true
-                    };
-
-                    // Expand labels & validate each distinct label's text overflow + barcode validity/clarity
-                    var allExpanded = new List<ExpandedLabelData>();
-                    var batchBuffer = new List<ExpandedLabelData>();
-                    var batchSize = request.ResultBatchSize > 0 ? request.ResultBatchSize : 500;
-                    var validatedSignatures = new HashSet<string>(StringComparer.Ordinal);
-
-                    foreach (var labelData in _expander.Expand(loaded.Template, loaded.RuntimeState, effectivePlan, _clock))
-                    {
-                        ct.ThrowIfCancellationRequested();
-
-                        // Render-validate first label and any label whose resolved content (serial/date/time/segments) changes
-                        var signature = PrintRowRunCompressor.ComputeLabelContentSignature(loaded.Template, _expander, labelData);
-                        if (validatedSignatures.Add(signature))
-                        {
-                            using (_renderer.RenderLabel(loaded.Template, labelData, loaded.Assets, renderValidateOptions))
+                            if (request.InMemoryGlobalDataSources != null)
                             {
-                                // Disposed immediately; validates text overflow & barcode clarity
+                                globalDoc = request.InMemoryGlobalDataSources;
+                            }
+                            else
+                            {
+                                // ADR-0008: fixed lock order Template Lock -> Global Store Lock to prevent deadlocks.
+                                resolvedGlobalPath = _globalDataSourceStore.ResolveStorePath(request.GlobalDataSourceStorePath);
+                                var readOnlyGlobal = isInMemoryDraft || isSdkModeRequest;
+                                globalLockHandle = readOnlyGlobal && _lockProvider is IReadOnlyTemplateLockProvider roLock
+                                    ? await roLock.AcquireReadOnlyAsync(resolvedGlobalPath, _lockTimeout, ct).ConfigureAwait(false)
+                                    : await _lockProvider.AcquireAsync(resolvedGlobalPath, _lockTimeout, ct).ConfigureAwait(false);
+                                globalDoc = await _globalDataSourceStore.LoadUnlockedAsync(resolvedGlobalPath, ct).ConfigureAwait(false);
                             }
                         }
 
-                        allExpanded.Add(labelData);
-                    }
-
-                    // Persist runtime state atomically BEFORE submitting to Windows print queue
-                    var isSdkMode = effectivePlan.Mode == PrintMode.SdkFixedSerial;
-                    if (!isInMemoryDraft && !isSdkMode && (effectivePlan.Mode == PrintMode.SerialIncrement || request.PersistManualInputs))
-                    {
-                        var updatedState = CloneRuntimeState(loaded.RuntimeState);
-                        if (request.PersistManualInputs)
+                        var projected = GlobalDataSourceResolver.Project(rawLoaded.Template, rawLoaded.RuntimeState, globalDoc);
+                        if (projected.MissingReferences.Count > 0)
                         {
-                            foreach (var kv in mergedManualInputs)
+                            var missingIssues = GlobalDataSourceResolver.BuildMissingValidationIssues(projected.MissingReferences);
+                            var firstMissing = missingIssues[0];
+                            _logger.LogError("PrintPipeline", firstMissing.ErrorCode.ToString(), firstMissing.Message);
+                            var missingFail = new PrintPipelineResult
                             {
-                                updatedState.LastManualValues[kv.Key] = kv.Value;
+                                Submitted = false,
+                                ErrorCode = firstMissing.ErrorCode,
+                                ErrorMessage = firstMissing.Message
+                            };
+                            missingFail.ValidationIssues.AddRange(missingIssues);
+                            return missingFail;
+                        }
+
+                        var loaded = projected.HasGlobalReferences
+                            ? new LoadedTemplate
+                            {
+                                Manifest = rawLoaded.Manifest,
+                                Template = projected.EffectiveTemplate,
+                                RuntimeState = projected.EffectiveRuntimeState,
+                                Assets = rawLoaded.Assets,
+                                PreviewPng = rawLoaded.PreviewPng
+                            }
+                            : rawLoaded;
+
+                        var media = _backend.QueryPrinterMedia(request.PrinterName);
+                        if (media.IsAvailable && media.DpiX > 0 && media.DpiY > 0 && media.DpiX != media.DpiY)
+                        {
+                            var dpiMsg = $"当前打印机水平与垂直分辨率不一致（{media.DpiX}×{media.DpiY} dpi），暂不支持非等轴 DPI 打印。";
+                            var dpiFail = new PrintPipelineResult
+                            {
+                                Submitted = false,
+                                ErrorCode = AutoLabelErrorCode.PaperSizeUnavailable,
+                                ErrorMessage = dpiMsg
+                            };
+                            dpiFail.ValidationIssues.Add(new ValidationIssue
+                            {
+                                ErrorCode = AutoLabelErrorCode.PaperSizeUnavailable,
+                                Message = dpiMsg
+                            });
+                            return dpiFail;
+                        }
+
+                        // If SDK field values are provided, map them INSIDE the locks (no TOCTOU!)
+                        var providedInputs = NormalizeDictKeysForProjection(request.Plan.ResolvedManualInputs, projected);
+                        if (request.SdkFieldValues != null)
+                        {
+                            var mapError = TryMapSdkFieldValues(loaded.Template, request.SdkFieldValues, out providedInputs);
+                            if (mapError != null)
+                            {
+                                return mapError;
                             }
                         }
 
-                        var shouldPersistSerial = effectivePlan.Mode == PrintMode.SerialIncrement && allExpanded.Count > 0;
-                        if (shouldPersistSerial)
+                        var missingFonts = _fontChecker.FindMissingFonts(loaded.Template);
+
+                        var isSdkInputMode = request.SdkFieldValues != null || request.Plan.Mode == PrintMode.SdkFixedSerial;
+                        var mergedManualInputs = MergeManualInputs(loaded, providedInputs, isSdkInputMode);
+                        var preCheck = _validator.ValidateBeforeExpand(loaded.Template, media, mergedManualInputs, missingFonts);
+                        if (!preCheck.IsValid)
                         {
-                            var lastLabel = allExpanded[allExpanded.Count - 1];
-                            foreach (var sf in loaded.Template.Fields.Where(f => f.SourceType == FieldSourceType.SerialNumber && f.SerialRule != null))
+                            var first = preCheck.Issues[0];
+                            _logger.LogError("PrintPipeline", first.ErrorCode.ToString(), first.Message);
+                            var fail = new PrintPipelineResult
                             {
-                                if (lastLabel.SerialNumbersUsed.TryGetValue(sf.Id, out var lastNum))
+                                Submitted = false,
+                                ErrorCode = first.ErrorCode,
+                                ErrorMessage = first.Message
+                            };
+                            fail.ValidationIssues.AddRange(preCheck.Issues);
+                            return fail;
+                        }
+
+                        // Build effective plan with merged manual inputs and normalized global keys
+                        var effectivePlan = new PrintExecutionPlan
+                        {
+                            Mode = request.Plan.Mode,
+                            FixedQuantity = request.Plan.FixedQuantity,
+                            SerialCount = request.Plan.SerialCount,
+                            CopiesPerSerial = request.Plan.CopiesPerSerial,
+                            ManualSerialStarts = NormalizeDictKeysForProjection(request.Plan.ManualSerialStarts, projected),
+                            SerialRuleConfirmations = NormalizeDictKeysForProjection(CloneSerialRuleConfirmations(request.Plan.SerialRuleConfirmations), projected),
+                            ResolvedManualInputs = mergedManualInputs
+                        };
+
+                        var targetDpi = media.DpiX > 0 ? media.DpiX : 203;
+                        var renderValidateOptions = new RenderOptions
+                        {
+                            Dpi = targetDpi,
+                            Mode = RenderMode.Print1bpp,
+                            ThrowOnMissingFont = true,
+                            ThrowOnTextOverflow = true
+                        };
+
+                        // Expand labels & validate each distinct label's text overflow + barcode validity/clarity
+                        var allExpanded = new List<ExpandedLabelData>();
+                        var batchBuffer = new List<ExpandedLabelData>();
+                        var batchSize = request.ResultBatchSize > 0 ? request.ResultBatchSize : 500;
+                        var validatedSignatures = new HashSet<string>(StringComparer.Ordinal);
+
+                        foreach (var labelData in _expander.Expand(loaded.Template, loaded.RuntimeState, effectivePlan, _clock))
+                        {
+                            ct.ThrowIfCancellationRequested();
+
+                            // Render-validate first label and any label whose resolved content (serial/date/time/segments) changes
+                            var signature = PrintRowRunCompressor.ComputeLabelContentSignature(loaded.Template, _expander, labelData);
+                            if (validatedSignatures.Add(signature))
+                            {
+                                using (_renderer.RenderLabel(loaded.Template, labelData, loaded.Assets, renderValidateOptions))
                                 {
-                                    var rule = sf.SerialRule!;
-                                    int? persistedCopiesUsed = null;
-                                    var effectiveCopies = rule.CopiesPerNumber.HasValue && rule.CopiesPerNumber.Value > 1
-                                        ? rule.CopiesPerNumber.Value
-                                        : Math.Max(1, effectivePlan.CopiesPerSerial);
-                                    if (lastLabel.SerialCopiesUsed.TryGetValue(sf.Id, out var usedCopies) &&
-                                        (rule.EffectiveCopiesPerNumber > 1 || (effectiveCopies > 1 && usedCopies < effectiveCopies)))
-                                    {
-                                        persistedCopiesUsed = usedCopies;
-                                    }
+                                    // Disposed immediately; validates text overflow & barcode clarity
+                                }
+                            }
 
-                                    updatedState.SerialProgressMap[sf.Id] = new SerialProgress
+                            allExpanded.Add(labelData);
+                        }
+
+                        // Persist runtime state atomically BEFORE submitting to Windows print queue
+                        var isSdkMode = effectivePlan.Mode == PrintMode.SdkFixedSerial;
+                        if (!isInMemoryDraft && !isSdkMode && (effectivePlan.Mode == PrintMode.SerialIncrement || request.PersistManualInputs))
+                        {
+                            var updatedState = CloneRuntimeState(loaded.RuntimeState);
+                            if (request.PersistManualInputs)
+                            {
+                                foreach (var kv in mergedManualInputs)
+                                {
+                                    updatedState.LastManualValues[kv.Key] = kv.Value;
+                                }
+                            }
+
+                            var shouldPersistSerial = effectivePlan.Mode == PrintMode.SerialIncrement && allExpanded.Count > 0;
+                            if (shouldPersistSerial)
+                            {
+                                var lastLabel = allExpanded[allExpanded.Count - 1];
+                                foreach (var sf in loaded.Template.Fields.Where(f => f.SourceType == FieldSourceType.SerialNumber && f.SerialRule != null))
+                                {
+                                    if (lastLabel.SerialNumbersUsed.TryGetValue(sf.Id, out var lastNum))
                                     {
-                                        LastUsedNumber = lastNum,
-                                        RulePrefixSnapshot = rule.Prefix ?? string.Empty,
-                                        RuleSuffixSnapshot = rule.Suffix ?? string.Empty,
-                                        RuleDigitLengthSnapshot = rule.DigitLength,
-                                        RequiresManualConfirmation = false,
-                                        LastUsedDateLocal = lastLabel.TimestampSnapshot.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
-                                        CopiesUsed = persistedCopiesUsed,
-                                        RuleDirectionSnapshot = rule.Direction != SerialDirection.Ascending ? rule.Direction : (SerialDirection?)null,
-                                        RuleRadixSnapshot = rule.EffectiveRadix != 10 ? rule.EffectiveRadix : (int?)null,
-                                        RuleResetAtSnapshot = rule.ResetAt,
-                                        RuleCopiesPerNumberSnapshot = rule.EffectiveCopiesPerNumber != 1 ? rule.EffectiveCopiesPerNumber : (int?)null
-                                    };
+                                        var rule = sf.SerialRule!;
+                                        int? persistedCopiesUsed = null;
+                                        var effectiveCopies = rule.CopiesPerNumber.HasValue && rule.CopiesPerNumber.Value > 1
+                                            ? rule.CopiesPerNumber.Value
+                                            : Math.Max(1, effectivePlan.CopiesPerSerial);
+                                        if (lastLabel.SerialCopiesUsed.TryGetValue(sf.Id, out var usedCopies) &&
+                                            (rule.EffectiveCopiesPerNumber > 1 || (effectiveCopies > 1 && usedCopies < effectiveCopies)))
+                                        {
+                                            persistedCopiesUsed = usedCopies;
+                                        }
+
+                                        updatedState.SerialProgressMap[sf.Id] = new SerialProgress
+                                        {
+                                            LastUsedNumber = lastNum,
+                                            RulePrefixSnapshot = rule.Prefix ?? string.Empty,
+                                            RuleSuffixSnapshot = rule.Suffix ?? string.Empty,
+                                            RuleDigitLengthSnapshot = rule.DigitLength,
+                                            RequiresManualConfirmation = false,
+                                            LastUsedDateLocal = lastLabel.TimestampSnapshot.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                                            CopiesUsed = persistedCopiesUsed,
+                                            RuleDirectionSnapshot = rule.Direction != SerialDirection.Ascending ? rule.Direction : (SerialDirection?)null,
+                                            RuleRadixSnapshot = rule.EffectiveRadix != 10 ? rule.EffectiveRadix : (int?)null,
+                                            RuleResetAtSnapshot = rule.ResetAt,
+                                            RuleCopiesPerNumberSnapshot = rule.EffectiveCopiesPerNumber != 1 ? rule.EffectiveCopiesPerNumber : (int?)null
+                                        };
+                                    }
+                                }
+                            }
+
+                            if (!projected.HasGlobalReferences)
+                            {
+                                await _repository.SaveRuntimeStateAtomicAsync(request.TemplatePath, updatedState, ct).ConfigureAwait(false);
+                                if (shouldPersistSerial)
+                                {
+                                    serialPersisted = true;
+                                }
+                            }
+                            else
+                            {
+                                GlobalDataSourceResolver.SplitUpdatedRuntimeState(
+                                    projected,
+                                    updatedState,
+                                    rawLoaded.RuntimeState,
+                                    globalDoc ?? new GlobalDataSourceDocument(),
+                                    out var nextLocalState,
+                                    out var localChanged,
+                                    out var nextGlobalStore,
+                                    out var globalChanged);
+
+                                if (localChanged)
+                                {
+                                    await _repository.SaveRuntimeStateAtomicAsync(request.TemplatePath, nextLocalState, ct).ConfigureAwait(false);
+                                    if (shouldPersistSerial && rawLoaded.Template.Fields.Any(f => f.SourceType == FieldSourceType.SerialNumber))
+                                    {
+                                        serialPersisted = true;
+                                    }
+                                }
+
+                                if (globalChanged && resolvedGlobalPath != null)
+                                {
+                                    await _globalDataSourceStore.SaveUnlockedAsync(resolvedGlobalPath, nextGlobalStore, ct).ConfigureAwait(false);
+                                    if (shouldPersistSerial)
+                                    {
+                                        serialPersisted = true;
+                                    }
                                 }
                             }
                         }
 
-                        await _repository.SaveRuntimeStateAtomicAsync(request.TemplatePath, updatedState, ct).ConfigureAwait(false);
-                        if (shouldPersistSerial)
+                        // Pack into physical pages (Rows * Columns slots per page; equals Columns when Rows == 1)
+                        var rows = _expander.PackIntoRows(allExpanded, loaded.Template.Page.SlotsPerPage).ToList();
+                        ct.ThrowIfCancellationRequested();
+                        submissionAttempted = true;
+                        var submitResult = await _backend.SubmitAsync(new PrintJobContext
                         {
-                            serialPersisted = true;
+                            PrinterName = request.PrinterName,
+                            DocumentName = string.IsNullOrWhiteSpace(loaded.Template.Name) ? "AutoLabel" : loaded.Template.Name,
+                            Template = loaded.Template,
+                            Assets = loaded.Assets,
+                            Rows = rows,
+                            TargetDpi = targetDpi,
+                            DriverPhysicalOffsetXDots = media.PhysicalOffsetXDots,
+                            DriverPhysicalOffsetYDots = media.PhysicalOffsetYDots,
+                            DriverPaperWidthMm = media.PaperSizeAvailable ? media.PaperWidthMm : 0.0
+                        }, ct).ConfigureAwait(false);
+
+                        if (!submitResult.Submitted)
+                        {
+                            // Per REQ-PRT-02: NEVER roll back already-persisted serial progress on spooler failure!
+                            _logger.LogError("PrintPipeline", submitResult.ErrorCode.ToString(), submitResult.ErrorMessage ?? "打印队列提交失败");
+                            return new PrintPipelineResult
+                            {
+                                Submitted = false,
+                                ErrorCode = submitResult.ErrorCode,
+                                ErrorMessage = submitResult.ErrorMessage ?? "提交打印队列失败。",
+                                SerialProgressPersisted = serialPersisted,
+                                SubmissionAttempted = submissionAttempted
+                            };
                         }
-                    }
 
-                    // Pack into multi-column rows and submit to print backend
-                    var rows = _expander.PackIntoRows(allExpanded, loaded.Template.Page.Columns).ToList();
-                    ct.ThrowIfCancellationRequested();
-                    submissionAttempted = true;
-                    var submitResult = await _backend.SubmitAsync(new PrintJobContext
-                    {
-                        PrinterName = request.PrinterName,
-                        DocumentName = string.IsNullOrWhiteSpace(loaded.Template.Name) ? "AutoLabel" : loaded.Template.Name,
-                        Template = loaded.Template,
-                        Assets = loaded.Assets,
-                        Rows = rows,
-                        TargetDpi = targetDpi
-                    }, ct).ConfigureAwait(false);
-
-                    if (!submitResult.Submitted)
-                    {
-                        // Per REQ-PRT-02: NEVER roll back already-persisted serial progress on spooler failure!
-                        _logger.LogError("PrintPipeline", submitResult.ErrorCode.ToString(), submitResult.ErrorMessage ?? "打印队列提交失败");
-                        return new PrintPipelineResult
+                        // Emit resolved label batches to SDK callback if requested (unwrap projected global field IDs)
+                        if (request.OnLabelBatchResolved != null)
                         {
-                            Submitted = false,
-                            ErrorCode = submitResult.ErrorCode,
-                            ErrorMessage = submitResult.ErrorMessage ?? "提交打印队列失败。",
-                            SerialProgressPersisted = serialPersisted,
-                            SubmissionAttempted = submissionAttempted
-                        };
-                    }
+                            for (var i = 0; i < allExpanded.Count; i++)
+                            {
+                                batchBuffer.Add(UnwrapExpandedLabelIds(allExpanded[i], projected));
+                                if (batchBuffer.Count >= batchSize)
+                                {
+                                    request.OnLabelBatchResolved(batchBuffer.ToList());
+                                    batchBuffer.Clear();
+                                }
+                            }
 
-                    // Emit resolved label batches to SDK callback if requested
-                    if (request.OnLabelBatchResolved != null)
-                    {
-                        for (var i = 0; i < allExpanded.Count; i++)
-                        {
-                            batchBuffer.Add(allExpanded[i]);
-                            if (batchBuffer.Count >= batchSize)
+                            if (batchBuffer.Count > 0)
                             {
                                 request.OnLabelBatchResolved(batchBuffer.ToList());
                                 batchBuffer.Clear();
                             }
                         }
 
-                        if (batchBuffer.Count > 0)
+                        _logger.LogInfo("PrintPipeline", $"Print job submitted: {allExpanded.Count} labels ({rows.Count} rows) to {request.PrinterName}.");
+                        return new PrintPipelineResult
                         {
-                            request.OnLabelBatchResolved(batchBuffer.ToList());
-                            batchBuffer.Clear();
-                        }
+                            Submitted = true,
+                            ErrorCode = AutoLabelErrorCode.None,
+                            TotalLabelsSubmitted = allExpanded.Count,
+                            SerialProgressPersisted = serialPersisted,
+                            SubmissionAttempted = submissionAttempted
+                        };
                     }
-
-                    _logger.LogInfo("PrintPipeline", $"Print job submitted: {allExpanded.Count} labels ({rows.Count} rows) to {request.PrinterName}.");
-                    return new PrintPipelineResult
+                    finally
                     {
-                        Submitted = true,
-                        ErrorCode = AutoLabelErrorCode.None,
-                        TotalLabelsSubmitted = allExpanded.Count,
-                        SerialProgressPersisted = serialPersisted,
-                        SubmissionAttempted = submissionAttempted
-                    };
+                        globalLockHandle?.Dispose();
+                    }
                 }
             }
             catch (OperationCanceledException ex)
@@ -541,6 +640,60 @@ namespace AutoLabel.Printing
                 clone.SerialProgressMap[kv.Key] = kv.Value.Clone();
             }
             return clone;
+        }
+
+        private static Dictionary<string, T> NormalizeDictKeysForProjection<T>(
+            Dictionary<string, T>? source,
+            ProjectedTemplateContext projected)
+        {
+            var dict = new Dictionary<string, T>(StringComparer.Ordinal);
+            if (source == null) return dict;
+            foreach (var kv in source)
+            {
+                if (projected.GlobalToProjectedId.TryGetValue(kv.Key, out var projectedId))
+                {
+                    dict[projectedId] = kv.Value;
+                }
+                else
+                {
+                    dict[kv.Key] = kv.Value;
+                }
+            }
+            return dict;
+        }
+
+        private static ExpandedLabelData UnwrapExpandedLabelIds(ExpandedLabelData source, ProjectedTemplateContext projected)
+        {
+            if (!projected.HasGlobalReferences) return source;
+            var unwrapped = new ExpandedLabelData
+            {
+                SequenceIndex = source.SequenceIndex,
+                TimestampSnapshot = source.TimestampSnapshot
+            };
+            foreach (var kv in source.FieldValues)
+            {
+                var key = projected.ProjectedToGlobalId.TryGetValue(kv.Key, out var gid) ? gid : kv.Key;
+                unwrapped.FieldValues[key] = kv.Value;
+            }
+            foreach (var kv in source.SerialNumbersUsed)
+            {
+                var key = projected.ProjectedToGlobalId.TryGetValue(kv.Key, out var gid) ? gid : kv.Key;
+                unwrapped.SerialNumbersUsed[key] = kv.Value;
+            }
+            foreach (var kv in source.SerialCopiesUsed)
+            {
+                var key = projected.ProjectedToGlobalId.TryGetValue(kv.Key, out var gid) ? gid : kv.Key;
+                unwrapped.SerialCopiesUsed[key] = kv.Value;
+            }
+            foreach (var kv in source.ElementValues)
+            {
+                unwrapped.ElementValues[kv.Key] = kv.Value;
+            }
+            foreach (var kv in source.ElementSegmentValues)
+            {
+                unwrapped.ElementSegmentValues[kv.Key] = kv.Value;
+            }
+            return unwrapped;
         }
     }
 }

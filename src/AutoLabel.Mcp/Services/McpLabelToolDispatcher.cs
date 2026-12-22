@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using AutoLabel.Core.Batch;
@@ -20,6 +22,7 @@ using AutoLabel.Printing.Backends;
 using AutoLabel.Rendering;
 using AutoLabel.Rendering.Barcodes;
 using AutoLabel.Rendering.Fonts;
+using AutoLabel.Rendering.Layout;
 using SkiaSharp;
 
 namespace AutoLabel.Mcp.Services
@@ -42,12 +45,53 @@ namespace AutoLabel.Mcp.Services
             Converters = { new JsonStringEnumConverter() }
         };
 
+        private static readonly JsonSerializerOptions PatchSerializeJsonOptions = new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            WriteIndented = false,
+            Converters = { new JsonStringEnumConverter() }
+        };
+
+        private static readonly HashSet<string> PatchAllowedProperties = new HashSet<string>(
+            new[] { "name", "page", "calibrationOffset", "upsertFields", "removeFieldIds", "upsertElements", "patchElements", "removeElementIds", "upsertAssets", "removeAssetNames" },
+            StringComparer.Ordinal);
+
+        private const int MaxAssetSizeBytes = 10 * 1024 * 1024;
+
+        private static readonly HashSet<string> AllowedImageAssetExtensions = new HashSet<string>(
+            new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp" },
+            StringComparer.OrdinalIgnoreCase);
+
+        private static readonly HashSet<string> AssetDescriptorAllowedProperties = new HashSet<string>(
+            new[] { "base64", "filePath" },
+            StringComparer.Ordinal);
+
+        private static readonly Regex DataImageBase64PrefixRegex = new Regex(
+            @"^data:image/[A-Za-z0-9.+\-]+;base64,",
+            RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        private static readonly HashSet<string> PatchPageAllowedProperties = new HashSet<string>(
+            new[] { "labelWidthMm", "labelHeightMm", "columns", "columnGapMm", "rowGapMm", "totalRowWidthMm" },
+            StringComparer.OrdinalIgnoreCase);
+
+        private static readonly HashSet<string> PatchCalibrationOffsetAllowedProperties = new HashSet<string>(
+            new[] { "offsetXMm", "offsetYMm" },
+            StringComparer.Ordinal);
+
+        private static readonly Regex UnmappedPropertyRegex = new Regex(
+            @"The JSON property '([A-Za-z0-9_\-]+)' could not be mapped",
+            RegexOptions.Compiled);
+
+        private static readonly Regex SafeJsonPathRegex = new Regex(
+            @"^\$(?:(?:\.[A-Za-z0-9_\-]+)|(?:\[\d+\]))*$",
+            RegexOptions.Compiled);
+
         private static readonly Dictionary<string, HashSet<string>> ToolAllowedProperties = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal)
         {
             ["get_label_schema"] = new HashSet<string>(StringComparer.Ordinal),
             ["list_printers"] = new HashSet<string>(StringComparer.Ordinal),
             ["inspect_label"] = new HashSet<string>(new[] { "templatePath" }, StringComparer.Ordinal),
-            ["create_label"] = new HashSet<string>(new[] { "templatePath", "template", "overwrite", "previewDpi", "previewFieldValues" }, StringComparer.Ordinal),
+            ["create_label"] = new HashSet<string>(new[] { "templatePath", "template", "assets", "overwrite", "previewDpi", "previewFieldValues" }, StringComparer.Ordinal),
             ["update_label"] = new HashSet<string>(new[] { "templatePath", "expectedDesignFingerprint", "expectedTemplateId", "patch", "previewDpi", "previewFieldValues" }, StringComparer.Ordinal),
             ["render_label_preview"] = new HashSet<string>(new[] { "templatePath", "fieldValues", "dpi", "maxWidthPx", "maxHeightPx", "use1bpp", "strictValidation" }, StringComparer.Ordinal),
             ["print_label"] = new HashSet<string>(new[] { "templatePath", "printerName", "mode", "fixedQuantity", "serialCount", "copiesPerSerial", "fieldValues", "manualSerialStarts", "serialRuleConfirmations", "persistManualInputs" }, StringComparer.Ordinal),
@@ -105,7 +149,7 @@ namespace AutoLabel.Mcp.Services
             _pathGuard = pathGuard ?? throw new ArgumentNullException(nameof(pathGuard));
             _repository = repository ?? new AlblTemplateRepository();
             _lockProvider = lockProvider ?? new CrossProcessTemplateLockProvider();
-            _validator = validator ?? new LabelValidator();
+            _validator = validator ?? new LabelValidator(new SkiaTextOverflowEvaluator());
             _expander = expander ?? new BatchDataExpander();
             _fontChecker = fontChecker ?? new SkiaFontChecker();
             _renderer = renderer ?? new SkiaLabelRenderer(_expander, new ZXingBarcodeEncoder(), _fontChecker);
@@ -168,7 +212,7 @@ namespace AutoLabel.Mcp.Services
             catch (JsonException ex)
             {
                 _logger.LogError("McpTools", AutoLabelErrorCode.InvalidArgument.ToString(), "工具参数 JSON 格式非法。", ex);
-                return CreateErrorResult(AutoLabelErrorCode.InvalidArgument, "工具参数格式非法或包含无效字段类型。");
+                return CreateErrorResult(AutoLabelErrorCode.InvalidArgument, FormatJsonDeserializationError(ex, "工具参数 JSON"));
             }
             catch (Exception ex)
             {
@@ -228,6 +272,12 @@ namespace AutoLabel.Mcp.Services
                 return CreateErrorResult(AutoLabelErrorCode.InvalidArgument, "预览分辨率（previewDpi）必须为大于零的整数。");
             }
 
+            Dictionary<string, byte[]>? incomingAssets = null;
+            if (args.HasValue && TryGetPropertyCaseInsensitive(args.Value, "assets", out var assetsProp) && assetsProp.ValueKind != JsonValueKind.Null)
+            {
+                incomingAssets = ParseAssetsObject(assetsProp, "assets");
+            }
+
             var safePath = _pathGuard.ResolveAndValidatePath(templatePath, requireExistingFile: false);
 
             var template = DeserializeTemplateStrictly(templateElement);
@@ -246,6 +296,7 @@ namespace AutoLabel.Mcp.Services
                 Guid effectiveId = template.TemplateId != Guid.Empty ? template.TemplateId : Guid.NewGuid();
                 DateTime createdAtUtc = DateTime.UtcNow;
                 var runtimeState = new TemplateRuntimeState();
+                var mergedAssets = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
 
                 if (File.Exists(verifiedPath))
                 {
@@ -265,7 +316,18 @@ namespace AutoLabel.Mcp.Services
                     }
                     createdAtUtc = existing.Manifest.CreatedAtUtc;
                     runtimeState = TemplateMergeHelper.ReconcileRuntimeState(template, existing.RuntimeState);
+                    mergedAssets = TemplateMergeHelper.CloneAssets(existing.Assets);
                 }
+
+                if (incomingAssets != null)
+                {
+                    foreach (var kv in incomingAssets)
+                    {
+                        mergedAssets[kv.Key] = kv.Value;
+                    }
+                }
+
+                ValidateImageElementAssets(template, mergedAssets);
 
                 template.TemplateId = effectiveId;
                 var schemaVersion = TemplateManifest.ComputeRequiredSchemaVersion(template);
@@ -282,7 +344,7 @@ namespace AutoLabel.Mcp.Services
                     },
                     Template = template,
                     RuntimeState = runtimeState,
-                    Assets = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
+                    Assets = mergedAssets
                 };
 
                 // Validate structure & render real PNG preview BEFORE touching disk (fail-closed).
@@ -314,6 +376,7 @@ namespace AutoLabel.Mcp.Services
                     templateId = effectiveId,
                     schemaVersion,
                     designFingerprint = fingerprint,
+                    assetNames = loaded.Assets.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToArray(),
                     widthPx = preview.WidthPx,
                     heightPx = preview.HeightPx,
                     dpi = previewDpi,
@@ -373,8 +436,10 @@ namespace AutoLabel.Mcp.Services
                 }
 
                 var updatedTemplate = TemplateMergeHelper.CloneTemplate(diskLoaded.Template);
-                ApplyPatch(updatedTemplate, patchElement);
+                var clonedAssets = TemplateMergeHelper.CloneAssets(diskLoaded.Assets);
+                ApplyPatch(updatedTemplate, clonedAssets, patchElement);
                 TemplateMergeHelper.NormalizeIdsAndFieldNames(updatedTemplate);
+                ValidateImageElementAssets(updatedTemplate, clonedAssets);
 
                 if (IsDpiExceedingSafePixelRange(updatedTemplate, previewDpi))
                 {
@@ -388,7 +453,6 @@ namespace AutoLabel.Mcp.Services
 
                 // Preserve & prune authoritative disk runtime state (Latest LastUsedNumber / SerialProgressMap / LastManualValues).
                 var mergedRuntimeState = TemplateMergeHelper.ReconcileRuntimeState(updatedTemplate, diskLoaded.RuntimeState);
-                var clonedAssets = TemplateMergeHelper.CloneAssets(diskLoaded.Assets);
 
                 var mergedLoaded = new LoadedTemplate
                 {
@@ -433,6 +497,7 @@ namespace AutoLabel.Mcp.Services
                     schemaVersion,
                     previousDesignFingerprint = diskFingerprint,
                     designFingerprint = newFingerprint,
+                    assetNames = mergedLoaded.Assets.Keys.OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToArray(),
                     widthPx = preview.WidthPx,
                     heightPx = preview.HeightPx,
                     dpi = previewDpi,
@@ -470,7 +535,31 @@ namespace AutoLabel.Mcp.Services
             {
                 // Re-validate whitelist, parent chain reparse points, and hard links INSIDE lock (prevents TOCTOU).
                 var verifiedPath = RevalidatePathInsideLock(templatePath, safePath, requireExistingFile: true);
-                var loaded = await _repository.LoadAsync(verifiedPath, ct).ConfigureAwait(false);
+                var rawLoaded = await _repository.LoadAsync(verifiedPath, ct).ConfigureAwait(false);
+                var loaded = rawLoaded;
+                if (GlobalDataSourceResolver.HasGlobalReferences(rawLoaded.Template))
+                {
+                    var globalStore = new FileGlobalDataSourceStore(lockProvider: _lockProvider);
+                    var globalDoc = await globalStore.LoadAsync(ct: ct).ConfigureAwait(false);
+                    var projected = GlobalDataSourceResolver.Project(rawLoaded.Template, rawLoaded.RuntimeState, globalDoc);
+                    if (projected.MissingReferences.Count > 0 && strictValidation)
+                    {
+                        var missingIssues = GlobalDataSourceResolver.BuildMissingValidationIssues(projected.MissingReferences);
+                        return CreateErrorResult(
+                            missingIssues[0].ErrorCode,
+                            missingIssues[0].Message,
+                            validationIssues: missingIssues);
+                    }
+
+                    loaded = new LoadedTemplate
+                    {
+                        Manifest = rawLoaded.Manifest,
+                        Template = projected.EffectiveTemplate,
+                        RuntimeState = projected.EffectiveRuntimeState,
+                        Assets = rawLoaded.Assets,
+                        PreviewPng = rawLoaded.PreviewPng
+                    };
+                }
 
                 if (IsDpiExceedingSafePixelRange(loaded.Template, dpi))
                 {
@@ -999,29 +1088,33 @@ namespace AutoLabel.Mcp.Services
             {
                 if (strictValidation)
                 {
-                    var first = preCheck.Issues[0];
+                    var enrichedIssues = EnrichValidationIssues(loaded.Template, preCheck.Issues);
+                    var first = enrichedIssues[0];
                     return new PreviewRenderOutcome
                     {
                         Succeeded = false,
                         ErrorCode = first.ErrorCode,
                         ErrorMessage = first.Message,
-                        ValidationIssues = preCheck.Issues
+                        ValidationIssues = enrichedIssues
                     };
                 }
 
-                var hardError = preCheck.Issues.FirstOrDefault(i => !IsNonFatalPreviewPreCheckIssue(i.ErrorCode));
+                var allowTextOverflowPreCheck = !allowDesignEmptyRequired || allowDraftLayoutWarnings;
+                var hardError = preCheck.Issues.FirstOrDefault(i => !IsNonFatalPreviewPreCheckIssue(i.ErrorCode, allowTextOverflowPreCheck));
                 if (hardError != null)
                 {
+                    var enrichedIssues = EnrichValidationIssues(loaded.Template, preCheck.Issues);
+                    var enrichedHard = enrichedIssues.FirstOrDefault(i => !IsNonFatalPreviewPreCheckIssue(i.ErrorCode, allowTextOverflowPreCheck)) ?? enrichedIssues[0];
                     return new PreviewRenderOutcome
                     {
                         Succeeded = false,
-                        ErrorCode = hardError.ErrorCode,
-                        ErrorMessage = hardError.Message,
-                        ValidationIssues = preCheck.Issues
+                        ErrorCode = enrichedHard.ErrorCode,
+                        ErrorMessage = enrichedHard.Message,
+                        ValidationIssues = enrichedIssues
                     };
                 }
 
-                nonFatalIssues.AddRange(preCheck.Issues);
+                nonFatalIssues.AddRange(EnrichValidationIssues(loaded.Template, preCheck.Issues));
             }
 
             var plan = new PrintExecutionPlan
@@ -1062,16 +1155,48 @@ namespace AutoLabel.Mcp.Services
                 AllowEmptyBarcodePlaceholder = !strictValidation || allowDesignEmptyRequired,
                 OnNonFatalIssue = strictValidation
                     ? null
-                    : (code, msg, elementId) => nonFatalIssues.Add(new ValidationIssue
+                    : (code, msg, elementId) =>
                     {
-                        ErrorCode = code,
-                        ElementId = elementId,
-                        Message = msg
-                    })
+                        if (nonFatalIssues.Any(i => i.ErrorCode == code && string.Equals(i.ElementId, elementId, StringComparison.Ordinal)))
+                        {
+                            return;
+                        }
+                        nonFatalIssues.Add(new ValidationIssue
+                        {
+                            ErrorCode = code,
+                            ElementId = elementId,
+                            Message = msg
+                        });
+                    }
             };
 
             ct.ThrowIfCancellationRequested();
-            using var rendered = _renderer.RenderLabel(loaded.Template, expanded, loaded.Assets, renderOptions);
+            SKBitmap rendered;
+            try
+            {
+                rendered = _renderer.RenderLabel(loaded.Template, expanded, loaded.Assets, renderOptions);
+            }
+            catch (AutoLabelException ex)
+            {
+                var enrichedMessage = EnrichValidationMessage(loaded.Template, ex.Message, ex.FieldName, ex.ElementId);
+                return new PreviewRenderOutcome
+                {
+                    Succeeded = false,
+                    ErrorCode = ex.ErrorCode,
+                    ErrorMessage = enrichedMessage,
+                    ValidationIssues = new List<ValidationIssue>
+                    {
+                        new ValidationIssue
+                        {
+                            ErrorCode = ex.ErrorCode,
+                            FieldName = ex.FieldName,
+                            ElementId = ex.ElementId,
+                            Message = enrichedMessage
+                        }
+                    }
+                };
+            }
+            using var renderedDisposable = rendered;
             SKBitmap? resized = null;
             try
             {
@@ -1152,13 +1277,20 @@ namespace AutoLabel.Mcp.Services
             LabelTemplate? template;
             try
             {
-                template = JsonSerializer.Deserialize<LabelTemplate>(templateElement.GetRawText(), InputJsonOptions);
+                var sanitizedJson = StripReadOnlyTemplateProperties(templateElement);
+                template = JsonSerializer.Deserialize<LabelTemplate>(sanitizedJson, InputJsonOptions);
             }
-            catch (JsonException)
+            catch (JsonException ex)
             {
                 throw new AutoLabelException(
                     AutoLabelErrorCode.InvalidArgument,
-                    "模板结构 JSON 包含未知属性或非法字段类型，无法解析页面、字段或元素定义。");
+                    FormatJsonDeserializationError(ex, "模板结构 JSON"));
+            }
+            catch (NotSupportedException)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    "模板元素缺少有效的 type 类型标识（支持 text/barcode/image/line/rect），请调用 get_label_schema 核对。");
             }
 
             if (template == null ||
@@ -1196,8 +1328,779 @@ namespace AutoLabel.Mcp.Services
             return template;
         }
 
-        private static void ApplyPatch(LabelTemplate target, JsonElement patch) =>
-            TemplateMergeHelper.ApplyPatch(target, patch);
+        private static string StripReadOnlyTemplateProperties(JsonElement templateElement)
+        {
+            var raw = templateElement.GetRawText();
+            if (!TryGetPropertyCaseInsensitive(templateElement, "page", out var pageEl) ||
+                pageEl.ValueKind != JsonValueKind.Object ||
+                !TryGetPropertyCaseInsensitive(pageEl, "totalRowWidthMm", out _))
+            {
+                return raw;
+            }
+
+            if (JsonNode.Parse(raw) is JsonObject rootObj)
+            {
+                var pageKey = FindKeyCaseInsensitive(rootObj, "page");
+                if (pageKey != null && rootObj[pageKey] is JsonObject pageObj)
+                {
+                    var totalRowKey = FindKeyCaseInsensitive(pageObj, "totalRowWidthMm");
+                    if (totalRowKey != null)
+                    {
+                        pageObj.Remove(totalRowKey);
+                    }
+                }
+                return rootObj.ToJsonString();
+            }
+
+            return raw;
+        }
+
+        private void ApplyPatch(LabelTemplate target, Dictionary<string, byte[]> assets, JsonElement patch)
+        {
+            if (target == null) throw new ArgumentNullException(nameof(target));
+            if (assets == null) throw new ArgumentNullException(nameof(assets));
+            if (patch.ValueKind != JsonValueKind.Object)
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch 必须为 JSON 对象。");
+            }
+
+            ValidateAllowedProperties(patch, PatchAllowedProperties, "patch");
+            var touched = false;
+
+            if (TryGetPropertyCaseInsensitive(patch, "name", out var nameProp))
+            {
+                if (nameProp.ValueKind != JsonValueKind.String)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.name 必须为字符串。");
+                }
+                target.Name = nameProp.GetString() ?? string.Empty;
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "page", out var pageProp))
+            {
+                if (pageProp.ValueKind != JsonValueKind.Object)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.page 必须为对象。");
+                }
+                ValidateAllowedProperties(pageProp, PatchPageAllowedProperties, "patch.page");
+                if (TryGetDouble(pageProp, "labelWidthMm", out var lw)) target.Page.LabelWidthMm = lw;
+                if (TryGetDouble(pageProp, "labelHeightMm", out var lh)) target.Page.LabelHeightMm = lh;
+                if (TryGetInt(pageProp, "columns", out var cols)) target.Page.Columns = cols;
+                if (TryGetDouble(pageProp, "columnGapMm", out var cg)) target.Page.ColumnGapMm = cg;
+                if (TryGetDouble(pageProp, "rowGapMm", out var rg)) target.Page.RowGapMm = rg;
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "calibrationOffset", out var offProp))
+            {
+                if (offProp.ValueKind != JsonValueKind.Object)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.calibrationOffset 必须为对象。");
+                }
+                ValidateAllowedProperties(offProp, PatchCalibrationOffsetAllowedProperties, "patch.calibrationOffset");
+                if (TryGetDouble(offProp, "offsetXMm", out var ox)) target.CalibrationOffset.OffsetXMm = ox;
+                if (TryGetDouble(offProp, "offsetYMm", out var oy)) target.CalibrationOffset.OffsetYMm = oy;
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "removeFieldIds", out var remFieldsProp))
+            {
+                var ids = DeserializeStringList(remFieldsProp, "patch.removeFieldIds");
+                var idSet = new HashSet<string>(ids, StringComparer.Ordinal);
+                target.Fields.RemoveAll(f => idSet.Contains(f.Id));
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "upsertFields", out var upsertFieldsProp))
+            {
+                if (upsertFieldsProp.ValueKind != JsonValueKind.Array)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.upsertFields 必须为数组。");
+                }
+                List<TemplateField>? fields;
+                try
+                {
+                    fields = JsonSerializer.Deserialize<List<TemplateField>>(upsertFieldsProp.GetRawText(), InputJsonOptions);
+                }
+                catch (JsonException ex)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        FormatJsonDeserializationError(ex, "patch.upsertFields"));
+                }
+                if (fields == null)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "无法解析 patch.upsertFields。");
+                }
+
+                foreach (var field in fields)
+                {
+                    if (field == null)
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "patch.upsertFields 包含空项。");
+                    }
+                    var idx = string.IsNullOrWhiteSpace(field.Id)
+                        ? -1
+                        : target.Fields.FindIndex(f => string.Equals(f.Id, field.Id, StringComparison.Ordinal));
+                    if (idx >= 0)
+                    {
+                        target.Fields[idx] = field;
+                    }
+                    else
+                    {
+                        target.Fields.Add(field);
+                    }
+                }
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "removeElementIds", out var remElProp))
+            {
+                var ids = DeserializeStringList(remElProp, "patch.removeElementIds");
+                var idSet = new HashSet<string>(ids, StringComparer.Ordinal);
+                target.Elements.RemoveAll(e => idSet.Contains(e.Id));
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "upsertElements", out var upsertElProp))
+            {
+                if (upsertElProp.ValueKind != JsonValueKind.Array)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.upsertElements 必须为数组。");
+                }
+                List<LabelElement>? elements;
+                try
+                {
+                    elements = JsonSerializer.Deserialize<List<LabelElement>>(upsertElProp.GetRawText(), InputJsonOptions);
+                }
+                catch (JsonException ex)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        FormatJsonDeserializationError(ex, "patch.upsertElements"));
+                }
+                catch (NotSupportedException)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        "patch.upsertElements 中的元素缺少有效的 type 类型标识（text/barcode/image/line/rect），请调用 get_label_schema 核对。");
+                }
+                if (elements == null || elements.Any(e => e == null))
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "patch.upsertElements 包含空项。");
+                }
+
+                foreach (var el in elements)
+                {
+                    if (el is TextElement t && (t.Segments == null || t.Segments.Any(s => s == null)))
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "patch.upsertElements 中的文字元素缺少有效数据段列表。");
+                    }
+                    if (el is BarcodeElement b && (b.Segments == null || b.Segments.Any(s => s == null)))
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "patch.upsertElements 中的条码元素缺少有效数据段列表。");
+                    }
+
+                    var idx = string.IsNullOrWhiteSpace(el.Id)
+                        ? -1
+                        : target.Elements.FindIndex(e => string.Equals(e.Id, el.Id, StringComparison.Ordinal));
+                    if (idx >= 0)
+                    {
+                        target.Elements[idx] = el;
+                    }
+                    else
+                    {
+                        target.Elements.Add(el);
+                    }
+                }
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "patchElements", out var patchElProp))
+            {
+                if (patchElProp.ValueKind != JsonValueKind.Array)
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.patchElements 必须为数组。");
+                }
+
+                foreach (var item in patchElProp.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.patchElements 的每一项必须为对象。");
+                    }
+
+                    if (!TryGetPropertyCaseInsensitive(item, "id", out var idProp) ||
+                        idProp.ValueKind != JsonValueKind.String ||
+                        string.IsNullOrWhiteSpace(idProp.GetString()))
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.patchElements 的每一项必须包含非空 id。");
+                    }
+
+                    var id = idProp.GetString()!;
+                    var existingIdx = target.Elements.FindIndex(e => string.Equals(e.Id, id, StringComparison.Ordinal));
+                    if (existingIdx < 0)
+                    {
+                        var safeMissingId = SanitizeDisplayToken(id);
+                        throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"未找到要修改的画布元素：{safeMissingId}。", elementId: safeMissingId);
+                    }
+
+                    target.Elements[existingIdx] = ApplyElementPatch(target.Elements[existingIdx], item);
+                }
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "upsertAssets", out var upsertAssetsProp) &&
+                upsertAssetsProp.ValueKind != JsonValueKind.Null)
+            {
+                var parsedAssets = ParseAssetsObject(upsertAssetsProp, "patch.upsertAssets");
+                foreach (var kv in parsedAssets)
+                {
+                    assets[kv.Key] = kv.Value;
+                }
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "removeAssetNames", out var removeAssetsProp) &&
+                removeAssetsProp.ValueKind != JsonValueKind.Null)
+            {
+                var names = DeserializeStringList(removeAssetsProp, "patch.removeAssetNames");
+                foreach (var rawName in names)
+                {
+                    ValidateSafeAssetFileName(rawName, "patch.removeAssetNames");
+                    var referencingEl = target.Elements
+                        .OfType<ImageElement>()
+                        .FirstOrDefault(img => string.Equals(img.AssetFileName, rawName, StringComparison.OrdinalIgnoreCase));
+                    if (referencingEl != null)
+                    {
+                        var safeAssetName = SanitizeDisplayToken(rawName);
+                        var safeElementId = SanitizeDisplayToken(referencingEl.Id);
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.InvalidArgument,
+                            $"图片资源 {safeAssetName} 仍被图片元素 {safeElementId} 引用，无法删除；请先移除该元素或更新其 assetFileName 后再删除。",
+                            elementId: safeElementId);
+                    }
+                    assets.Remove(rawName);
+                }
+                touched = true;
+            }
+
+            if (!touched)
+            {
+                throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch 未包含任何可识别的增量修改项。");
+            }
+        }
+
+        private Dictionary<string, byte[]> ParseAssetsObject(JsonElement assetsProp, string context)
+        {
+            if (assetsProp.ValueKind != JsonValueKind.Object)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context} 必须为 JSON 对象（键为图片资源文件名，值为 Base64 字符串或 {{ base64 }} / {{ filePath }} 对象）。");
+            }
+
+            var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            foreach (var prop in assetsProp.EnumerateObject())
+            {
+                var assetName = prop.Name;
+                ValidateSafeAssetFileName(assetName, context);
+                var safeAssetName = SanitizeDisplayToken(assetName);
+
+                if (result.ContainsKey(assetName))
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        $"{context} 包含重复的图片资源文件名（忽略大小写）：{safeAssetName}。");
+                }
+
+                var bytes = ResolveSingleAssetBytes(prop.Value, safeAssetName, context);
+                ValidateDecodableImageBytes(bytes, safeAssetName, context);
+                result[assetName] = bytes;
+            }
+
+            return result;
+        }
+
+        private byte[] ResolveSingleAssetBytes(JsonElement assetValue, string safeAssetName, string context)
+        {
+            if (assetValue.ValueKind == JsonValueKind.String)
+            {
+                return DecodeBase64ImageBytes(assetValue.GetString(), safeAssetName, context);
+            }
+
+            if (assetValue.ValueKind == JsonValueKind.Object)
+            {
+                ValidateAllowedProperties(assetValue, AssetDescriptorAllowedProperties, $"{context}.{safeAssetName}");
+
+                var hasBase64 = assetValue.TryGetProperty("base64", out var base64Prop);
+                var hasFilePath = assetValue.TryGetProperty("filePath", out var filePathProp);
+                if (hasBase64 == hasFilePath)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        $"{context}.{safeAssetName} 必须且仅能指定 base64 或 filePath 之一。");
+                }
+
+                if (hasBase64)
+                {
+                    if (base64Prop.ValueKind != JsonValueKind.String)
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.InvalidArgument,
+                            $"{context}.{safeAssetName}.base64 必须为字符串。");
+                    }
+                    return DecodeBase64ImageBytes(base64Prop.GetString(), safeAssetName, context);
+                }
+
+                if (filePathProp.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(filePathProp.GetString()))
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        $"{context}.{safeAssetName}.filePath 必须为非空字符串。");
+                }
+
+                return ReadVerifiedWorkspaceImageBytes(filePathProp.GetString()!, safeAssetName, context);
+            }
+
+            throw new AutoLabelException(
+                AutoLabelErrorCode.InvalidArgument,
+                $"{context}.{safeAssetName} 必须为 Base64 字符串，或包含 base64 / filePath 的 JSON 对象。");
+        }
+
+        private static byte[] DecodeBase64ImageBytes(string? raw, string safeAssetName, string context)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context}.{safeAssetName} 的 Base64 图片数据不能为空。");
+            }
+
+            var trimmed = raw!.Trim();
+            if (trimmed.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                var match = DataImageBase64PrefixRegex.Match(trimmed);
+                if (!match.Success)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        $"{context}.{safeAssetName} 的 data URI 格式非法，仅支持 data:image/<type>;base64,<data>。");
+                }
+                trimmed = trimmed.Substring(match.Length).Trim();
+            }
+
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context}.{safeAssetName} 的 Base64 图片数据不能为空。");
+            }
+
+            if (trimmed.Length > MaxAssetSizeBytes * 2)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context}.{safeAssetName} 大小超出单张图片上限（10 MB）。");
+            }
+
+            byte[] bytes;
+            try
+            {
+                bytes = Convert.FromBase64String(trimmed);
+            }
+            catch (FormatException)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context}.{safeAssetName} 的 Base64 编码格式非法。");
+            }
+
+            if (bytes.Length == 0)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context}.{safeAssetName} 的图片内容为空。");
+            }
+
+            if (bytes.Length > MaxAssetSizeBytes)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context}.{safeAssetName} 大小超出单张图片上限（10 MB）。");
+            }
+
+            return bytes;
+        }
+
+        private byte[] ReadVerifiedWorkspaceImageBytes(string requestedFilePath, string safeAssetName, string context)
+        {
+            using var stream = _pathGuard.OpenVerifiedReadOnlySource(requestedFilePath, out _);
+            if (stream.CanSeek && stream.Length > MaxAssetSizeBytes)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context}.{safeAssetName} 大小超出单张图片上限（10 MB）。");
+            }
+
+            using var ms = new MemoryStream();
+            var buffer = new byte[81920];
+            var totalRead = 0;
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                totalRead += read;
+                if (totalRead > MaxAssetSizeBytes)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        $"{context}.{safeAssetName} 大小超出单张图片上限（10 MB）。");
+                }
+                ms.Write(buffer, 0, read);
+            }
+
+            var bytes = ms.ToArray();
+            if (bytes.Length == 0)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context}.{safeAssetName} 的图片文件内容为空。");
+            }
+
+            return bytes;
+        }
+
+        private static void ValidateDecodableImageBytes(byte[] bytes, string safeAssetName, string context)
+        {
+            SKBitmap? decoded = null;
+            try
+            {
+                decoded = SKBitmap.Decode(bytes);
+            }
+            catch
+            {
+                decoded = null;
+            }
+
+            using (decoded)
+            {
+                if (decoded == null || decoded.Width <= 0 || decoded.Height <= 0)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        $"{context}.{safeAssetName} 不是合法可解码的图片文件（仅支持有效 PNG/JPEG/BMP/GIF/WEBP 图片）。");
+                }
+            }
+        }
+
+        private static void ValidateSafeAssetFileName(string? assetFileName, string context)
+        {
+            var safeName = SanitizeDisplayToken(assetFileName);
+            if (string.IsNullOrWhiteSpace(assetFileName))
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context} 包含非法的图片资源文件名：{safeName}。");
+            }
+
+            try
+            {
+                LoadedTemplate.ValidateSafeAssetFileName(assetFileName!);
+            }
+            catch (Exception ex) when (ex is AutoLabelException || ex is ArgumentException)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context} 包含非法的图片资源文件名：{safeName}。");
+            }
+
+            var dotIndex = assetFileName!.LastIndexOf('.');
+            if (dotIndex <= 0 || dotIndex == assetFileName.Length - 1)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context} 中的图片资源 {safeName} 缺少合法的图片扩展名（支持 .png/.jpg/.jpeg/.bmp/.gif/.webp）。");
+            }
+
+            var ext = assetFileName.Substring(dotIndex);
+            if (!AllowedImageAssetExtensions.Contains(ext))
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"{context} 中的图片资源 {safeName} 使用了不支持的扩展名（仅支持 .png/.jpg/.jpeg/.bmp/.gif/.webp）。");
+            }
+        }
+
+        private static void ValidateImageElementAssets(LabelTemplate template, IReadOnlyDictionary<string, byte[]> assets)
+        {
+            foreach (var img in template.Elements.OfType<ImageElement>())
+            {
+                var safeElementId = SanitizeDisplayToken(img.Id);
+                if (string.IsNullOrWhiteSpace(img.AssetFileName))
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        $"图片元素 {safeElementId} 缺少 assetFileName，请指定图片资源文件名并通过 assets（create_label）或 patch.upsertAssets（update_label）传入 Base64 图片或工作区相对 filePath。",
+                        elementId: safeElementId);
+                }
+
+                ValidateSafeAssetFileName(img.AssetFileName, $"图片元素 {safeElementId}");
+
+                if (!assets.TryGetValue(img.AssetFileName, out var bytes) || bytes == null || bytes.Length == 0)
+                {
+                    var safeAssetName = SanitizeDisplayToken(img.AssetFileName);
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.InvalidArgument,
+                        $"图片元素 {safeElementId} 引用的图片资源 {safeAssetName} 不存在，请通过 assets（create_label）或 patch.upsertAssets（update_label）传入 Base64 图片或工作区相对 filePath。",
+                        elementId: safeElementId);
+                }
+            }
+        }
+
+        private static LabelElement ApplyElementPatch(LabelElement existing, JsonElement patchItem)
+        {
+            var expectedType = GetElementTypeDiscriminator(existing);
+            var existingJson = JsonSerializer.Serialize<LabelElement>(existing, PatchSerializeJsonOptions);
+            var existingObj = JsonNode.Parse(existingJson) as JsonObject
+                ?? throw new AutoLabelException(AutoLabelErrorCode.InternalError, "无法序列化目标画布元素。");
+
+            // Ensure polymorphic type discriminator is placed first.
+            var merged = new JsonObject
+            {
+                ["type"] = expectedType
+            };
+            foreach (var kv in existingObj.ToList())
+            {
+                if (string.Equals(kv.Key, "type", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                existingObj.Remove(kv.Key);
+                merged[kv.Key] = kv.Value;
+            }
+
+            var supportsTextShorthand = existing is TextElement || existing is BarcodeElement;
+            var hasExplicitSegments = TryGetPropertyCaseInsensitive(patchItem, "segments", out _);
+
+            var safeExistingId = SanitizeDisplayToken(existing.Id);
+            foreach (var prop in patchItem.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, "type", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.String ||
+                        !string.Equals(prop.Value.GetString(), expectedType, StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.InvalidArgument,
+                            $"patchElements 不允许修改元素 {safeExistingId} 的类型（原类型: {expectedType}）。",
+                            elementId: safeExistingId);
+                    }
+                    continue;
+                }
+
+                if (string.Equals(prop.Name, "id", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.String ||
+                        !string.Equals(prop.Value.GetString(), existing.Id, StringComparison.Ordinal))
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.InvalidArgument,
+                            $"patchElements 不允许修改元素 {safeExistingId} 的 id。",
+                            elementId: safeExistingId);
+                    }
+                    continue;
+                }
+
+                if (supportsTextShorthand && string.Equals(prop.Name, "text", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.String)
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.InvalidArgument,
+                            $"patch.patchElements[{safeExistingId}] 的字段 text 必须为字符串。",
+                            elementId: safeExistingId);
+                    }
+                    if (!hasExplicitSegments)
+                    {
+                        RemoveKeyCaseInsensitive(merged, "segments");
+                        merged["segments"] = new JsonArray
+                        {
+                            new JsonObject
+                            {
+                                ["isFieldReference"] = false,
+                                ["value"] = prop.Value.GetString() ?? string.Empty
+                            }
+                        };
+                    }
+                    continue;
+                }
+
+                RemoveKeyCaseInsensitive(merged, prop.Name);
+                merged[prop.Name] = JsonNode.Parse(prop.Value.GetRawText());
+            }
+
+            LabelElement? deserialized;
+            try
+            {
+                deserialized = JsonSerializer.Deserialize<LabelElement>(merged.ToJsonString(), InputJsonOptions);
+            }
+            catch (JsonException ex)
+            {
+                var safeElementId = SanitizeDisplayToken(existing.Id);
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    FormatJsonDeserializationError(ex, $"patch.patchElements[{safeElementId}]"),
+                    elementId: safeElementId);
+            }
+
+            if (deserialized == null || deserialized.GetType() != existing.GetType())
+            {
+                var safeElementId = SanitizeDisplayToken(existing.Id);
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.InvalidArgument,
+                    $"无法应用元素 {safeElementId} 的局部补丁，结果类型无效。",
+                    elementId: safeElementId);
+            }
+
+            if (deserialized is TextElement t && (t.Segments == null || t.Segments.Any(s => s == null)))
+            {
+                var safeElementId = SanitizeDisplayToken(existing.Id);
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"元素 {safeElementId} 的 segments 列表包含空项。",
+                    elementId: safeElementId);
+            }
+            if (deserialized is BarcodeElement b && (b.Segments == null || b.Segments.Any(s => s == null)))
+            {
+                var safeElementId = SanitizeDisplayToken(existing.Id);
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"元素 {safeElementId} 的 segments 列表包含空项。",
+                    elementId: safeElementId);
+            }
+
+            return deserialized;
+        }
+
+        private static string GetElementTypeDiscriminator(LabelElement element) => element switch
+        {
+            TextElement => "text",
+            BarcodeElement => "barcode",
+            ImageElement => "image",
+            LineElement => "line",
+            RectElement => "rect",
+            _ => throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"不支持的元素类型：{element.GetType().Name}。")
+        };
+
+        private static string? FindKeyCaseInsensitive(JsonObject obj, string key)
+        {
+            foreach (var kv in obj)
+            {
+                if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return kv.Key;
+                }
+            }
+            return null;
+        }
+
+        private static void RemoveKeyCaseInsensitive(JsonObject obj, string key)
+        {
+            var existingKey = FindKeyCaseInsensitive(obj, key);
+            if (existingKey != null)
+            {
+                obj.Remove(existingKey);
+            }
+        }
+
+        private static string FormatJsonDeserializationError(JsonException ex, string contextLabel)
+        {
+            string? unknownProperty = null;
+            if (!string.IsNullOrEmpty(ex.Message))
+            {
+                var match = UnmappedPropertyRegex.Match(ex.Message);
+                if (match.Success)
+                {
+                    unknownProperty = match.Groups[1].Value;
+                }
+            }
+
+            string? safePath = null;
+            if (!string.IsNullOrWhiteSpace(ex.Path) && SafeJsonPathRegex.IsMatch(ex.Path!))
+            {
+                safePath = ex.Path;
+            }
+
+            string? location = safePath;
+            if (!string.IsNullOrEmpty(unknownProperty))
+            {
+                if (string.IsNullOrEmpty(location))
+                {
+                    location = "$." + unknownProperty;
+                }
+                else if (!location!.EndsWith("." + unknownProperty, StringComparison.OrdinalIgnoreCase))
+                {
+                    location = location + "." + unknownProperty;
+                }
+            }
+
+            string message;
+            if (!string.IsNullOrEmpty(unknownProperty))
+            {
+                message = $"{contextLabel} 存在未知属性 '{unknownProperty}'（位置: {location}），请调用 get_label_schema 核对合法字段名。";
+            }
+            else if (!string.IsNullOrEmpty(location))
+            {
+                message = $"{contextLabel} 存在未知属性或类型不匹配（位置: {location}），请调用 get_label_schema 核对合法字段名。";
+            }
+            else
+            {
+                message = $"{contextLabel} 存在未知属性或类型不匹配，请调用 get_label_schema 核对合法字段名。";
+            }
+
+            return McpErrorSanitizer.SanitizeMessage(message, $"{contextLabel} 存在未知属性或类型不匹配，请调用 get_label_schema 核对合法字段名。");
+        }
+
+        private static List<ValidationIssue> EnrichValidationIssues(LabelTemplate template, IReadOnlyList<ValidationIssue> issues)
+        {
+            return issues.Select(i => new ValidationIssue
+            {
+                ErrorCode = i.ErrorCode,
+                FieldName = i.FieldName,
+                ElementId = i.ElementId,
+                Message = EnrichValidationMessage(template, i.Message, i.FieldName, i.ElementId)
+            }).ToList();
+        }
+
+        private static string EnrichValidationMessage(LabelTemplate template, string? message, string? fieldName, string? elementId)
+        {
+            var baseMsg = McpErrorSanitizer.SanitizeMessage(message, "模板校验失败。");
+            var prefixParts = new List<string>();
+
+            if (!string.IsNullOrWhiteSpace(elementId) &&
+                baseMsg.IndexOf(elementId!, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                var el = template.Elements?.FirstOrDefault(e => string.Equals(e.Id, elementId, StringComparison.Ordinal));
+                var elLabel = !string.IsNullOrWhiteSpace(el?.Name)
+                    ? $"元素「{el!.Name}」(id: {elementId})"
+                    : $"元素(id: {elementId})";
+                prefixParts.Add(elLabel);
+            }
+
+            if (!string.IsNullOrWhiteSpace(fieldName) &&
+                baseMsg.IndexOf(fieldName!, StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                prefixParts.Add($"字段「{fieldName}」");
+            }
+
+            if (prefixParts.Count == 0)
+            {
+                return baseMsg;
+            }
+
+            return McpErrorSanitizer.SanitizeMessage($"{string.Join(" / ", prefixParts)}：{baseMsg}", baseMsg);
+        }
 
         private string RevalidatePathInsideLock(string rawTemplatePath, string lockedCanonicalPath, bool requireExistingFile)
         {
@@ -1242,11 +2145,34 @@ namespace AutoLabel.Mcp.Services
             {
                 if (!allowedProperties.Contains(prop.Name))
                 {
+                    var safePropName = SanitizeDisplayToken(prop.Name);
                     throw new AutoLabelException(
                         AutoLabelErrorCode.InvalidArgument,
-                        $"参数 {context} 包含未声明的未知属性：{prop.Name}。");
+                        $"参数 {context} 包含未声明的未知属性：{safePropName}。");
                 }
             }
+        }
+
+        private static string SanitizeDisplayToken(string? raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return "<empty>";
+            }
+
+            var trimmed = raw!.Trim();
+            if (trimmed.Contains('\\') || trimmed.Contains('/') || trimmed.Contains(':') || trimmed.Contains(".."))
+            {
+                return "<redacted>";
+            }
+
+            var sanitized = McpErrorSanitizer.SanitizeMessage(trimmed, "<redacted>");
+            if (sanitized.Length > 64)
+            {
+                return sanitized.Substring(0, 64) + "...";
+            }
+
+            return sanitized;
         }
 
         private async Task<IDisposable> AcquireReadOnlyLockAsync(string safePath, CancellationToken ct)
@@ -1258,9 +2184,10 @@ namespace AutoLabel.Mcp.Services
             return await _lockProvider.AcquireAsync(safePath, _lockTimeout, ct).ConfigureAwait(false);
         }
 
-        private static bool IsNonFatalPreviewPreCheckIssue(AutoLabelErrorCode code) =>
+        private static bool IsNonFatalPreviewPreCheckIssue(AutoLabelErrorCode code, bool allowTextOverflow = false) =>
             code == AutoLabelErrorCode.FieldRequiredEmpty ||
-            code == AutoLabelErrorCode.FieldLengthMismatch;
+            code == AutoLabelErrorCode.FieldLengthMismatch ||
+            (allowTextOverflow && code == AutoLabelErrorCode.TextOverflow);
 
         private static bool IsDpiExceedingSafePixelRange(LabelTemplate? template, int dpi)
         {
@@ -1330,6 +2257,8 @@ namespace AutoLabel.Mcp.Services
             Dictionary<string, object?>? extraFields = null)
         {
             var safeMessage = McpErrorSanitizer.SanitizeMessage(message);
+            var safeFieldName = string.IsNullOrWhiteSpace(fieldName) ? null : SanitizeDisplayToken(fieldName);
+            var safeElementId = string.IsNullOrWhiteSpace(elementId) ? null : SanitizeDisplayToken(elementId);
             var issuesList = validationIssues != null && validationIssues.Count > 0
                 ? FormatIssues(validationIssues)
                 : new object[]
@@ -1338,8 +2267,8 @@ namespace AutoLabel.Mcp.Services
                     {
                         errorCode = McpErrorSanitizer.ToErrorCodeString(code),
                         errorCodeName = code.ToString(),
-                        fieldName,
-                        elementId,
+                        fieldName = safeFieldName,
+                        elementId = safeElementId,
                         message = safeMessage
                     }
                 };
@@ -1377,8 +2306,8 @@ namespace AutoLabel.Mcp.Services
             {
                 errorCode = McpErrorSanitizer.ToErrorCodeString(i.ErrorCode),
                 errorCodeName = i.ErrorCode.ToString(),
-                fieldName = i.FieldName,
-                elementId = i.ElementId,
+                fieldName = string.IsNullOrWhiteSpace(i.FieldName) ? null : SanitizeDisplayToken(i.FieldName),
+                elementId = string.IsNullOrWhiteSpace(i.ElementId) ? null : SanitizeDisplayToken(i.ElementId),
                 message = McpErrorSanitizer.SanitizeMessage(i.Message)
             }).ToArray();
         }

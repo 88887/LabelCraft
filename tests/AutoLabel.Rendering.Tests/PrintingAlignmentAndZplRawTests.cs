@@ -227,10 +227,11 @@ namespace AutoLabel.Rendering.Tests
             var zplText = Encoding.UTF8.GetString(compressedBytes);
 
             Assert.Contains("^PON", zplText);
-            Assert.Contains("^LH0,0", zplText);
-            Assert.Contains("^LS0", zplText);
+            // Match BarTender/Seagull real ZPL header: emit ^PW and ^LH0,0, preserve printer's ^LS and media sensor length (no ^LS0, no ^LL)
             Assert.Contains("^PW945", zplText);
-            Assert.Contains("^LL591", zplText);
+            Assert.Contains("^LH0,0", zplText);
+            Assert.DoesNotContain("^LS0", zplText);
+            Assert.DoesNotContain("^LL", zplText);
             Assert.Contains("^PQ1", zplText);
 
             var gfaMatch = Regex.Match(zplText, @"\^FO(\d+),(\d+)\^GFA,(\d+),(\d+),(\d+),([^\^]+)\^FS");
@@ -785,9 +786,11 @@ namespace AutoLabel.Rendering.Tests
             Assert.True(res.Submitted, $"{res.ErrorCode}: {res.ErrorMessage}");
             Assert.Single(transport.SentJobs);
             var zpl600 = Encoding.UTF8.GetString(transport.SentJobs[0].Payload);
-            // 80mm at 600 DPI = 1890 dots, 50mm at 600 DPI = 1181 dots
+            // 80mm at 600 DPI = 1890 dots; matches BarTender/Seagull header (^PW + ^LH0,0, no ^LS0 / ^LL)
             Assert.Contains("^PW1890", zpl600);
-            Assert.Contains("^LL1181", zpl600);
+            Assert.Contains("^LH0,0", zpl600);
+            Assert.DoesNotContain("^LS0", zpl600);
+            Assert.DoesNotContain("^LL", zpl600);
         }
 
         private sealed class InMemoryTestPrintController : PrintController

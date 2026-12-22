@@ -4,7 +4,7 @@
 
 ## 1. 桌面端部署与升级
 - 运行环境要求（Windows 10 / 11）、安装包分发与离线升级步骤。
-- **本地配置升级兼容（`T2.1-RC2` 草稿，待实窗升级验证）**：2026-12-15 取消设计模式密码并改为默认启动进入「模板设计模式」后，升级覆盖安装无需清理既有 `%LocalAppData%\AutoLabel\config.json`——旧配置中的历史 `designPassword*` 字段会被自动忽略，既有「模板 → 本机上次打印机」记忆与「最近使用模板」列表原样保留，后续保存配置不再写入密码哈希（旧 `--reset-design-password` 命令行参数已移除）。
+- **本地配置升级兼容（`T2.1-RC2` / `T2.20-P1` 草稿，待实窗升级验证）**：2026-12-15 取消设计模式密码并改为默认启动进入「模板设计模式」后，升级覆盖安装无需清理既有 `%LocalAppData%\AutoLabel\config.json`——旧配置中的历史 `designPassword*` 字段会被自动忽略，既有「模板 → 本机上次打印机」记忆与「最近使用模板」列表原样保留，后续保存配置不再写入密码哈希（旧 `--reset-design-password` 命令行参数已移除）；2026-12-18 `T2.20-P1` 新增可选 `customMediaPresets` 数组保存本机自定义耗材预设（向下兼容缺省旧配置，内置预设不写入磁盘，自定义预设仅存本机不写入 `.albl`）。
 - 共享目录存放 `.albl` 的现场协作规范（同一模板同一时间单机使用，定期自行备份）。
 
 ## 2. 多品牌打印机驱动配置与实机校准验收
@@ -50,3 +50,12 @@
 - **网络与离线策略**：`AutoLabel.Ai` 仅由 `AutoLabel.Desktop` 引用（`AutoLabel.Sdk` 零依赖，保持 `net472` x86/x64 与 `net10.0` 无 UI 兼容）。支持内网自建 OpenAI-Compatible 服务（Ollama / vLLM / 私有网关）或公网 API；纯离线内网环境不配置 AI 时自动降级，不影响既有设计、MCP、SDK 与打印功能。
 - **配置与密钥安全**：AI 连接参数保存于 `%LocalAppData%\AutoLabel\config.json` 的可选 `ai` 节点（`endpointUrl`、`model`、`protectedApiKey`、`timeoutSeconds`、`includeCanvasSnapshotDefault`），向下兼容历史 `config.json` 且不写入 `.albl`。`API Key` 使用 Windows DPAPI（`ProtectedData`，`DataProtectionScope.CurrentUser`）加密为 `dpapi:v1:` 密文落盘；若在另一 Windows 用户会话下无法解密或密文损坏则 fail-closed 提示重新配置。
 - **日志脱敏与数据边界**：诊断日志滚动写入 `%LocalAppData%\AutoLabel\logs\`，严格剥离 API Key、`Authorization` 头、本地绝对路径、堆栈与附件原文；向 AI 自动修正回传的校验反馈亦仅包含脱敏的 `AutoLabelErrorCode` 与错误摘要。 `.btw` / BTXML 混合解析仍完全遵守只读源文件与隔离临时副本清理约束。
+
+
+### T2.16 `.albl` Schema v7 升级与兼容边界（草稿，待实机补验）
+- **按需升版与旧版拒绝**：升级至 `1.7.0.0` 后，仅当模板包含斜向分隔线时才会写入 `.albl` `schemaVersion=7`；不包含斜向分隔线的既有模板继续保持 `v1`~`v6`。旧版软件（`<= 1.6.x`）打开含斜向分隔线的 `v7` 模板时将按 `TEMPLATE_VERSION_UNSUPPORTED` fail-closed 拒绝，避免静默丢失斜线方向。
+- **待验证范围**：旧版软件实机拒绝 `v7` 模板、Windows 10/11 实窗与物理打印机（GDI/TSPL/ZPL）实打待补验。
+
+### T2.22 `.albl` Schema v10（文本属性 P0）升级与兼容边界（草稿，待实机补验）
+- **按需升版与旧版隔离**：升级至 `0.10.0.0` 后，仅当模板包含文本 P0 新特性（字体增强、垂直对齐、Auto Fit、文本边框或反白）时按需写入 `.albl` `schemaVersion=10`；未启用新特性的既有 `v1`~`v9` 模板保存重开仍保持原版本与运行态不变。旧版软件（`MaxSupportedSchemaVersion <= 9`）打开 `v10` 模板将按 `TEMPLATE_VERSION_UNSUPPORTED` fail-closed 拒绝，不损坏原文件；现场启用前建议统一升级同产线客户端与 SDK。
+- **待验证范围**：旧版二进制实机打开 `v10` 拒绝验证、Windows 10/11 四档 DPI 实窗（`TC-TXT-09`）与物理打印机实打（`TC-TXT-10`）待补验。

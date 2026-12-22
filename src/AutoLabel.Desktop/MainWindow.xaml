@@ -3,13 +3,19 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="空白模板 · 模板设计" Width="1380" Height="840" MinWidth="1120" MinHeight="680"
         WindowStartupLocation="CenterScreen"
-        Background="#F3F5F8"
+        Background="{DynamicResource SurfacePanelBrush}"
         FontFamily="Microsoft YaHei UI, Segoe UI"
         TextOptions.TextFormattingMode="Display"
+        PreviewKeyDown="OnWindowPreviewKeyDown"
         KeyDown="OnWindowKeyDown"
         Activated="OnWindowActivated"
         Deactivated="OnWindowDeactivated"
-        StateChanged="OnWindowStateChanged">
+        StateChanged="OnWindowStateChanged"
+        AllowDrop="True"
+        PreviewDragOver="OnWindowPreviewDragOver"
+        PreviewDrop="OnWindowPreviewDrop"
+        DragOver="OnWindowDragOver"
+        Drop="OnWindowDrop">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="40"
                       CornerRadius="0"
@@ -33,7 +39,7 @@
         </Grid.RowDefinitions>
 
         <!-- Merged Single-Row WindowChrome Title & Command Bar (40px, aligned with PRD T2.11 & Stitch UI-01 / UI-02) -->
-        <Border x:Name="MergedTitleBar" Grid.Row="0" Height="40" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="10,0,0,0">
+        <Border x:Name="MergedTitleBar" Grid.Row="0" Height="40" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="6,0,0,0">
             <Grid x:Name="TitleBarGrid">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -46,8 +52,8 @@
                     <!-- Static Brand Icon (T2.10 brand asset, non-interactive, no version dialog) -->
                     <Image x:Name="TitleBarBrandIcon"
                            Source="pack://application:,,,/AutoLabel.Desktop;component/Assets/Brand/AutoLabel.ico"
-                           Width="22" Height="22"
-                           Margin="0,0,8,0"
+                           Width="20" Height="20"
+                           Margin="0,0,4,0"
                            VerticalAlignment="Center"
                            RenderOptions.BitmapScalingMode="HighQuality"
                            IsHitTestVisible="False"/>
@@ -75,14 +81,15 @@
                     <StackPanel x:Name="FileMenuHost" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="FileMenuBtn"
                                 Style="{StaticResource TitleBarButtonStyle}"
+                                Padding="4,0"
                                 FontWeight="SemiBold"
-                                Margin="0,0,2,0"
+                                Margin="0,0,1,0"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
                                 ToolTip="文件菜单（打开、新建、保存、另存为、迁移）"
                                 Click="OnFileMenuButtonClick">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="文件" VerticalAlignment="Center"/>
-                                <TextBlock Text="▾" FontSize="10" Foreground="#475569" Margin="4,1,0,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="▾" FontSize="10" Foreground="#475569" Margin="2,1,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                         <Popup x:Name="FileMenuPopup"
@@ -155,10 +162,25 @@
                         </Popup>
                     </StackPanel>
 
+                    <!-- Quick New Template Button (T2.15, Design Mode Only) -->
+                    <Button x:Name="QuickNewTemplateBtn"
+                            Style="{StaticResource TitleBarButtonStyle}"
+                            Padding="4,0"
+                            Margin="0,0,1,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="新建空白标签模板 (Ctrl+N)"
+                            Click="OnNewTemplateClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 9.5,9 V 14 M 7,11.5 H 12" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="新建" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
                     <!-- Quick Save Icon Button -->
                     <Button x:Name="SaveTemplateBtn"
                             Style="{StaticResource IconToolbarButtonStyle}"
-                            Margin="0,0,4,0"
+                            Width="26"
+                            Margin="0,0,1,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="保存当前模板 (Ctrl+S)"
                             Click="OnSaveTemplateClick">
@@ -168,33 +190,49 @@
                     <!-- Print & Preview in Design Mode -->
                     <Button x:Name="DesignerPrintBtn"
                             Style="{StaticResource PrimaryButtonStyle}"
-                            Height="28" Padding="10,0" FontSize="11.5" Margin="0,0,4,0"
+                            Height="28" Padding="6,0" FontSize="11.5" Margin="0,0,1,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="打印当前模板 (Ctrl+P / F9)"
                             Click="OnPrintClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="M 5,6 V 2 H 15 V 6 M 4,14 H 2 V 8 A 2,2 0 0 1 4,6 H 16 A 2,2 0 0 1 18,8 V 14 H 16 M 5,11 H 15 V 18 H 5 Z" Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <Path Data="M 5,6 V 2 H 15 V 6 M 4,14 H 2 V 8 A 2,2 0 0 1 4,6 H 16 A 2,2 0 0 1 18,8 V 14 H 16 M 5,11 H 15 V 18 H 5 Z" Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
                             <TextBlock Text="打印 (F9)" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="DesignerPreviewBtn"
                             Style="{StaticResource TitleBarButtonStyle}"
-                            Margin="0,0,2,0"
+                            Padding="4,0"
+                            Margin="0,0,1,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="打开逐号打印预览窗口 (F5)"
                             Click="OnPreviewClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="M 1,9 C 4,4 14,4 17,9 C 14,14 4,14 1,9 Z M 9,6.5 A 2.5,2.5 0 1 0 9,11.5 A 2.5,2.5 0 1 0 9,6.5 Z" Stroke="#334155" StrokeThickness="1.4" Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <Path Data="M 1,9 C 4,4 14,4 17,9 C 14,14 4,14 1,9 Z M 9,6.5 A 2.5,2.5 0 1 0 9,11.5 A 2.5,2.5 0 1 0 9,6.5 Z" Stroke="#334155" StrokeThickness="1.4" Width="13" Height="13" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
                             <TextBlock Text="预览 (F5)" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
-                    <Border x:Name="TitleBarDividerUndo" Style="{StaticResource ToolbarDividerStyle}" Margin="4,0"/>
+                    <!-- Quick BTW Convert Button (T2.15, Design Mode Only, placed after Preview) -->
+                    <Button x:Name="QuickBtwConvertBtn"
+                            Style="{StaticResource TitleBarButtonStyle}"
+                            Padding="4,0"
+                            Margin="0,0,1,0"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="BarTender 2016 存量模板 (.btw / .xml) 只读迁移转换"
+                            Click="OnOpenMigrationWizardClick">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Path Data="M 2,8 H 14 M 10,4 L 14,8 L 10,12 M 4,3 H 2 V 13 H 4" Stroke="#334155" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="BTW 转换" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <Border x:Name="TitleBarDividerUndo" Style="{StaticResource ToolbarDividerStyle}" Margin="2,0"/>
 
                     <!-- Pure Icon Undo / Redo -->
                     <Button x:Name="UndoBtn"
                             Style="{StaticResource IconToolbarButtonStyle}"
-                            Margin="0,0,1,0"
+                            Width="26"
+                            Margin="0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="撤销 (Ctrl+Z)"
                             Click="OnUndoClick">
@@ -202,36 +240,40 @@
                     </Button>
                     <Button x:Name="RedoBtn"
                             Style="{StaticResource IconToolbarButtonStyle}"
-                            Margin="0,0,1,0"
+                            Width="26"
+                            Margin="0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="重做 (Ctrl+Y / Ctrl+Shift+Z)"
                             Click="OnRedoClick">
                         <Path Data="M 12,5 L 16,9 L 12,13 M 16,9 H 6 A 4,4 0 0 0 6,17 H 9" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform"/>
                     </Button>
 
-                    <Border x:Name="TitleBarDividerConfig" Style="{StaticResource ToolbarDividerStyle}" Margin="4,0"/>
+                    <Border x:Name="TitleBarDividerConfig" Style="{StaticResource ToolbarDividerStyle}" Margin="2,0"/>
 
                     <!-- Template Configuration Dialogs -->
                     <Button x:Name="PageSetupBtn"
                             Content="页面与偏移"
                             Style="{StaticResource TitleBarPageSetupButtonStyle}"
-                            Margin="0,0,2,0"
+                            Padding="4,0"
+                            Margin="0,0,1,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="设置标签尺寸、多列排布与整体打印偏移"
                             Click="OnPageSetupClick"/>
                     <Button x:Name="FieldManagerBtn"
                             Content="数据源管理"
                             Style="{StaticResource TitleBarDataSourceButtonStyle}"
-                            Margin="0,0,2,0"
+                            Padding="4,0"
+                            Margin="0,0,1,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="管理共享数据源、日期/时间与流水号规则"
                             Click="OnOpenFieldManagerClick"/>
                 </StackPanel>
 
                 <!-- Center: Draggable Caption Area with Centered Compact Title (auto-ellipsis) -->
-                <Grid x:Name="TitleBarCenterHost" Grid.Column="1" Background="Transparent" Margin="8,0">
+                <Grid x:Name="TitleBarCenterHost" Grid.Column="1" Background="Transparent" Margin="0">
                     <TextBlock x:Name="MergedTitleText"
                                Text="空白模板 · 模板设计"
+                               Margin="4,0"
                                Foreground="#475569"
                                FontSize="12"
                                FontWeight="Medium"
@@ -246,41 +288,41 @@
                 <StackPanel x:Name="TitleBarRightPanel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <Button x:Name="McpStatusBadgeBtn"
                             Height="26"
-                            Background="#F8FAFC"
-                            BorderBrush="#CBD5E1"
+                            Background="#F3F6FA"
+                            BorderBrush="#B8C3D0"
                             BorderThickness="1"
-                            Padding="9,0"
-                            Margin="0,0,6,0"
+                            Padding="5,0"
+                            Margin="0,0,3,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="本机 MCP 服务状态 — 点击打开 MCP 服务设置"
                             Click="OnOpenMcpSettingsClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Ellipse x:Name="McpStatusDot" Width="7" Height="7" Fill="#94A3B8" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <Ellipse x:Name="McpStatusDot" Width="7" Height="7" Fill="#94A3B8" Margin="0,0,4,0" VerticalAlignment="Center"/>
                             <TextBlock x:Name="McpStatusBadgeText" Text="MCP 已关闭" Foreground="#475569" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="AiAssistantToggleBtn"
                             Height="26"
-                            Background="#F8FAFC"
+                            Background="#F3F6FA"
                             BorderBrush="#CBD5E1"
                             BorderThickness="1"
-                            Padding="9,0"
-                            Margin="0,0,6,0"
+                            Padding="5,0"
+                            Margin="0,0,3,0"
                             Visibility="Collapsed"
                             WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="展开或折叠右侧 AI 标签助手面板（仅模板设计模式可用）"
                             Click="OnToggleAiAssistantClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="M 8,1 L 9.8,6.2 L 15,8 L 9.8,9.8 L 8,15 L 6.2,9.8 L 1,8 L 6.2,6.2 Z" Fill="#0066CC" Width="11" Height="11" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <Path Data="M 8,1 L 9.8,6.2 L 15,8 L 9.8,9.8 L 8,15 L 6.2,9.8 L 1,8 L 6.2,6.2 Z" Fill="#0066CC" Width="11" Height="11" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
                             <TextBlock x:Name="AiAssistantToggleText" Text="AI 助手" Foreground="#0066CC" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="ToggleModeBtn"
                             Content="返回日常打印"
                             Height="26"
-                            Padding="10,0"
+                            Padding="6,0"
                             FontSize="11.5"
-                            Margin="0,0,6,0"
+                            Margin="0,0,3,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
                             Click="OnToggleModeClick"/>
 
@@ -342,10 +384,10 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left Control Dock -->
-            <Border Grid.Column="0" Background="#F8FAFC" BorderBrush="#DDE2E8" BorderThickness="0,0,1,0">
+            <Border Grid.Column="0" Background="{StaticResource SurfacePanelBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,1,0">
                 <DockPanel>
                     <!-- Sticky Bottom Action Bar -->
-                    <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="14,12">
+                    <Border DockPanel.Dock="Bottom" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,1,0,0" Padding="14,12">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto"/>
@@ -447,13 +489,13 @@
             <Border Grid.Column="1" Background="{StaticResource DottedCanvasBackgroundBrush}">
                 <DockPanel>
                     <!-- Daily Mode Open Template Tabs Strip -->
-                    <Border DockPanel.Dock="Top" Background="#F1F5F9" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="12,4,12,0">
+                    <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="12,4,12,0">
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="DailyTemplateTabsPanel" Orientation="Horizontal"/>
                         </ScrollViewer>
                     </Border>
                     <!-- Preview Top Header -->
-                    <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="16,9">
+                    <Border DockPanel.Dock="Top" Background="{StaticResource SurfacePanelBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="16,9">
                         <DockPanel>
                             <Border DockPanel.Dock="Right" Background="#E8F2FF" BorderBrush="#BFDBFE" BorderThickness="1" CornerRadius="10" Padding="9,2" VerticalAlignment="Center">
                                 <TextBlock Text="输入即实时更新" FontSize="11" FontWeight="SemiBold" Foreground="#0066CC"/>
@@ -500,16 +542,16 @@
             </Grid.RowDefinitions>
 
             <!-- Designer Ribbon Row 1: Creation · Alignment Icons · Grid/Snap Pills · Zoom -->
-            <Border Grid.Row="0" Background="#FAFBFD" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="12,5">
+            <Border Grid.Row="0" Background="{StaticResource SurfacePanelBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="12,5">
                 <DockPanel>
                     <!-- Right-aligned Zoom Controls -->
                     <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                         <Border Style="{StaticResource ToolbarDividerStyle}"/>
                         <Border Background="#FFFFFF" BorderBrush="#D0D7DE" BorderThickness="1" CornerRadius="6" Padding="2,1">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Button x:Name="ZoomOutBtn" Content="−" Width="24" Height="24" Padding="0" Style="{StaticResource ToolbarButtonStyle}" FontWeight="Bold" ToolTip="缩小画布 (-25%)" Click="OnZoomOutClick"/>
-                                <TextBlock x:Name="CanvasZoomPercentText" Text="适应" Width="44" TextAlignment="Center" VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A"/>
-                                <Button x:Name="ZoomInBtn" Content="+" Width="24" Height="24" Padding="0" Style="{StaticResource ToolbarButtonStyle}" FontWeight="Bold" ToolTip="放大画布 (+25%)" Click="OnZoomInClick"/>
+                                <Button x:Name="ZoomOutBtn" Content="−" Width="24" Height="24" Padding="0" Style="{StaticResource ToolbarButtonStyle}" FontWeight="Bold" ToolTip="缩小画布" Click="OnZoomOutClick"/>
+                                <TextBlock x:Name="CanvasZoomPercentText" Text="适应" MinWidth="44" Padding="4,0" TextAlignment="Center" VerticalAlignment="Center" FontSize="11.5" FontWeight="SemiBold" Foreground="#0F172A"/>
+                                <Button x:Name="ZoomInBtn" Content="+" Width="24" Height="24" Padding="0" Style="{StaticResource ToolbarButtonStyle}" FontWeight="Bold" ToolTip="放大画布（无最大上限）" Click="OnZoomInClick"/>
                             </StackPanel>
                         </Border>
                         <Button x:Name="Zoom100Btn" Content="100%" Style="{StaticResource CompactToolbarButtonStyle}" Margin="4,0,2,0" ToolTip="按 100% 物理比例显示 (Ctrl+0)" Click="OnZoom100Click"/>
@@ -614,12 +656,15 @@
                         <CheckBox x:Name="SnapElementsCheck" Content="吸附元素" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="0,0,4,0" ToolTip="拖动时自动吸附对齐其他元素并显示辅助线" Checked="OnCanvasAssistOptionChanged" Unchecked="OnCanvasAssistOptionChanged"/>
                         <CheckBox x:Name="ShowReferenceUnderlayCheck" Content="参考底图" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="2,0,2,0" ToolTip="叠加半透明参考图用于 0.1mm 对齐微调（仅内存辅助，绝不保存或打印；无底图时点击可选择图片）" Click="OnReferenceUnderlayToggleClick"/>
                         <Button x:Name="ClearReferenceUnderlayBtn" Content="×" Width="20" Height="22" Padding="0" Margin="0,0,4,0" Style="{StaticResource ToolbarButtonStyle}" FontSize="12" Foreground="#64748B" Visibility="Collapsed" ToolTip="清除当前标签页的参考底图" Click="OnClearReferenceUnderlayClick"/>
+                        <CheckBox x:Name="ShowMarginRulerCheck" Content="边距标尺" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="2,0,4,0" ToolTip="显示选中元素（文字/条码含实际墨迹）到标签四边框的毫米距离（仅内存辅助，关闭不保存、不打印）" Checked="OnShowMarginRulerChanged" Unchecked="OnShowMarginRulerChanged"/>
+                        <CheckBox x:Name="MeasureToolCheck" Content="测距" Style="{StaticResource PillToggleCheckBoxStyle}" Margin="0,0,2,0" ToolTip="在画布拖拽拉出临时测距标尺（吸附边框与元素边缘，按 Shift 锁定水平/垂直，Esc 或右键退出；关闭不保存、不打印）" Checked="OnMeasureToolChanged" Unchecked="OnMeasureToolChanged"/>
+                        <Button x:Name="ClearRulersBtn" Content="×" Width="20" Height="22" Padding="0" Margin="0,0,4,0" Style="{StaticResource ToolbarButtonStyle}" FontSize="12" Foreground="#64748B" Visibility="Collapsed" ToolTip="清除当前标签页的全部临时测距标尺" Click="OnClearRulersClick"/>
                     </WrapPanel>
                 </DockPanel>
             </Border>
 
             <!-- Designer Ribbon Row 2: Quick Format Bar (Font, Size, B/I, Align, Stroke, Rotate +90° — BarTender efficiency bar) -->
-            <Border Grid.Row="1" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="12,4">
+            <Border Grid.Row="1" Background="{StaticResource SurfacePanelBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="12,4">
                 <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Quick Font Family & Size -->
                     <ComboBox x:Name="QuickFontFamilyCombo" Width="148" Height="26" DisplayMemberPath="Label" Margin="0,0,5,0" IsEnabled="False" ToolTip="文字字体（立即生效）" DropDownClosed="OnQuickFontFamilyChanged" SelectionChanged="OnQuickFontFamilySelectionChanged"/>
@@ -686,7 +731,7 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Left Dock: Resizable Data Sources & Canvas Object Tree -->
-                <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,1,0" Padding="12,10">
+                <Border Grid.Column="0" Background="{StaticResource SurfacePanelBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,1,0" Padding="12,10">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="*" MinHeight="110"/>
@@ -755,7 +800,7 @@
                 <!-- Center Drafting Canvas with Canvas-Aligned Multi-Template Tabs & Flush Millimeter Rulers -->
                 <DockPanel Grid.Column="1">
                     <!-- Canvas-Aligned Multi-Template Document Tabs (matching BarTender & UI-02-designer.png) -->
-                    <Border x:Name="TemplateTabsBar" DockPanel.Dock="Top" Background="#EDF1F5" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="8,4,8,0">
+                    <Border x:Name="TemplateTabsBar" DockPanel.Dock="Top" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="8,4,8,0">
                         <DockPanel>
                             <Button x:Name="NewTabQuickBtn" DockPanel.Dock="Right" Content="+" Width="26" Height="24" Padding="0" Margin="4,0,0,4"
                                     Style="{StaticResource ToolbarButtonStyle}" FontWeight="Bold" FontSize="14"
@@ -778,12 +823,12 @@
                             </Grid.ColumnDefinitions>
 
                             <!-- Top-Left Unit Corner (pinned to canvas viewport edge) -->
-                            <Border Grid.Row="0" Grid.Column="0" Background="#F3F6FA" BorderBrush="#D0D7DE" BorderThickness="0,0,1,1">
+                            <Border Grid.Row="0" Grid.Column="0" Background="{StaticResource SurfaceRulerBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,1,1">
                                 <TextBlock Text="mm" FontSize="9.5" FontWeight="Medium" Foreground="#64748B" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
 
                             <!-- Top Horizontal Ruler (pinned to top edge of canvas viewport, never printed) -->
-                            <Border Grid.Row="0" Grid.Column="1" Background="#F3F6FA" BorderBrush="#D0D7DE" BorderThickness="0,0,0,1" ClipToBounds="True">
+                            <Border Grid.Row="0" Grid.Column="1" Background="{StaticResource SurfaceRulerBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,0,1" ClipToBounds="True">
                                 <Grid>
                                     <Canvas x:Name="DesignerTopRuler" Height="21" IsHitTestVisible="False" ClipToBounds="True"/>
                                     <Canvas Height="21" IsHitTestVisible="False" ClipToBounds="True">
@@ -793,7 +838,7 @@
                             </Border>
 
                             <!-- Left Vertical Ruler (pinned to left edge of canvas viewport, never printed) -->
-                            <Border Grid.Row="1" Grid.Column="0" Background="#F3F6FA" BorderBrush="#D0D7DE" BorderThickness="0,0,1,0" ClipToBounds="True">
+                            <Border Grid.Row="1" Grid.Column="0" Background="{StaticResource SurfaceRulerBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,1,0" ClipToBounds="True">
                                 <Grid>
                                     <Canvas x:Name="DesignerLeftRuler" Width="25" IsHitTestVisible="False" ClipToBounds="True"/>
                                     <Canvas Width="25" IsHitTestVisible="False" ClipToBounds="True">
@@ -804,8 +849,10 @@
 
                             <ScrollViewer x:Name="DesignerCanvasScrollViewer"
                                           Grid.Row="1" Grid.Column="1"
+                                          Background="Transparent"
                                           HorizontalScrollBarVisibility="Auto"
                                           VerticalScrollBarVisibility="Auto"
+                                          MouseLeftButtonDown="OnDesignerCanvasScrollViewerMouseLeftButtonDown"
                                           ScrollChanged="OnDesignerCanvasScrollChanged"
                                           SizeChanged="OnDesignerRulerViewportChanged"
                                           PreviewMouseWheel="OnDesignerCanvasPreviewMouseWheel">
@@ -845,6 +892,7 @@
                                        IsHitTestVisible="False" Visibility="Collapsed"
                                        RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"/>
                                 <Canvas x:Name="DesignerGridOverlay" IsHitTestVisible="False" Visibility="Collapsed" ClipToBounds="True"/>
+                                <Canvas x:Name="DesignerPageShapeGuideOverlay" IsHitTestVisible="False" Visibility="Collapsed" ClipToBounds="True"/>
                                 <Canvas x:Name="DesignerSelectionOverlay" IsHitTestVisible="False" ClipToBounds="False">
                                     <Line x:Name="SnapGuideVerticalLine" Stroke="#0066CC" StrokeThickness="1" StrokeDashArray="3,2" Visibility="Collapsed"/>
                                     <Line x:Name="SnapGuideHorizontalLine" Stroke="#0066CC" StrokeThickness="1" StrokeDashArray="3,2" Visibility="Collapsed"/>
@@ -861,6 +909,9 @@
                                     <Border x:Name="ResizeHandleBottom" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
                                     <Border x:Name="ResizeHandleBottomLeft" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
                                     <Border x:Name="ResizeHandleLeft" Width="7" Height="7" Background="White" BorderBrush="#0066CC" BorderThickness="1.5" Visibility="Collapsed"/>
+                                    <Line x:Name="SelectedLineHighlight" Stroke="#0066CC" StrokeThickness="1.5" StrokeDashArray="3,2" Visibility="Collapsed"/>
+                                    <Border x:Name="ResizeHandleLineStart" Width="9" Height="9" CornerRadius="5" Background="White" BorderBrush="#0066CC" BorderThickness="1.8" Visibility="Collapsed"/>
+                                    <Border x:Name="ResizeHandleLineEnd" Width="9" Height="9" CornerRadius="5" Background="White" BorderBrush="#0066CC" BorderThickness="1.8" Visibility="Collapsed"/>
                                     <Border x:Name="DesignerCoordBadge"
                                             Background="#0066CC"
                                             CornerRadius="4"
@@ -872,6 +923,9 @@
                                                    FontWeight="SemiBold"/>
                                     </Border>
                                 </Canvas>
+                                <Canvas x:Name="DesignerDragDrawOverlay" IsHitTestVisible="False" ClipToBounds="False"/>
+                                <Canvas x:Name="DesignerMarginRulerOverlay" IsHitTestVisible="False" ClipToBounds="False"/>
+                                <Canvas x:Name="DesignerManualRulerOverlay" Background="{x:Null}" ClipToBounds="False"/>
                                 <Canvas x:Name="DesignerInlineEditorOverlay" ClipToBounds="False">
                                     <TextBox x:Name="InlineCanvasTextEditor"
                                              Visibility="Collapsed"
@@ -908,8 +962,8 @@
                 <Border x:Name="AiAssistantPanel"
                         Grid.Column="3"
                         Visibility="Collapsed"
-                        Background="#F8FAFC"
-                        BorderBrush="#DDE2E8"
+                        Background="{StaticResource SurfacePanelBrush}"
+                        BorderBrush="{StaticResource HairlineBorderBrush}"
                         BorderThickness="1,0,0,0"
                         AllowDrop="True"
                         DragOver="OnAiPanelDragOver"
@@ -917,7 +971,7 @@
                         PreviewKeyDown="OnAiPanelPreviewKeyDown">
                     <DockPanel>
                         <!-- AI Panel Header -->
-                        <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,9">
+                        <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="12,9">
                             <DockPanel>
                                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                                     <Button x:Name="AiHistoryToggleBtn" Style="{StaticResource IconToolbarButtonStyle}" Width="26" Height="26" Margin="0,0,3,0" ToolTip="历史对话记录" Click="OnToggleAiHistoryClick">
@@ -941,7 +995,7 @@
                         </Border>
 
                         <!-- Context Chips Strip -->
-                        <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="12,8">
+                        <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceSubtleBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="12,8">
                             <StackPanel>
                                 <Border Background="#F1F5F9" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="5" Padding="8,3" Margin="0,0,0,5" HorizontalAlignment="Left">
                                     <TextBlock x:Name="AiContextTemplateText" Text="当前模板：未打开" FontSize="11" Foreground="#334155" TextTrimming="CharacterEllipsis"/>
@@ -975,7 +1029,7 @@
                         </Border>
 
                         <!-- Bottom Input & Attachment Composer -->
-                        <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="10,9">
+                        <Border DockPanel.Dock="Bottom" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,1,0,0" Padding="10,9">
                             <StackPanel>
                                 <!-- Connection Verification Gate Banner -->
                                 <Border x:Name="AiConnectionGateBanner" Background="#FFFBEB" BorderBrush="#FCD34D" BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,7" Visibility="Visible">
@@ -996,6 +1050,7 @@
                                          Height="68"
                                          AcceptsReturn="True"
                                          TextWrapping="Wrap"
+                                         VerticalContentAlignment="Top"
                                          VerticalScrollBarVisibility="Auto"
                                          Padding="8,6"
                                          FontSize="12"
@@ -1031,10 +1086,10 @@
                 </Border>
 
                 <!-- Right Dock: Collapsed in UI (replaced by BarTender-style ElementPropertiesDialog; kept collapsed for test compatibility) -->
-                <Border Grid.Column="4" Visibility="Collapsed" Background="#F8FAFC" BorderBrush="#DDE2E8" BorderThickness="1,0,0,0">
+                <Border Grid.Column="4" Visibility="Collapsed" Background="{StaticResource SurfacePanelBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1,0,0,0">
                     <DockPanel>
                         <!-- Inspector Header -->
-                        <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#E2E8F0" BorderThickness="0,0,0,1" Padding="14,10">
+                        <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,0,1" Padding="14,10">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Data="M 4,4 H 14 M 4,9 H 14 M 4,14 H 10" Stroke="#0066CC" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="属性检查器" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
@@ -1102,13 +1157,26 @@
                                                 <TextBox x:Name="PropTextLineSpacingBox" Height="28" LostKeyboardFocus="OnInspectorTextBoxCommit" PreviewKeyDown="OnInspectorTextBoxPreviewKeyDown"/>
                                             </StackPanel>
                                         </UniformGrid>
-                                        <StackPanel Orientation="Horizontal" Margin="0,2,0,8">
-                                            <CheckBox x:Name="PropTextBoldCheck" Content="粗体" FontSize="11.5" Margin="0,0,20,0" Click="OnInspectorCheckBoxClick"/>
-                                            <CheckBox x:Name="PropTextItalicCheck" Content="斜体" FontSize="11.5" Click="OnInspectorCheckBoxClick"/>
-                                        </StackPanel>
-                                        <TextBlock Text="水平对齐" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
-                                        <ComboBox x:Name="PropTextAlignCombo" Height="30" DisplayMemberPath="Label" Margin="0,0,0,8" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
-                                        <CheckBox x:Name="PropTextWordWrapCheck" Content="自动换行（超出区域时打印前拦截）" FontSize="11.5" Click="OnInspectorCheckBoxClick"/>
+                                        <WrapPanel Margin="0,2,0,8">
+                                            <CheckBox x:Name="PropTextBoldCheck" Content="粗体" FontSize="11.5" Margin="0,0,14,4" Click="OnInspectorCheckBoxClick"/>
+                                            <CheckBox x:Name="PropTextItalicCheck" Content="斜体" FontSize="11.5" Margin="0,0,14,4" Click="OnInspectorCheckBoxClick"/>
+                                            <CheckBox x:Name="PropTextUnderlineCheck" Content="下划线" FontSize="11.5" Margin="0,0,14,4" Click="OnInspectorCheckBoxClick"/>
+                                            <CheckBox x:Name="PropTextStrikethroughCheck" Content="删除线" FontSize="11.5" Margin="0,0,14,4" Click="OnInspectorCheckBoxClick"/>
+                                            <CheckBox x:Name="PropTextInvertCheck" Content="反白" FontSize="11.5" Margin="0,0,0,4" Click="OnInspectorCheckBoxClick"/>
+                                        </WrapPanel>
+                                        <UniformGrid Columns="2" Margin="0,0,0,8">
+                                            <StackPanel Margin="0,0,6,0">
+                                                <TextBlock Text="水平对齐" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <ComboBox x:Name="PropTextAlignCombo" Height="28" DisplayMemberPath="Label" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="垂直对齐" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                                <ComboBox x:Name="PropTextVerticalAlignCombo" Height="28" DisplayMemberPath="Label" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <TextBlock Text="自动调整 (Auto Fit)" FontSize="11" Foreground="#475569" Margin="0,0,0,3"/>
+                                        <ComboBox x:Name="PropTextAutoFitCombo" Height="28" DisplayMemberPath="Label" Margin="0,0,0,8" DropDownClosed="OnInspectorComboCommit" SelectionChanged="OnInspectorComboSelectionChanged"/>
+                                        <CheckBox x:Name="PropTextWordWrapCheck" Content="自动换行" FontSize="11.5" Click="OnInspectorCheckBoxClick"/>
                                     </StackPanel>
                                 </Border>
 
@@ -1265,12 +1333,22 @@
         </Grid>
 
         <!-- Bottom Status Bar -->
-        <Border Grid.Row="2" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="14,4">
-            <DockPanel>
-                <TextBlock DockPanel.Dock="Right" Text="Ctrl+S 保存 · Ctrl+P 打印 · Ctrl+N/O/W 标签页 · Ctrl+C/X/V/A · Del 删除 · 方向键微调" Foreground="#64748B" FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0"/>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="StatusBarText" Text="就绪 — 请打开或新建 .albl 标签模板" Foreground="#334155" FontSize="11.5" VerticalAlignment="Center"/>
+        <Border Grid.Row="2" Background="{StaticResource SurfaceStatusBarBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,1,0,0" Padding="14,4">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" MinWidth="160"/>
+                    <ColumnDefinition Width="*" MaxWidth="520"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Grid Grid.Column="0" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock x:Name="StatusBarText" Grid.Column="0" Text="就绪 — 请打开或新建 .albl 标签模板" Foreground="#334155" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     <Button x:Name="StatusPageSpecBtn"
+                            Grid.Column="1"
                             Style="{StaticResource StatusBarPillButtonStyle}"
                             Margin="10,0,0,0"
                             ToolTip="点击打开页面与偏移设置"
@@ -1282,8 +1360,31 @@
                             <TextBlock x:Name="PageSpecText" Text="未打开模板" Foreground="#334155" FontSize="11" FontWeight="Medium" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                </Grid>
+
+                <TextBlock x:Name="StatusShortcutHintText"
+                           Grid.Column="1"
+                           Text="Ctrl+S 保存 · Ctrl+P 打印 · Ctrl+N/O/W 标签页 · Ctrl+C/X/V/A · Del 删除 · 方向键微调"
+                           Foreground="{StaticResource TextMutedBrush}"
+                           FontSize="11"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center"
+                           TextTrimming="CharacterEllipsis"/>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="1" Height="12" Background="{StaticResource HairlineBorderBrush}" Margin="10,0,8,0" VerticalAlignment="Center"/>
+                    <Button x:Name="VersionStatusBtn"
+                            Content="0.10.0.0"
+                            Style="{StaticResource StatusBarPillButtonStyle}"
+                            Height="20"
+                            Padding="8,0"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Foreground="{StaticResource BrandPrimaryHoverBrush}"
+                            ToolTip="点击查看软件版本与运行环境"
+                            Click="OnOpenAboutVersionClick"/>
                 </StackPanel>
-            </DockPanel>
+            </Grid>
         </Border>
     </Grid>
 </Window>

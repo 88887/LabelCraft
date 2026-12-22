@@ -20,7 +20,9 @@ namespace AutoLabel.Desktop.Services
         BottomRight = 5,
         Bottom = 6,
         BottomLeft = 7,
-        Left = 8
+        Left = 8,
+        LineStart = 9,
+        LineEnd = 10
     }
 
     public readonly record struct PointerDownResult(
@@ -70,6 +72,10 @@ namespace AutoLabel.Desktop.Services
         private double _dragInitialYMm;
         private double _dragInitialWidthMm;
         private double _dragInitialHeightMm;
+        private LineOrientation? _dragInitialLineOrientation;
+        private bool _dragInitialLineIsHorizontal;
+        private RotationDegrees _dragInitialRotation;
+        private MmPoint _dragLineFixedEndpointMm;
         private string? _preDragSnapshot;
         private bool _hasMoved;
 
@@ -188,6 +194,16 @@ namespace AutoLabel.Desktop.Services
                 return result;
             }
 
+            if (element is LineElement line)
+            {
+                var (sx, sy, ex, ey) = line.GetVisualEndpointsMm();
+                var ox = template.CalibrationOffset.OffsetXMm;
+                var oy = template.CalibrationOffset.OffsetYMm;
+                result[ResizeHandle.LineStart] = MmToCanvas(new MmPoint(sx + ox, sy + oy), surfaceSize, template.Page);
+                result[ResizeHandle.LineEnd] = MmToCanvas(new MmPoint(ex + ox, ey + oy), surfaceSize, template.Page);
+                return result;
+            }
+
             var rect = GetElementVisualRectOnCanvas(element, template, surfaceSize);
             var left = rect.X;
             var top = rect.Y;
@@ -264,10 +280,21 @@ namespace AutoLabel.Desktop.Services
                 .OrderBy(item => item.element.ZIndex)
                 .ToList();
 
-            // Pass 1: exact element bounds
+            // Pass 1: exact element bounds (for diagonal lines, test distance to the actual segment rather than whole bounding box)
             for (var i = ordered.Count - 1; i >= 0; i--)
             {
                 var el = ordered[i].element;
+                if (el is LineElement lineEl && lineEl.UsesDiagonalLineFeatures)
+                {
+                    var (sx, sy, ex, ey) = lineEl.GetVisualEndpointsMm();
+                    var tol = Math.Max(MinThinHitSizeMm / 2.0, Math.Max(0.3, lineEl.StrokeThicknessMm) / 2.0);
+                    if (DistancePointToSegmentMm(mm.XMm, mm.YMm, sx + offsetX, sy + offsetY, ex + offsetX, ey + offsetY) <= tol)
+                    {
+                        return ordered[i].index;
+                    }
+                    continue;
+                }
+
                 var left = el.XMm + offsetX;
                 var top = el.YMm + offsetY;
                 var right = left + Math.Max(0, el.WidthMm);
@@ -283,6 +310,10 @@ namespace AutoLabel.Desktop.Services
             for (var i = ordered.Count - 1; i >= 0; i--)
             {
                 var el = ordered[i].element;
+                if (el is LineElement lineEl && lineEl.UsesDiagonalLineFeatures)
+                {
+                    continue;
+                }
                 var padX = el.WidthMm < MinThinHitSizeMm ? (MinThinHitSizeMm - el.WidthMm) / 2.0 : 0.0;
                 var padY = el.HeightMm < MinThinHitSizeMm ? (MinThinHitSizeMm - el.HeightMm) / 2.0 : 0.0;
                 if (padX <= 0 && padY <= 0) continue;
@@ -331,6 +362,16 @@ namespace AutoLabel.Desktop.Services
                     _dragInitialYMm = selectedEl.YMm;
                     _dragInitialWidthMm = selectedEl.WidthMm;
                     _dragInitialHeightMm = selectedEl.HeightMm;
+                    _dragInitialRotation = selectedEl.Rotation;
+                    if (selectedEl is LineElement selectedLine)
+                    {
+                        _dragInitialLineOrientation = selectedLine.Orientation;
+                        _dragInitialLineIsHorizontal = selectedLine.IsHorizontal;
+                        var (sx, sy, ex, ey) = selectedLine.GetVisualEndpointsMm();
+                        _dragLineFixedEndpointMm = handle == ResizeHandle.LineStart
+                            ? new MmPoint(ex, ey)
+                            : new MmPoint(sx, sy);
+                    }
                     _preDragSnapshot = (undoRedo ?? new UndoRedoManager()).CaptureSnapshot(template);
                     _hasMoved = false;
 
@@ -370,7 +411,8 @@ namespace AutoLabel.Desktop.Services
             LabelTemplate template,
             bool isDesignMode,
             CanvasPoint point,
-            CanvasSize surfaceSize)
+            CanvasSize surfaceSize,
+            bool isShiftPressed = false)
         {
             if (!isDesignMode || template == null)
             {
@@ -406,6 +448,12 @@ namespace AutoLabel.Desktop.Services
 
             if (_isResizing && _activeHandle != ResizeHandle.None)
             {
+                if ((_activeHandle == ResizeHandle.LineStart || _activeHandle == ResizeHandle.LineEnd) &&
+                    element is LineElement lineEl)
+                {
+                    return ApplyLineEndpointMove(template, lineEl, point, surfaceSize, isShiftPressed);
+                }
+
                 return ApplyResizeMove(element, deltaXMm, deltaYMm);
             }
 
@@ -448,6 +496,91 @@ namespace AutoLabel.Desktop.Services
                 NewYMm: newYMm,
                 NewWidthMm: element.WidthMm,
                 NewHeightMm: element.HeightMm);
+        }
+
+        private PointerMoveResult ApplyLineEndpointMove(
+            LabelTemplate template,
+            LineElement line,
+            CanvasPoint pointerCanvas,
+            CanvasSize surfaceSize,
+            bool isShiftPressed)
+        {
+            var visualMm = CanvasToMm(pointerCanvas, surfaceSize, template.Page);
+            var targetMm = new MmPoint(
+                visualMm.XMm - template.CalibrationOffset.OffsetXMm,
+                visualMm.YMm - template.CalibrationOffset.OffsetYMm);
+
+            var bandMm = _dragInitialLineIsHorizontal
+                ? (_dragInitialHeightMm > 0 ? _dragInitialHeightMm : CanvasDragDrawService.DefaultLineBandMm)
+                : (_dragInitialWidthMm > 0 ? _dragInitialWidthMm : CanvasDragDrawService.DefaultLineBandMm);
+            if (_dragInitialLineOrientation == LineOrientation.DiagonalTopLeftToBottomRight ||
+                _dragInitialLineOrientation == LineOrientation.DiagonalBottomLeftToTopRight)
+            {
+                bandMm = Math.Max(CanvasDragDrawService.DefaultLineBandMm, Math.Max(0.3, line.StrokeThicknessMm));
+            }
+
+            var geo = CanvasDragDrawService.ComputeLineGeometryMm(
+                _dragLineFixedEndpointMm,
+                targetMm,
+                lockAngleShift: isShiftPressed,
+                snapOptions: SnapOptions,
+                orthogonalBandMm: bandMm,
+                minLengthMm: MinPositivePrecisionStepMm,
+                snapAnchorToGrid: false);
+
+            var changed =
+                Math.Abs(line.XMm - geo.XMm) > 1e-9 ||
+                Math.Abs(line.YMm - geo.YMm) > 1e-9 ||
+                Math.Abs(line.WidthMm - geo.WidthMm) > 1e-9 ||
+                Math.Abs(line.HeightMm - geo.HeightMm) > 1e-9 ||
+                line.EffectiveOrientation != geo.Orientation ||
+                line.Rotation != RotationDegrees.Deg0;
+
+            if (!changed)
+            {
+                return new PointerMoveResult(
+                    Moved: false,
+                    ElementIndex: _dragElementIndex,
+                    NewXMm: line.XMm,
+                    NewYMm: line.YMm,
+                    NewWidthMm: line.WidthMm,
+                    NewHeightMm: line.HeightMm,
+                    ActiveHandle: _activeHandle);
+            }
+
+            line.XMm = geo.XMm;
+            line.YMm = geo.YMm;
+            line.WidthMm = geo.WidthMm;
+            line.HeightMm = geo.HeightMm;
+            line.Rotation = RotationDegrees.Deg0;
+            line.SetOrientation(geo.Orientation);
+
+            return new PointerMoveResult(
+                Moved: true,
+                ElementIndex: _dragElementIndex,
+                NewXMm: line.XMm,
+                NewYMm: line.YMm,
+                NewWidthMm: line.WidthMm,
+                NewHeightMm: line.HeightMm,
+                ActiveHandle: _activeHandle);
+        }
+
+        private static double DistancePointToSegmentMm(double px, double py, double x1, double y1, double x2, double y2)
+        {
+            var dx = x2 - x1;
+            var dy = y2 - y1;
+            var lenSq = (dx * dx) + (dy * dy);
+            if (lenSq < 1e-9)
+            {
+                return Math.Sqrt(((px - x1) * (px - x1)) + ((py - y1) * (py - y1)));
+            }
+
+            var t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+            if (t < 0) t = 0;
+            else if (t > 1) t = 1;
+            var projX = x1 + t * dx;
+            var projY = y1 + t * dy;
+            return Math.Sqrt(((px - projX) * (px - projX)) + ((py - projY) * (py - projY)));
         }
 
         private PointerMoveResult ApplyResizeMove(LabelElement element, double deltaXMm, double deltaYMm)
@@ -581,16 +714,22 @@ namespace AutoLabel.Desktop.Services
             var initY = _dragInitialYMm;
             var initW = _dragInitialWidthMm;
             var initH = _dragInitialHeightMm;
+            var initLineOrient = _dragInitialLineOrientation;
+            var initLineHoriz = _dragInitialLineIsHorizontal;
+            var initRotation = _dragInitialRotation;
 
             ResetDragState();
 
             if (moved && template != null && idx >= 0 && idx < template.Elements.Count && !string.IsNullOrEmpty(snapshot))
             {
                 var element = template.Elements[idx];
+                var lineChanged = element is LineElement ln &&
+                    (ln.Orientation != initLineOrient || ln.IsHorizontal != initLineHoriz || ln.Rotation != initRotation);
                 if (Math.Abs(element.XMm - initX) > 1e-9 ||
                     Math.Abs(element.YMm - initY) > 1e-9 ||
                     Math.Abs(element.WidthMm - initW) > 1e-9 ||
-                    Math.Abs(element.HeightMm - initH) > 1e-9)
+                    Math.Abs(element.HeightMm - initH) > 1e-9 ||
+                    lineChanged)
                 {
                     undoRedo.PushCapturedSnapshot(snapshot);
                     return new PointerUpResult(Committed: true, ElementIndex: idx, WasResize: wasResize, CompletedHandle: completedHandle);
@@ -615,6 +754,12 @@ namespace AutoLabel.Desktop.Services
                 el.YMm = _dragInitialYMm;
                 el.WidthMm = _dragInitialWidthMm;
                 el.HeightMm = _dragInitialHeightMm;
+                el.Rotation = _dragInitialRotation;
+                if (el is LineElement ln)
+                {
+                    ln.Orientation = _dragInitialLineOrientation;
+                    ln.IsHorizontal = _dragInitialLineIsHorizontal;
+                }
             }
 
             ResetDragState();
@@ -631,6 +776,10 @@ namespace AutoLabel.Desktop.Services
             _dragInitialYMm = 0;
             _dragInitialWidthMm = 0;
             _dragInitialHeightMm = 0;
+            _dragInitialLineOrientation = null;
+            _dragInitialLineIsHorizontal = true;
+            _dragInitialRotation = RotationDegrees.Deg0;
+            _dragLineFixedEndpointMm = default;
             _preDragSnapshot = null;
             _hasMoved = false;
             ActiveGuideVerticalXMm = null;

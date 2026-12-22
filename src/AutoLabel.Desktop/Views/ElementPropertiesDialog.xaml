@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="元素属性" Width="780" Height="630" MinWidth="680" MinHeight="500"
         WindowStartupLocation="CenterOwner"
-        Background="#F3F5F8"
+        Background="#EFF2F6"
         FontFamily="Microsoft YaHei UI, Segoe UI"
         TextOptions.TextFormattingMode="Display">
     <Window.Resources>
@@ -25,7 +25,7 @@
 
     <DockPanel>
         <!-- Bottom Action Bar (BarTender-style: live apply + Close) -->
-        <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="16,10">
+        <Border DockPanel.Dock="Bottom" Background="#E9EDF3" BorderBrush="#C9D2DD" BorderThickness="0,1,0,0" Padding="16,10">
             <DockPanel>
                 <TextBlock x:Name="DialogStatusText" Text="所有修改立即生效并同步至画布，支持 Ctrl+Z 撤销" FontSize="11.5" Foreground="#64748B" VerticalAlignment="Center"/>
                 <Button x:Name="CloseDialogBtn" DockPanel.Dock="Right" Content="关闭" Width="88" Height="32" IsCancel="True" IsDefault="True" Click="OnCloseClick"/>
@@ -40,14 +40,14 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left Tree Sidebar: categories + data-source substrings -->
-            <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="7" Padding="8" Margin="0,0,10,0">
+            <Border Grid.Column="0" Background="#FFFFFF" BorderBrush="#C9D2DD" BorderThickness="1" CornerRadius="7" Padding="8" Margin="0,0,10,0">
                 <DockPanel>
                     <Border DockPanel.Dock="Top" Background="#F8FAFC" BorderBrush="#E2E8F0" BorderThickness="1" CornerRadius="5" Padding="8,6" Margin="0,0,0,8">
                         <TextBlock x:Name="ObjectHeaderText" Text="对象属性" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" TextTrimming="CharacterEllipsis"/>
                     </Border>
 
                     <!-- Substring toolbar (New / Delete / Copy / Paste / Up / Down) -->
-                    <Border x:Name="SegmentToolbar" DockPanel.Dock="Bottom" BorderBrush="#E2E8F0" BorderThickness="0,1,0,0" Padding="0,6,0,0" Margin="0,6,0,0">
+                    <Border x:Name="SegmentToolbar" DockPanel.Dock="Bottom" BorderBrush="#C9D2DD" BorderThickness="0,1,0,0" Padding="0,6,0,0" Margin="0,6,0,0">
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                             <Button x:Name="SegNewBtn" Style="{StaticResource SegToolBtnStyle}" Width="38" ToolTip="新建子字符串" Click="OnNewSegmentButtonClick">
                                 <StackPanel Orientation="Horizontal">
@@ -89,7 +89,7 @@
             </Border>
 
             <!-- Right Detail Page Container -->
-            <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="1" CornerRadius="7" Padding="16,14">
+            <Border Grid.Column="1" Background="#FFFFFF" BorderBrush="#C9D2DD" BorderThickness="1" CornerRadius="7" Padding="16,14">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel>
                         <!-- Inline Validation Warning -->
@@ -140,30 +140,184 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- Page 2: Text Font & Style -->
+                        <!-- Page 2a: Text Font & 1bpp Appearance (UI-08 Stitch aligned, T2.22) -->
                         <StackPanel x:Name="PageTextStylePanel" Visibility="Collapsed">
-                            <TextBlock Text="字体与文本样式" FontWeight="SemiBold" FontSize="13.5" Foreground="#0F172A" Margin="0,0,0,12"/>
-                            <Border Style="{StaticResource InspectorCardStyle}">
+                            <TextBlock Text="字体" FontWeight="SemiBold" FontSize="13.5" Foreground="#0F172A" Margin="0,0,0,12"/>
+
+                            <!-- Card 1: Font & Glyph -->
+                            <Border Style="{StaticResource InspectorCardStyle}" Margin="0,0,0,10">
                                 <StackPanel>
-                                    <TextBlock Text="字体（本机已安装字体）" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                    <TextBlock Text="字体与字形" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,10"/>
+                                    <TextBlock Text="字体（本机已安装字体）" Style="{StaticResource FieldLabelStyle}"/>
                                     <ComboBox x:Name="DlgFontFamilyCombo" Height="30" DisplayMemberPath="Label" Margin="0,0,0,10" DropDownClosed="OnLiveComboCommit" SelectionChanged="OnLiveComboSelectionChanged"/>
-                                    <UniformGrid Columns="2" Margin="0,0,0,10">
-                                        <StackPanel Margin="0,0,10,0">
-                                            <TextBlock Text="字号 (pt)" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="10"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="字号 (pt)" Style="{StaticResource FieldLabelStyle}"/>
                                             <TextBox x:Name="DlgFontSizeBox" Height="30" LostKeyboardFocus="OnLiveTextCommit" PreviewKeyDown="OnLiveTextKeyDown"/>
                                         </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="行距倍数" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="字宽缩放 (%)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgTextFontScaleXBox" Height="30" ToolTip="水平字宽缩放百分比（25% ~ 400%，默认 100%）" LostKeyboardFocus="OnLiveTextCommit" PreviewKeyDown="OnLiveTextKeyDown"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="4">
+                                            <TextBlock Text="字符间距 (mm)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgTextLetterSpacingBox" Height="30" ToolTip="相邻字符间距（-5 ~ 20 mm，默认 0）" LostKeyboardFocus="OnLiveTextCommit" PreviewKeyDown="OnLiveTextKeyDown"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <StackPanel Orientation="Horizontal">
+                                        <CheckBox x:Name="DlgBoldCheck" Content="粗体" Margin="0,0,20,0" Click="OnLiveCheckClick"/>
+                                        <CheckBox x:Name="DlgItalicCheck" Content="斜体" Margin="0,0,20,0" Click="OnLiveCheckClick"/>
+                                        <CheckBox x:Name="DlgTextUnderlineCheck" Content="下划线" Margin="0,0,20,0" Click="OnLiveCheckClick"/>
+                                        <CheckBox x:Name="DlgTextStrikethroughCheck" Content="删除线" Click="OnLiveCheckClick"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Card 2: 1bpp Thermal Appearance & Preview -->
+                            <Border Style="{StaticResource InspectorCardStyle}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Border DockPanel.Dock="Right" Background="#DCFCE7" CornerRadius="4" Padding="8,2" VerticalAlignment="Center">
+                                            <TextBlock Text="1bpp 黑白" FontSize="10.5" FontWeight="SemiBold" Foreground="#15803D"/>
+                                        </Border>
+                                        <TextBlock Text="热敏外观 (1bpp)" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                            <CheckBox x:Name="DlgTextInvertCheck" Content="黑底白字（反白）" FontSize="12" Margin="0,0,0,4" Click="OnLiveCheckClick"/>
+                                            <TextBlock Text="1bpp 黑底白字输出，支持搭配左侧「边框」页的内边距与圆角外框使用。" FontSize="11" Foreground="#64748B" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Width="136" Height="64" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="4" VerticalAlignment="Center">
+                                            <Image x:Name="DlgTextPreviewImage" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Page 2b: Text Format & Auto Fit (T2.22) -->
+                        <StackPanel x:Name="PageTextFormatPanel" Visibility="Collapsed">
+                            <TextBlock Text="文本格式" FontWeight="SemiBold" FontSize="13.5" Foreground="#0F172A" Margin="0,0,0,12"/>
+
+                            <!-- Card 1: Alignment & Line Spacing -->
+                            <Border Style="{StaticResource InspectorCardStyle}" Margin="0,0,0,10">
+                                <StackPanel>
+                                    <TextBlock Text="对齐与换行" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,10"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="水平对齐" Style="{StaticResource FieldLabelStyle}"/>
+                                            <ComboBox x:Name="DlgTextAlignCombo" Height="30" DisplayMemberPath="Label" DropDownClosed="OnLiveComboCommit" SelectionChanged="OnLiveComboSelectionChanged"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="垂直对齐" Style="{StaticResource FieldLabelStyle}"/>
+                                            <ComboBox x:Name="DlgTextVerticalAlignCombo" Height="30" DisplayMemberPath="Label" DropDownClosed="OnLiveComboCommit" SelectionChanged="OnLiveComboSelectionChanged"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="行距倍数" Style="{StaticResource FieldLabelStyle}"/>
                                             <TextBox x:Name="DlgLineSpacingBox" Height="30" LostKeyboardFocus="OnLiveTextCommit" PreviewKeyDown="OnLiveTextKeyDown"/>
                                         </StackPanel>
-                                    </UniformGrid>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                        <CheckBox x:Name="DlgBoldCheck" Content="粗体" Margin="0,0,24,0" Click="OnLiveCheckClick"/>
-                                        <CheckBox x:Name="DlgItalicCheck" Content="斜体" Click="OnLiveCheckClick"/>
-                                    </StackPanel>
-                                    <TextBlock Text="水平对齐" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
-                                    <ComboBox x:Name="DlgTextAlignCombo" Height="30" Width="180" HorizontalAlignment="Left" DisplayMemberPath="Label" Margin="0,0,0,10" DropDownClosed="OnLiveComboCommit" SelectionChanged="OnLiveComboSelectionChanged"/>
-                                    <CheckBox x:Name="DlgWordWrapCheck" Content="自动换行（超出区域时打印前拦截）" Click="OnLiveCheckClick"/>
+                                        <StackPanel Grid.Column="2" VerticalAlignment="Bottom">
+                                            <CheckBox x:Name="DlgWordWrapCheck" Content="自动换行" Margin="0,0,0,6" Click="OnLiveCheckClick"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Card 2: Auto Fit -->
+                            <Border Style="{StaticResource InspectorCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="自动调整 (Auto Fit)" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,10"/>
+                                    <TextBlock Text="超框收敛策略" Style="{StaticResource FieldLabelStyle}"/>
+                                    <ComboBox x:Name="DlgTextAutoFitCombo" Height="30" DisplayMemberPath="Label" Margin="0,0,0,10" DropDownClosed="OnTextAutoFitComboCommit" SelectionChanged="OnTextAutoFitComboSelectionChanged"/>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="最小字号下限 (pt，留空默认 4)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgTextAutoFitMinFontBox" Height="30" LostKeyboardFocus="OnLiveTextCommit" PreviewKeyDown="OnLiveTextKeyDown"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="最小字宽下限 (%，留空默认 25)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgTextAutoFitMinScaleXBox" Height="30" LostKeyboardFocus="OnLiveTextCommit" PreviewKeyDown="OnLiveTextKeyDown"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="启用自动调整后，文本超出有效区域将自动缩小字号或压缩字宽；若触及下限仍超出区域，打印前校验仍将拦截以防字小不可读。" FontSize="11" Foreground="#64748B" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Page 2c: Text Border (1bpp, aligned with Barcode Border, T2.22) -->
+                        <StackPanel x:Name="PageTextBorderPanel" Visibility="Collapsed">
+                            <TextBlock Text="边框" FontWeight="SemiBold" FontSize="13.5" Foreground="#0F172A" Margin="0,0,0,12"/>
+
+                            <Border Style="{StaticResource InspectorCardStyle}">
+                                <StackPanel>
+                                    <CheckBox x:Name="DlgTextBorderEnabledCheck" Content="启用边框" FontWeight="SemiBold" Margin="0,0,0,12" Click="OnTextBorderEnabledClick"/>
+
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="线宽 (mm)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgTextBorderWidthBox" Height="30" LostKeyboardFocus="OnLiveTextCommit" PreviewKeyDown="OnLiveTextKeyDown"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="虚线样式" Style="{StaticResource FieldLabelStyle}"/>
+                                            <ComboBox x:Name="DlgTextBorderDashCombo" Height="30" DisplayMemberPath="Label" DropDownClosed="OnLiveComboCommit" SelectionChanged="OnLiveComboSelectionChanged"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="圆角半径 (mm)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgTextBorderCornerRadiusBox" Height="30" LostKeyboardFocus="OnLiveTextCommit" PreviewKeyDown="OnLiveTextKeyDown"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="内边距 (mm)" Style="{StaticResource FieldLabelStyle}"/>
+                                            <TextBox x:Name="DlgTextBorderPaddingBox" Height="30" LostKeyboardFocus="OnLiveTextCommit" PreviewKeyDown="OnLiveTextKeyDown"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <TextBlock Text="固定 1bpp 绘制顺序：边框外框 → 内边距纯白隔离 → 反白黑底填充（若开启） → 1bpp 文本与下划线/删除线。" FontSize="11" Foreground="#64748B" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="打印 — 选择打印机" Width="460" SizeToContent="Height"
         ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
-        Background="#F3F5F8"
+        Background="#EFF2F6"
         FontFamily="Microsoft YaHei UI, Segoe UI"
         TextOptions.TextFormattingMode="Display">
     <Window.Resources>
@@ -16,7 +16,7 @@
 
     <DockPanel>
         <!-- Header -->
-        <Border DockPanel.Dock="Top" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,0,0,1" Padding="18,13">
+        <Border DockPanel.Dock="Top" Background="#E5EAF0" BorderBrush="#C9D2DD" BorderThickness="0,0,0,1" Padding="18,13">
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Border Background="#E8F2FF" CornerRadius="6" Width="32" Height="32" Margin="0,0,10,0">
                     <Path Data="M 5,6 V 2 H 15 V 6 M 4,14 H 2 V 8 A 2,2 0 0 1 4,6 H 16 A 2,2 0 0 1 18,8 V 14 H 16 M 5,11 H 15 V 18 H 5 Z"
@@ -31,7 +31,7 @@
         </Border>
 
         <!-- Bottom Actions -->
-        <Border DockPanel.Dock="Bottom" Background="#FFFFFF" BorderBrush="#DDE2E8" BorderThickness="0,1,0,0" Padding="18,12">
+        <Border DockPanel.Dock="Bottom" Background="#E9EDF3" BorderBrush="#C9D2DD" BorderThickness="0,1,0,0" Padding="18,12">
             <DockPanel>
                 <Button x:Name="OpenPreferencesBtn" DockPanel.Dock="Left" Content="打开打印首选项..." Padding="10,6" Click="OnOpenPreferencesClick"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

@@ -132,16 +132,91 @@ namespace AutoLabel.Printing.Backends
             return true;
         }
 
+        public static (int ShiftXDots, int ShiftYDots) ComputeHardwareOriginShiftDots(PrintJobContext job, int effectiveDpi)
+        {
+            if (job == null || job.Template?.Page == null || effectiveDpi <= 0)
+            {
+                return (0, 0);
+            }
+
+            var page = job.Template.Page;
+            var isLandscape = page.Orientation == PageOrientation.Landscape;
+            var effectiveMargins = PageLayoutGeometry.GetEffectiveMarginsMm(page);
+
+            var shiftXDots = 0;
+            if (job.DriverPhysicalOffsetXDots > 0)
+            {
+                // Always use explicit backing liner left margin (never infer symmetric margin from DriverPaperWidthMm,
+                // because left-aligned industrial printers like Zebra ZT410 often report 104 mm full printhead width as default paper).
+                shiftXDots = PageLayoutGeometry.MmToDots(effectiveMargins.LeftMm, effectiveDpi) - job.DriverPhysicalOffsetXDots;
+            }
+
+            var shiftYDots = 0;
+            if (!isLandscape && page.Rows <= 1)
+            {
+                shiftYDots = PageLayoutGeometry.MmToDots(effectiveMargins.TopMm, effectiveDpi) - job.DriverPhysicalOffsetYDots;
+            }
+            else if (job.DriverPhysicalOffsetYDots > 0)
+            {
+                var linerTopMm = page.HasNonZeroMargins
+                    ? effectiveMargins.TopMm
+                    : 0.0;
+                shiftYDots = PageLayoutGeometry.MmToDots(linerTopMm, effectiveDpi) - job.DriverPhysicalOffsetYDots;
+            }
+
+            return (shiftXDots, shiftYDots);
+        }
+
+        private static bool HasTextFormattingP0Elements(LabelTemplate? template)
+        {
+            if (template?.Elements == null)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < template.Elements.Count; i++)
+            {
+                if (template.Elements[i] is TextElement txt && txt.UsesTextFormattingP0Features)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public byte[] GenerateJob(PrintJobContext job, PrinterCapability capability)
         {
             if (job == null) throw new ArgumentNullException(nameof(job));
             if (capability == null) throw new ArgumentNullException(nameof(capability));
 
             var dpi = capability.Dpi > 0 ? capability.Dpi : job.TargetDpi;
-            var pw = SkiaLabelRenderer.MmToDots(job.Template.Page.TotalRowWidthMm, dpi);
-            var ll = SkiaLabelRenderer.MmToDots(job.Template.Page.LabelHeightMm, dpi);
-            var lhX = Math.Max(0, SkiaLabelRenderer.MmToDots(job.Template.CalibrationOffset.OffsetXMm, dpi));
-            var lhY = Math.Max(0, SkiaLabelRenderer.MmToDots(job.Template.CalibrationOffset.OffsetYMm, dpi));
+            var offsetXDots = SkiaLabelRenderer.MmToDots(job.Template.CalibrationOffset.OffsetXMm, dpi);
+            var offsetYDots = SkiaLabelRenderer.MmToDots(job.Template.CalibrationOffset.OffsetYMm, dpi);
+            var (hwShiftX, hwShiftY) = ComputeHardwareOriginShiftDots(job, dpi);
+            var totalOffsetXDots = offsetXDots + hwShiftX;
+            var totalOffsetYDots = offsetYDots + hwShiftY;
+            if (job.Template.Page.Orientation == PageOrientation.Landscape ||
+                totalOffsetXDots < 0 ||
+                totalOffsetYDots < 0 ||
+                HasTextFormattingP0Elements(job.Template))
+            {
+                // ^LH cannot express negative coordinates, and ZPL ^A0 cannot express T2.22 P0 text formatting
+                // (font scale X, letter spacing, underline/strikethrough, vertical alignment, auto-fit, border, invert);
+                // delegate to the unified full-fidelity 1bpp ^GFA raster pass.
+                return GenerateFullFidelityJob(job, dpi);
+            }
+
+            var (gridPw, gridLl) = PageLayoutGeometry.ComputePagePixelSize(job.Template.Page, dpi, includePageMargins: false);
+            var (totalPaperPw, totalPaperLl) = PageLayoutGeometry.ComputePagePixelSize(job.Template.Page, dpi, includePageMargins: true);
+            var pw = job.DriverPhysicalOffsetXDots > 0
+                ? Math.Max(gridPw + Math.Max(0, hwShiftX), totalPaperPw - job.DriverPhysicalOffsetXDots)
+                : gridPw;
+            var ll = job.DriverPhysicalOffsetYDots > 0
+                ? Math.Max(gridLl + Math.Max(0, hwShiftY), totalPaperLl - job.DriverPhysicalOffsetYDots)
+                : gridLl + Math.Max(0, hwShiftY);
+            var lhX = totalOffsetXDots;
+            var lhY = totalOffsetYDots;
 
             var sb = new StringBuilder();
             foreach (var row in job.Rows)
@@ -151,16 +226,18 @@ namespace AutoLabel.Printing.Backends
                 sb.AppendLine($"^LL{ll}");
                 sb.AppendLine($"^LH{lhX},{lhY}");
 
-                for (var col = 0; col < row.Slots.Length; col++)
+                for (var slotIdx = 0; slotIdx < row.Slots.Length; slotIdx++)
                 {
-                    var slot = row.Slots[col];
+                    var slot = row.Slots[slotIdx];
                     if (slot == null) continue;
 
-                    var colX = SkiaLabelRenderer.MmToDots(col * (job.Template.Page.LabelWidthMm + job.Template.Page.ColumnGapMm), dpi);
+                    var (gridRow, gridCol) = job.Template.Page.ComputeSlotGridPosition(slotIdx);
+                    var colX = SkiaLabelRenderer.MmToDots(gridCol * (job.Template.Page.LabelWidthMm + job.Template.Page.ColumnGapMm), dpi);
+                    var rowY = SkiaLabelRenderer.MmToDots(gridRow * (job.Template.Page.LabelHeightMm + job.Template.Page.RowGapMm), dpi);
                     foreach (var el in job.Template.Elements)
                     {
                         var x = colX + SkiaLabelRenderer.MmToDots(el.XMm, dpi);
-                        var y = SkiaLabelRenderer.MmToDots(el.YMm, dpi);
+                        var y = rowY + SkiaLabelRenderer.MmToDots(el.YMm, dpi);
                         var w = Math.Max(1, SkiaLabelRenderer.MmToDots(el.WidthMm, dpi));
                         var h = Math.Max(1, SkiaLabelRenderer.MmToDots(el.HeightMm, dpi));
                         var rot = MapRotation(el.Rotation);
@@ -182,9 +259,33 @@ namespace AutoLabel.Printing.Backends
                         else if (el is LineElement lineEl)
                         {
                             var stroke = Math.Max(1, SkiaLabelRenderer.MmToDots(lineEl.StrokeThicknessMm, dpi));
-                            sb.AppendLine(lineEl.IsHorizontal
-                                ? $"^FO{x},{y}^GB{w},{stroke},{stroke}^FS"
-                                : $"^FO{x},{y}^GB{stroke},{h},{stroke}^FS");
+                            switch (lineEl.GetVisualEffectiveOrientation())
+                            {
+                                case LineOrientation.Horizontal:
+                                {
+                                    var lineY = Math.Max(0, y + (h - stroke) / 2);
+                                    sb.AppendLine($"^FO{x},{lineY}^GB{w},{stroke},{stroke}^FS");
+                                    break;
+                                }
+                                case LineOrientation.Vertical:
+                                {
+                                    var lineX = Math.Max(0, x + (w - stroke) / 2);
+                                    sb.AppendLine($"^FO{lineX},{y}^GB{stroke},{h},{stroke}^FS");
+                                    break;
+                                }
+                                case LineOrientation.DiagonalTopLeftToBottomRight:
+                                    sb.AppendLine($"^FO{x},{y}^GD{w},{h},{stroke},B,L^FS");
+                                    break;
+                                case LineOrientation.DiagonalBottomLeftToTopRight:
+                                    sb.AppendLine($"^FO{x},{y}^GD{w},{h},{stroke},B,R^FS");
+                                    break;
+                                default:
+                                {
+                                    var lineY = Math.Max(0, y + (h - stroke) / 2);
+                                    sb.AppendLine($"^FO{x},{lineY}^GB{w},{stroke},{stroke}^FS");
+                                    break;
+                                }
+                            }
                         }
                     }
                 }
@@ -212,21 +313,38 @@ namespace AutoLabel.Printing.Backends
                 return Array.Empty<byte>();
             }
 
-            var pw = Math.Max(1, SkiaLabelRenderer.MmToDots(job.Template.Page.TotalRowWidthMm, effectiveDpi));
-            var ll = Math.Max(1, SkiaLabelRenderer.MmToDots(job.Template.Page.LabelHeightMm, effectiveDpi));
+            // BarTender/Zebra ZPL behavior: compensate Windows driver hardware physical offset (PHYSICALOFFSETX/Y)
+            // against backing liner margins while keeping zero-offset behavior identical to effective label grid.
+            var (gridPw, _) = PageLayoutGeometry.ComputePagePixelSize(job.Template.Page, effectiveDpi, includePageMargins: false);
+            var (totalPaperPw, _) = PageLayoutGeometry.ComputePagePixelSize(job.Template.Page, effectiveDpi, includePageMargins: true);
             var offsetX = SkiaLabelRenderer.MmToDots(job.Template.CalibrationOffset.OffsetXMm, effectiveDpi);
             var offsetY = SkiaLabelRenderer.MmToDots(job.Template.CalibrationOffset.OffsetYMm, effectiveDpi);
+            var (hwShiftX, hwShiftY) = ComputeHardwareOriginShiftDots(job, effectiveDpi);
+            var pw = job.DriverPhysicalOffsetXDots > 0
+                ? Math.Max(gridPw + Math.Max(0, hwShiftX), totalPaperPw - job.DriverPhysicalOffsetXDots)
+                : gridPw;
+            var totalOffsetX = offsetX + hwShiftX;
+            var totalOffsetY = offsetY + hwShiftY;
 
             var nativeBarcodes = new System.Collections.Generic.List<BarcodeElement>();
             var nativeBarcodeSet = new System.Collections.Generic.HashSet<LabelElement>();
-            foreach (var el in job.Template.Elements)
+            // When Landscape 90° page rotation is active, render all barcodes via the unified rotated 1bpp raster pass
+            // to guarantee single rotation and exact pixel alignment.
+            // Likewise, if a negative CalibrationOffset or hardware origin shift pushes a barcode's ^FO origin below 0
+            // on any slot (since ZPL ^FO cannot represent negative coordinates), fall back that barcode to the unified
+            // 1bpp raster pass so it clips consistently with surrounding raster elements instead of clamping to 0.
+            if (job.Template.Page.Orientation != PageOrientation.Landscape)
             {
-                if (el is BarcodeElement bcEl &&
-                    bcEl.PrintMethod == BarcodePrintMethod.Native &&
-                    CanUseNativeBarcodeCommand(bcEl, out _))
+                foreach (var el in job.Template.Elements)
                 {
-                    nativeBarcodes.Add(bcEl);
-                    nativeBarcodeSet.Add(bcEl);
+                    if (el is BarcodeElement bcEl &&
+                        bcEl.PrintMethod == BarcodePrintMethod.Native &&
+                        CanUseNativeBarcodeCommand(bcEl, out _) &&
+                        HasNonNegativeOriginAcrossAllSlots(job.Template.Page, bcEl, totalOffsetX, totalOffsetY, effectiveDpi))
+                    {
+                        nativeBarcodes.Add(bcEl);
+                        nativeBarcodeSet.Add(bcEl);
+                    }
                 }
             }
 
@@ -235,6 +353,9 @@ namespace AutoLabel.Printing.Backends
             {
                 Dpi = effectiveDpi,
                 Mode = RenderMode.Print1bpp,
+                ApplyPageMargins = false,
+                PostRotateOffsetXPx = hwShiftX,
+                PostRotateOffsetYPx = hwShiftY,
                 ThrowOnMissingFont = false,
                 ThrowOnTextOverflow = false,
                 ThrowOnLowBarcodeClarity = false,
@@ -250,10 +371,9 @@ namespace AutoLabel.Printing.Backends
                 var run = runs[r];
                 sb.AppendLine("^XA");
                 sb.AppendLine("^PON");
-                sb.AppendLine("^LH0,0");
-                sb.AppendLine("^LS0");
+                // Match BarTender/Seagull ZPL header: emit ^PW and ^LH0,0 while preserving printer's ^LS/^LT and media sensor length (no ^LS0, no ^LL).
                 sb.AppendLine($"^PW{pw}");
-                sb.AppendLine($"^LL{ll}");
+                sb.AppendLine("^LH0,0");
 
                 if (hasRasterElements)
                 {
@@ -269,17 +389,19 @@ namespace AutoLabel.Printing.Backends
 
                 if (nativeBarcodes.Count > 0)
                 {
-                    for (var col = 0; col < run.Row.Slots.Length; col++)
+                    for (var slotIdx = 0; slotIdx < run.Row.Slots.Length; slotIdx++)
                     {
-                        var slot = run.Row.Slots[col];
+                        var slot = run.Row.Slots[slotIdx];
                         if (slot == null) continue;
 
-                        var colX = SkiaLabelRenderer.MmToDots(col * (job.Template.Page.LabelWidthMm + job.Template.Page.ColumnGapMm), effectiveDpi);
+                        var (gridRow, gridCol) = job.Template.Page.ComputeSlotGridPosition(slotIdx);
+                        var colX = SkiaLabelRenderer.MmToDots(gridCol * (job.Template.Page.LabelWidthMm + job.Template.Page.ColumnGapMm), effectiveDpi);
+                        var rowY = SkiaLabelRenderer.MmToDots(gridRow * (job.Template.Page.LabelHeightMm + job.Template.Page.RowGapMm), effectiveDpi);
                         for (var b = 0; b < nativeBarcodes.Count; b++)
                         {
                             var bcEl = nativeBarcodes[b];
-                            var x = Math.Max(0, colX + offsetX + SkiaLabelRenderer.MmToDots(bcEl.XMm, effectiveDpi));
-                            var y = Math.Max(0, offsetY + SkiaLabelRenderer.MmToDots(bcEl.YMm, effectiveDpi));
+                            var x = colX + totalOffsetX + SkiaLabelRenderer.MmToDots(bcEl.XMm, effectiveDpi);
+                            var y = rowY + totalOffsetY + SkiaLabelRenderer.MmToDots(bcEl.YMm, effectiveDpi);
                             var rot = MapRotation(bcEl.Rotation);
                             AppendBarcodeZpl(sb, job.Template, bcEl, slot, x, y, rot, effectiveDpi);
                         }
@@ -355,6 +477,13 @@ namespace AutoLabel.Printing.Backends
                     : "2.5";
                 sb.AppendLine($"^FO{x},{y}^BY{moduleDots},{ratio},{barH}^BC{rot},{barH},{hri},{hriAbove},N^FD{EscapeZpl(data)}^FS");
             }
+        }
+
+        private static bool HasNonNegativeOriginAcrossAllSlots(PageSetup page, BarcodeElement bcEl, int offsetX, int offsetY, int dpi)
+        {
+            var minX = offsetX + SkiaLabelRenderer.MmToDots(bcEl.XMm, dpi);
+            var minY = offsetY + SkiaLabelRenderer.MmToDots(bcEl.YMm, dpi);
+            return minX >= 0 && minY >= 0;
         }
 
         private static string MapQrErrorCorrectionZpl(QrErrorCorrectionLevel level)

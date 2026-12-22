@@ -60,6 +60,7 @@ namespace AutoLabel.Desktop
         private uint _internalCopyClipboardSeq;
         private int _inlineEditingElementIndex = -1;
         private bool _isClosingInlineEditor;
+        private bool _isProcessingTemplateDrop;
 
         private const int SM_CXSIZEFRAME = 32;
         private const int SM_CYSIZEFRAME = 33;
@@ -90,6 +91,10 @@ namespace AutoLabel.Desktop
             public BitmapImage? ReferenceUnderlayBitmapCache { get; set; }
             public bool ShowReferenceUnderlay { get; set; }
             public double ReferenceUnderlayOpacity { get; set; } = 0.28;
+
+            /// <summary>设计器内存态边距标尺与临时测距标尺（绝不写入 .albl、绝不置脏、绝不参与打印）。</summary>
+            public bool ShowMarginRuler { get; set; }
+            public List<TemporaryRulerLine> TemporaryRulers { get; } = new();
 
             public string DisplayTitle
             {
@@ -122,6 +127,12 @@ namespace AutoLabel.Desktop
         private sealed record FieldOptionItem(string FieldId, string Label);
         private sealed record ContentModeOptionItem(ElementContentBindingMode Mode, string Label);
         private sealed record PendingImagePlacement(byte[] Bytes, string Extension, string SourceLabel, LabelTemplate TargetTemplate);
+        private sealed record DataSourceListEntry(bool IsGlobal, bool IsMissing, string Id, string? SnapshotName);
+
+        private IGlobalDataSourceStore _globalDataSourceStore = new FileGlobalDataSourceStore();
+        private string? _globalDataSourceStorePath;
+        private GlobalDataSourceDocument _globalDataSourceDoc = new GlobalDataSourceDocument();
+        private readonly List<DataSourceListEntry> _dataSourceListEntries = new List<DataSourceListEntry>();
 
         private LoadedTemplate? _currentLoaded;
         private string? _currentFilePath;
@@ -140,6 +151,7 @@ namespace AutoLabel.Desktop
         private bool _isSelectingPlacementImage;
         private bool _suppressNextCanvasContextMenu;
         private bool _suppressNextPlacementDoubleClick;
+        private readonly AppVersionSnapshot _versionSnapshot;
 
         private readonly Dictionary<string, TextBox> _additionalSerialStartBoxes = new(StringComparer.Ordinal);
         private readonly HashSet<string> _manuallyEditedSerialFieldIds = new(StringComparer.Ordinal);
@@ -208,7 +220,7 @@ namespace AutoLabel.Desktop
             _installedPrintersProvider = installedPrintersProvider ?? GetSystemInstalledPrinters;
             _openPrinterPreferencesAction = openPrinterPreferencesAction;
             _suppressModalDialogs = suppressModalDialogs;
-            var startupVersion = AppVersionInfo.GetSnapshot(
+            _versionSnapshot = AppVersionInfo.GetSnapshot(
                 typeof(MainWindow).Assembly,
                 new[]
                 {
@@ -216,7 +228,12 @@ namespace AutoLabel.Desktop
                     typeof(SkiaLabelRenderer).Assembly,
                     typeof(PrintPipeline).Assembly
                 });
-            _logger.LogInfo("AppStartup", $"AutoLabel {startupVersion.ShortTag} (File={startupVersion.FileVersion}, Schema=v{startupVersion.TemplateSchemaVersion}) started.");
+            if (VersionStatusBtn != null)
+            {
+                VersionStatusBtn.Content = _versionSnapshot.ShortTag;
+                VersionStatusBtn.ToolTip = $"{_versionSnapshot.ProductName} {_versionSnapshot.ShortTag} — 点击查看软件版本与运行环境";
+            }
+            _logger.LogInfo("AppStartup", $"AutoLabel {_versionSnapshot.ShortTag} (File={_versionSnapshot.FileVersion}, Schema=v{_versionSnapshot.TemplateSchemaVersion}) started.");
             _pipeline = new PrintPipeline(
                 repository: _repository,
                 lockProvider: _lockProvider,
@@ -236,6 +253,8 @@ namespace AutoLabel.Desktop
             UpdateMcpStatusBadge(_mcpHostController.CurrentStatus);
 
             PropTextAlignCombo.ItemsSource = ElementPropertyService.TextAlignmentOptions;
+            PropTextVerticalAlignCombo.ItemsSource = ElementPropertyService.TextVerticalAlignmentOptions;
+            PropTextAutoFitCombo.ItemsSource = ElementPropertyService.TextAutoFitModeOptions;
             PropBarcodeSymbologyCombo.ItemsSource = ElementPropertyService.SymbologyOptions;
             PropBarcodeHriPosCombo.ItemsSource = ElementPropertyService.HriPositionOptions;
             PropLineOrientationCombo.ItemsSource = ElementPropertyService.LineOrientationOptions;
@@ -270,6 +289,7 @@ namespace AutoLabel.Desktop
         internal int McpSettingsOpenAttemptCountForTest { get; private set; }
         internal int MigrationOpenAttemptCountForTest { get; private set; }
         internal int OpenTemplateDialogAttemptCountForTest { get; private set; }
+        internal int DroppedTemplateOpenInvocationCountForTest { get; private set; }
         internal int SaveAsDialogAttemptCountForTest { get; private set; }
         internal int PreviewDialogAttemptCountForTest { get; private set; }
         internal int PrintTriggerAttemptCountForTest { get; private set; }
@@ -413,7 +433,7 @@ namespace AutoLabel.Desktop
             if (MergedTitleBar != null)
             {
                 MergedTitleBar.Background = new SolidColorBrush(
-                    (Color)ColorConverter.ConvertFromString(isActive ? "#FFFFFF" : "#F8FAFC"));
+                    (Color)ColorConverter.ConvertFromString(isActive ? "#E5EAF0" : "#EDF1F6"));
             }
 
             if (MergedTitleText != null)
@@ -727,6 +747,7 @@ namespace AutoLabel.Desktop
             PopulateTabsPanel(DailyTemplateTabsPanel);
             SyncAiSessionToActiveTab();
             RefreshReferenceUnderlayUi();
+            RefreshMeasurementRulerUi();
         }
 
         private void PopulateTabsPanel(StackPanel? panel)
@@ -742,8 +763,8 @@ namespace AutoLabel.Desktop
 
                 var tabBorder = new Border
                 {
-                    Background = new SolidColorBrush(isActive ? Color.FromRgb(255, 255, 255) : Color.FromRgb(237, 241, 245)),
-                    BorderBrush = new SolidColorBrush(isActive ? Color.FromRgb(0, 102, 204) : Color.FromRgb(216, 222, 230)),
+                    Background = new SolidColorBrush(isActive ? Color.FromRgb(255, 255, 255) : Color.FromRgb(237, 241, 246)),
+                    BorderBrush = new SolidColorBrush(isActive ? Color.FromRgb(0, 102, 204) : Color.FromRgb(201, 210, 221)),
                     BorderThickness = isActive ? new Thickness(1, 2, 1, 0) : new Thickness(1, 1, 1, 0),
                     CornerRadius = new CornerRadius(6, 6, 0, 0),
                     Padding = new Thickness(10, 4, 6, 4),
@@ -902,7 +923,10 @@ namespace AutoLabel.Desktop
             var offsetPart = Math.Abs(tpl.CalibrationOffset.OffsetXMm) >= 0.0005 || Math.Abs(tpl.CalibrationOffset.OffsetYMm) >= 0.0005
                 ? $" · 偏移 X:{tpl.CalibrationOffset.OffsetXMm:+0.##;-0.##;0} Y:{tpl.CalibrationOffset.OffsetYMm:+0.##;-0.##;0} mm"
                 : string.Empty;
-            PageSpecText.Text = $"{tpl.Page.LabelWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm · {tpl.Page.Columns} 列 · 间距 {tpl.Page.ColumnGapMm:0.##} mm · 整排 {tpl.Page.TotalRowWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm{offsetPart}";
+            var paperPart = tpl.Page.HasNonZeroMargins
+                ? $" · 纸张 {tpl.Page.TotalPaperWidthMm:0.##}×{tpl.Page.TotalPaperHeightMm:0.##} mm"
+                : $" · 整排 {tpl.Page.TotalRowWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm";
+            PageSpecText.Text = $"{tpl.Page.LabelWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm · {tpl.Page.Columns} 列 · 间距 {tpl.Page.ColumnGapMm:0.##} mm{paperPart}{offsetPart}";
 
             // Restore remembered local printer if available (TC-UI-04, REQ-FILE-03)
             var remembered = TryGetRememberedPrinter(tpl.TemplateId.ToString("N"));
@@ -978,29 +1002,108 @@ namespace AutoLabel.Desktop
             UpdateUndoRedoButtonStates();
         }
 
+        internal void SetGlobalDataSourceStoreForTest(IGlobalDataSourceStore store, string? storePath = null)
+        {
+            _globalDataSourceStore = store ?? throw new ArgumentNullException(nameof(store));
+            _globalDataSourceStorePath = string.IsNullOrWhiteSpace(storePath) ? null : storePath!.Trim();
+            ReloadGlobalDataSources();
+            RefreshDataSourcesList();
+            RefreshLivePreview();
+        }
+
+        private void ReloadGlobalDataSources()
+        {
+            try
+            {
+                var overridePath = !string.IsNullOrWhiteSpace(_globalDataSourceStorePath)
+                    ? _globalDataSourceStorePath
+                    : _configService.Load().GlobalDataSourceStorePath;
+                _globalDataSourceDoc = _globalDataSourceStore.LoadAsync(overridePath).GetAwaiter().GetResult();
+            }
+            catch (AutoLabelException ex)
+            {
+                _globalDataSourceDoc = new GlobalDataSourceDocument();
+                _logger.LogError("GlobalDataSources", ex.ErrorCode.ToString(), ex.Message);
+            }
+            catch (Exception ex)
+            {
+                _globalDataSourceDoc = new GlobalDataSourceDocument();
+                _logger.LogError("GlobalDataSources", AutoLabelErrorCode.InternalError.ToString(), "加载全局数据源库失败。", ex);
+            }
+        }
+
         private void RefreshDataSourcesList()
         {
-            if (_currentLoaded == null)
+            ReloadGlobalDataSources();
+            _dataSourceListEntries.Clear();
+            var displayItems = new List<string>();
+
+            if (_currentLoaded != null)
             {
-                DataSourcesList.ItemsSource = null;
-                return;
+                var tpl = _currentLoaded.Template;
+                var missingRefs = GlobalDataSourceResolver.FindMissingReferences(tpl, _globalDataSourceDoc);
+                var seenMissing = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var miss in missingRefs)
+                {
+                    if (!seenMissing.Add(miss.GlobalDataSourceId)) continue;
+                    _dataSourceListEntries.Add(new DataSourceListEntry(IsGlobal: true, IsMissing: true, miss.GlobalDataSourceId, miss.NameSnapshot));
+                    displayItems.Add($"⚠ [缺失全局] {miss.DisplayLabel}（双击修复）");
+                }
+
+                foreach (var f in tpl.Fields)
+                {
+                    var refCount = FieldConfigurationService.GetFieldReferenceSummary(tpl, f.Id).TotalCount;
+                    var refTag = refCount > 0 ? $" · 引用{refCount}" : string.Empty;
+                    var label = f.SourceType switch
+                    {
+                        FieldSourceType.ManualInput =>
+                            $"{f.DisplayName}{(f.IsRequired ? " [必填]" : "")}{(f.FixedLength.HasValue ? $" [定长{f.FixedLength}]" : "")}{(!string.IsNullOrWhiteSpace(f.SdkFieldName) && !string.Equals(f.SdkFieldName, f.DisplayName, StringComparison.OrdinalIgnoreCase) ? $" [SDK:{f.SdkFieldName}]" : "")}{refTag}",
+                        FieldSourceType.CurrentDate => $"{f.DisplayName} [日期:{FieldConfigurationService.GetEffectiveDateTimeFormat(f.SourceType, f.DateTimeFormat)}]{refTag}",
+                        FieldSourceType.CurrentTime => $"{f.DisplayName} [时间:{FieldConfigurationService.GetEffectiveDateTimeFormat(f.SourceType, f.DateTimeFormat)}]{refTag}",
+                        FieldSourceType.SerialNumber => $"{f.DisplayName} [流水号]{refTag}",
+                        _ => f.DisplayName
+                    };
+                    _dataSourceListEntries.Add(new DataSourceListEntry(IsGlobal: false, IsMissing: false, f.Id, f.DisplayName));
+                    displayItems.Add(label);
+                }
             }
 
-            var tpl = _currentLoaded.Template;
-            DataSourcesList.ItemsSource = tpl.Fields.Select(f =>
+            foreach (var g in _globalDataSourceDoc.DataSources)
             {
-                var refCount = FieldConfigurationService.GetFieldReferenceSummary(tpl, f.Id).TotalCount;
-                var refTag = refCount > 0 ? $" · 引用{refCount}" : string.Empty;
-                return f.SourceType switch
+                var gRefCount = CountGlobalReferencesInCurrentTemplate(g.Id);
+                var gRefTag = gRefCount > 0 ? $" · 引用{gRefCount}" : string.Empty;
+                var gTypeTag = g.SourceType switch
                 {
-                    FieldSourceType.ManualInput =>
-                        $"{f.DisplayName}{(f.IsRequired ? " [必填]" : "")}{(f.FixedLength.HasValue ? $" [定长{f.FixedLength}]" : "")}{(!string.IsNullOrWhiteSpace(f.SdkFieldName) && !string.Equals(f.SdkFieldName, f.DisplayName, StringComparison.OrdinalIgnoreCase) ? $" [SDK:{f.SdkFieldName}]" : "")}{refTag}",
-                    FieldSourceType.CurrentDate => $"{f.DisplayName} [日期:{FieldConfigurationService.GetEffectiveDateTimeFormat(f.SourceType, f.DateTimeFormat)}]{refTag}",
-                    FieldSourceType.CurrentTime => $"{f.DisplayName} [时间:{FieldConfigurationService.GetEffectiveDateTimeFormat(f.SourceType, f.DateTimeFormat)}]{refTag}",
-                    FieldSourceType.SerialNumber => $"{f.DisplayName} [流水号]{refTag}",
-                    _ => f.DisplayName
+                    FieldSourceType.CurrentDate or FieldSourceType.CurrentTime => $" [日期:{FieldConfigurationService.GetEffectiveDateTimeFormat(g.SourceType, g.DateTimeFormat)}]",
+                    FieldSourceType.SerialNumber => _globalDataSourceDoc.RuntimeState.SerialProgressMap.TryGetValue(g.Id, out var prog)
+                        ? $" [流水号·{prog.LastUsedNumber}]"
+                        : " [流水号]",
+                    _ => string.Empty
                 };
-            }).ToList();
+                _dataSourceListEntries.Add(new DataSourceListEntry(IsGlobal: true, IsMissing: false, g.Id, g.DisplayName));
+                displayItems.Add($"🌐 [全局] {g.DisplayName}{gTypeTag}{gRefTag}");
+            }
+
+            DataSourcesList.ItemsSource = displayItems.Count > 0 ? displayItems : null;
+        }
+
+        private int CountGlobalReferencesInCurrentTemplate(string globalId)
+        {
+            if (_currentLoaded?.Template?.Elements == null || string.IsNullOrWhiteSpace(globalId)) return 0;
+            var count = 0;
+            foreach (var el in _currentLoaded.Template.Elements)
+            {
+                var segs = SegmentValueResolver.GetSegments(el);
+                if (segs == null) continue;
+                foreach (var seg in segs)
+                {
+                    if (seg != null && seg.IsGlobalDataSourceReference && string.Equals(seg.Value, globalId, StringComparison.Ordinal))
+                    {
+                        count++;
+                    }
+                }
+            }
+            return count;
         }
 
         private int GetCurrentBatchCopiesPerSerial()
@@ -1549,8 +1652,15 @@ namespace AutoLabel.Desktop
                         PropTextLineSpacingBox.Text = textEl.LineSpacing.ToString("0.##", CultureInfo.InvariantCulture);
                         PropTextBoldCheck.IsChecked = textEl.IsBold;
                         PropTextItalicCheck.IsChecked = textEl.IsItalic;
+                        PropTextUnderlineCheck.IsChecked = textEl.IsUnderline;
+                        PropTextStrikethroughCheck.IsChecked = textEl.IsStrikethrough;
+                        PropTextInvertCheck.IsChecked = textEl.InvertColors;
                         PropTextAlignCombo.SelectedItem = ElementPropertyService.TextAlignmentOptions.FirstOrDefault(a => a.Value == textEl.Alignment)
                             ?? ElementPropertyService.TextAlignmentOptions[0];
+                        PropTextVerticalAlignCombo.SelectedItem = ElementPropertyService.TextVerticalAlignmentOptions.FirstOrDefault(a => a.Value == textEl.VerticalAlignment)
+                            ?? ElementPropertyService.TextVerticalAlignmentOptions[0];
+                        PropTextAutoFitCombo.SelectedItem = ElementPropertyService.TextAutoFitModeOptions.FirstOrDefault(a => a.Value == textEl.AutoFitMode)
+                            ?? ElementPropertyService.TextAutoFitModeOptions[0];
                         PropTextWordWrapCheck.IsChecked = textEl.WordWrap;
                         break;
                     }
@@ -1586,7 +1696,8 @@ namespace AutoLabel.Desktop
                     case LineElement lineEl:
                     {
                         PropLineStylePanel.Visibility = Visibility.Visible;
-                        PropLineOrientationCombo.SelectedItem = ElementPropertyService.LineOrientationOptions.FirstOrDefault(o => o.IsHorizontal == lineEl.IsHorizontal)
+                        var effOrient = lineEl.EffectiveOrientation;
+                        PropLineOrientationCombo.SelectedItem = ElementPropertyService.LineOrientationOptions.FirstOrDefault(o => o.Value == effOrient)
                             ?? ElementPropertyService.LineOrientationOptions[0];
                         PropLineThicknessBox.Text = lineEl.StrokeThicknessMm.ToString("0.##", CultureInfo.InvariantCulture);
                         break;
@@ -1823,6 +1934,7 @@ namespace AutoLabel.Desktop
                 DesignerCoordBadge.Visibility = Visibility.Collapsed;
                 HideResizeHandles();
                 UpdateDesignerRulerSelectionBars();
+                RefreshMeasurementOverlays();
                 return;
             }
 
@@ -1841,8 +1953,28 @@ namespace AutoLabel.Desktop
             DesignerSelectionBox.Height = boxH;
             DesignerSelectionBox.Visibility = Visibility.Visible;
 
-            if (selectedIndices.Count == 1)
+            if (selectedIndices.Count == 1 && el is LineElement selectedLine)
             {
+                DesignerSelectionBox.Visibility = Visibility.Collapsed;
+                HideResizeHandles();
+                var handleCenters = _canvasInteraction.GetResizeHandleCenters(selectedLine, _currentLoaded.Template, surfaceSize);
+                if (handleCenters.TryGetValue(ResizeHandle.LineStart, out var startPt) &&
+                    handleCenters.TryGetValue(ResizeHandle.LineEnd, out var endPt))
+                {
+                    SelectedLineHighlight.X1 = startPt.X;
+                    SelectedLineHighlight.Y1 = startPt.Y;
+                    SelectedLineHighlight.X2 = endPt.X;
+                    SelectedLineHighlight.Y2 = endPt.Y;
+                    SelectedLineHighlight.Visibility = Visibility.Visible;
+                }
+                PositionResizeHandle(ResizeHandleLineStart, handleCenters, ResizeHandle.LineStart);
+                PositionResizeHandle(ResizeHandleLineEnd, handleCenters, ResizeHandle.LineEnd);
+            }
+            else if (selectedIndices.Count == 1)
+            {
+                SelectedLineHighlight.Visibility = Visibility.Collapsed;
+                ResizeHandleLineStart.Visibility = Visibility.Collapsed;
+                ResizeHandleLineEnd.Visibility = Visibility.Collapsed;
                 var handleCenters = _canvasInteraction.GetResizeHandleCenters(el, _currentLoaded.Template, surfaceSize);
                 PositionResizeHandle(ResizeHandleTopLeft, handleCenters, ResizeHandle.TopLeft);
                 PositionResizeHandle(ResizeHandleTop, handleCenters, ResizeHandle.Top);
@@ -1889,6 +2021,7 @@ namespace AutoLabel.Desktop
             DesignerCoordBadge.Visibility = Visibility.Visible;
             UpdateSnapGuideLinesOverlay(surfaceSize);
             UpdateDesignerRulerSelectionBars();
+            RefreshMeasurementOverlays();
         }
 
         private void UpdateSnapGuideLinesOverlay(CanvasSize surfaceSize)
@@ -1949,9 +2082,7 @@ namespace AutoLabel.Desktop
         }
 
         private const double DipPerMm = 96.0 / 25.4;
-        private const double MinCanvasZoom = 0.25;
-        private const double MaxCanvasZoom = 4.0;
-        private const double CanvasZoomStep = 0.25;
+        private const double MinCanvasZoom = CanvasMeasurementRulerService.MinCanvasZoom;
         private double? _canvasZoomFactor;
         private int _canvasZoomLayoutDepth;
         private bool _isRefreshingLivePreview;
@@ -1961,6 +2092,10 @@ namespace AutoLabel.Desktop
         internal int LastPreviewRenderDpiForTest => _lastPreviewRenderDpi;
         internal int LivePreviewRenderCountForTest { get; private set; }
         internal int CanvasZoomLayoutPassCountForTest { get; private set; }
+        internal int TopRulerTickCountForTest { get; private set; }
+        internal double TopRulerMinorStepMmForTest { get; private set; }
+        internal int LeftRulerTickCountForTest { get; private set; }
+        internal double LeftRulerMinorStepMmForTest { get; private set; }
 
         internal void SetCanvasZoomForTest(double? zoomFactor) => ApplyCanvasZoom(zoomFactor);
 
@@ -1989,15 +2124,12 @@ namespace AutoLabel.Desktop
 
         private void ApplyCanvasZoom(double? zoomFactor)
         {
-            if (zoomFactor.HasValue)
+            if (!CanvasMeasurementRulerService.TryNormalizeZoomFactor(zoomFactor, out var normalized))
             {
-                var clamped = Math.Max(MinCanvasZoom, Math.Min(MaxCanvasZoom, zoomFactor.Value));
-                _canvasZoomFactor = Math.Round(clamped, 2, MidpointRounding.AwayFromZero);
+                return;
             }
-            else
-            {
-                _canvasZoomFactor = null;
-            }
+
+            _canvasZoomFactor = normalized;
 
             RefreshDesignerCanvasZoomLayout();
             if (_currentLoaded != null && ComputePreviewRenderDpi() != _lastPreviewRenderDpi)
@@ -2012,7 +2144,9 @@ namespace AutoLabel.Desktop
             double labelWidthMm,
             double labelHeightMm)
         {
-            if (viewportWidth <= 1 || viewportHeight <= 1 || labelWidthMm <= 0 || labelHeightMm <= 0)
+            if (!double.IsFinite(viewportWidth) || !double.IsFinite(viewportHeight) ||
+                !double.IsFinite(labelWidthMm) || !double.IsFinite(labelHeightMm) ||
+                viewportWidth <= 1 || viewportHeight <= 1 || labelWidthMm <= 0 || labelHeightMm <= 0)
             {
                 return (double.NaN, double.NaN, 1.0);
             }
@@ -2029,7 +2163,11 @@ namespace AutoLabel.Desktop
             var baseW = labelWidthMm * DipPerMm;
             var baseH = labelHeightMm * DipPerMm;
             var fitScale = Math.Min(availableW / baseW, availableH / baseH);
-            fitScale = Math.Max(MinCanvasZoom, Math.Min(MaxCanvasZoom, fitScale));
+            if (!double.IsFinite(fitScale) || fitScale <= 0)
+            {
+                return (double.NaN, double.NaN, 1.0);
+            }
+            fitScale = Math.Max(MinCanvasZoom, fitScale);
 
             return (Math.Round(baseW * fitScale, 1), Math.Round(baseH * fitScale, 1), fitScale);
         }
@@ -2148,7 +2286,7 @@ namespace AutoLabel.Desktop
         {
             if (!_isDesignMode) return;
             var current = GetEffectiveCurrentZoomFactor();
-            var next = Math.Floor((current + 1e-6) / CanvasZoomStep) * CanvasZoomStep + CanvasZoomStep;
+            var next = CanvasMeasurementRulerService.ComputeZoomInTarget(current);
             ApplyCanvasZoom(next);
         }
 
@@ -2156,7 +2294,7 @@ namespace AutoLabel.Desktop
         {
             if (!_isDesignMode) return;
             var current = GetEffectiveCurrentZoomFactor();
-            var next = Math.Ceiling((current - 1e-6) / CanvasZoomStep) * CanvasZoomStep - CanvasZoomStep;
+            var next = CanvasMeasurementRulerService.ComputeZoomOutTarget(current);
             ApplyCanvasZoom(next);
         }
 
@@ -2344,36 +2482,35 @@ namespace AutoLabel.Desktop
                 Stroke = edgeBrush, StrokeThickness = 1
             });
 
-            var pxPerMmX = surfaceW / widthMm;
-            var maxX = (int)Math.Floor(widthMm);
-            var stepX = pxPerMmX < 1.8 ? 5 : 1;
-            var labelStepX = pxPerMmX < 1.8 ? 20 : (pxPerMmX >= 8.0 ? 5 : 10);
-            for (var mm = 0; mm <= maxX; mm += stepX)
+            var topTicks = CanvasMeasurementRulerService.ComputeVisibleRulerTicks(
+                originX,
+                surfaceW,
+                widthMm,
+                rulerW,
+                overscanPx: 32.0);
+            TopRulerTickCountForTest = topTicks.Ticks.Count;
+            TopRulerMinorStepMmForTest = topTicks.MinorStepMm;
+            var maxX = Math.Floor(widthMm);
+            foreach (var tick in topTicks.Ticks)
             {
-                var px = originX + (mm / widthMm) * surfaceW;
-                if (px < -32 || px > rulerW + 32) continue;
-
-                var isMajor = mm % labelStepX == 0;
-                var isMid = mm % 5 == 0;
-                var tickH = isMajor ? 9 : (isMid ? 6 : 3.5);
+                var tickH = tick.IsMajor ? 9 : (tick.IsMid ? 6 : 3.5);
                 DesignerTopRuler.Children.Add(new System.Windows.Shapes.Line
                 {
-                    X1 = px, X2 = px, Y1 = 21 - tickH, Y2 = 21,
-                    Stroke = tickBrush, StrokeThickness = isMajor ? 1 : 0.7
+                    X1 = tick.PixelPosition, X2 = tick.PixelPosition, Y1 = 21 - tickH, Y2 = 21,
+                    Stroke = tickBrush, StrokeThickness = tick.IsMajor ? 1 : 0.7
                 });
 
-                if (isMajor)
+                if (tick.IsMajor && tick.Label != null)
                 {
-                    var text = mm.ToString(CultureInfo.InvariantCulture);
                     var lbl = new TextBlock
                     {
-                        Text = text,
+                        Text = tick.Label,
                         FontSize = 8.5,
                         Foreground = labelBrush
                     };
-                    var leftPos = (mm == maxX && surfaceW >= 40)
-                        ? px - Math.Max(12, text.Length * 5.2) - 2
-                        : px + 2;
+                    var leftPos = (Math.Abs(tick.Mm - maxX) < 1e-4 && surfaceW >= 40)
+                        ? tick.PixelPosition - Math.Max(12, tick.Label.Length * 5.2) - 2
+                        : tick.PixelPosition + 2;
                     Canvas.SetLeft(lbl, leftPos);
                     Canvas.SetTop(lbl, 1);
                     DesignerTopRuler.Children.Add(lbl);
@@ -2402,33 +2539,33 @@ namespace AutoLabel.Desktop
                 Stroke = edgeBrush, StrokeThickness = 1
             });
 
-            var pxPerMmY = surfaceH / heightMm;
-            var maxY = (int)Math.Floor(heightMm);
-            var stepY = pxPerMmY < 1.8 ? 5 : 1;
-            var labelStepY = pxPerMmY < 1.8 ? 20 : (pxPerMmY >= 8.0 ? 5 : 10);
-            for (var mm = 0; mm <= maxY; mm += stepY)
+            var leftTicks = CanvasMeasurementRulerService.ComputeVisibleRulerTicks(
+                originY,
+                surfaceH,
+                heightMm,
+                rulerH,
+                overscanPx: 24.0);
+            LeftRulerTickCountForTest = leftTicks.Ticks.Count;
+            LeftRulerMinorStepMmForTest = leftTicks.MinorStepMm;
+            var maxY = Math.Floor(heightMm);
+            foreach (var tick in leftTicks.Ticks)
             {
-                var py = originY + (mm / heightMm) * surfaceH;
-                if (py < -24 || py > rulerH + 24) continue;
-
-                var isMajor = mm % labelStepY == 0;
-                var isMid = mm % 5 == 0;
-                var tickW = isMajor ? 9 : (isMid ? 6 : 3.5);
+                var tickW = tick.IsMajor ? 9 : (tick.IsMid ? 6 : 3.5);
                 DesignerLeftRuler.Children.Add(new System.Windows.Shapes.Line
                 {
-                    X1 = 25 - tickW, X2 = 25, Y1 = py, Y2 = py,
-                    Stroke = tickBrush, StrokeThickness = isMajor ? 1 : 0.7
+                    X1 = 25 - tickW, X2 = 25, Y1 = tick.PixelPosition, Y2 = tick.PixelPosition,
+                    Stroke = tickBrush, StrokeThickness = tick.IsMajor ? 1 : 0.7
                 });
 
-                if (isMajor)
+                if (tick.IsMajor && tick.Label != null)
                 {
                     var lbl = new TextBlock
                     {
-                        Text = mm.ToString(CultureInfo.InvariantCulture),
+                        Text = tick.Label,
                         FontSize = 8.5,
                         Foreground = labelBrush
                     };
-                    var topPos = (mm == maxY && surfaceH >= 40) ? py - 11 : py + 1;
+                    var topPos = (Math.Abs(tick.Mm - maxY) < 1e-4 && surfaceH >= 40) ? tick.PixelPosition - 11 : tick.PixelPosition + 1;
                     Canvas.SetLeft(lbl, 2);
                     Canvas.SetTop(lbl, topPos);
                     DesignerLeftRuler.Children.Add(lbl);
@@ -2482,9 +2619,75 @@ namespace AutoLabel.Desktop
             DesignerLeftRulerSelectionBar.Visibility = Visibility.Visible;
         }
 
+        private void RefreshDesignerPageShapeGuide()
+        {
+            if (DesignerPageShapeGuideOverlay == null) return;
+            DesignerPageShapeGuideOverlay.Children.Clear();
+            if (!_isDesignMode || _currentLoaded == null)
+            {
+                DesignerPageShapeGuideOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var page = _currentLoaded.Template.Page;
+            if (page.LabelShape == LabelPageShape.Rectangle)
+            {
+                DesignerPageShapeGuideOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var w = DesignerCanvasImage.ActualWidth;
+            var h = DesignerCanvasImage.ActualHeight;
+            if (w <= 0 || h <= 0 || page.LabelWidthMm <= 0 || page.LabelHeightMm <= 0)
+            {
+                DesignerPageShapeGuideOverlay.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            DesignerPageShapeGuideOverlay.Visibility = Visibility.Visible;
+            var guideStroke = new SolidColorBrush(Color.FromArgb(165, 0, 102, 204));
+            var dash = new DoubleCollection { 4, 3 };
+
+            if (page.LabelShape == LabelPageShape.Ellipse)
+            {
+                var ellipse = new System.Windows.Shapes.Ellipse
+                {
+                    Width = w,
+                    Height = h,
+                    Stroke = guideStroke,
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = dash,
+                    Fill = Brushes.Transparent
+                };
+                Canvas.SetLeft(ellipse, 0);
+                Canvas.SetTop(ellipse, 0);
+                DesignerPageShapeGuideOverlay.Children.Add(ellipse);
+            }
+            else if (page.LabelShape == LabelPageShape.RoundedRectangle)
+            {
+                var rx = Math.Min(w / 2.0, (page.CornerRadiusMm / page.LabelWidthMm) * w);
+                var ry = Math.Min(h / 2.0, (page.CornerRadiusMm / page.LabelHeightMm) * h);
+                var rect = new System.Windows.Shapes.Rectangle
+                {
+                    Width = w,
+                    Height = h,
+                    RadiusX = Math.Max(0, rx),
+                    RadiusY = Math.Max(0, ry),
+                    Stroke = guideStroke,
+                    StrokeThickness = 1.2,
+                    StrokeDashArray = dash,
+                    Fill = Brushes.Transparent
+                };
+                Canvas.SetLeft(rect, 0);
+                Canvas.SetTop(rect, 0);
+                DesignerPageShapeGuideOverlay.Children.Add(rect);
+            }
+        }
+
         private void RefreshDesignerGridOverlay()
         {
             RefreshReferenceUnderlayUi();
+            RefreshDesignerPageShapeGuide();
             if (DesignerGridOverlay == null) return;
 
             var show = _isDesignMode && _currentLoaded != null && _canvasInteraction.SnapOptions.ShowGrid;
@@ -2535,6 +2738,9 @@ namespace AutoLabel.Desktop
             ResizeHandleBottom.Visibility = Visibility.Collapsed;
             ResizeHandleBottomLeft.Visibility = Visibility.Collapsed;
             ResizeHandleLeft.Visibility = Visibility.Collapsed;
+            SelectedLineHighlight.Visibility = Visibility.Collapsed;
+            ResizeHandleLineStart.Visibility = Visibility.Collapsed;
+            ResizeHandleLineEnd.Visibility = Visibility.Collapsed;
         }
 
         private static void PositionResizeHandle(
@@ -2560,6 +2766,7 @@ namespace AutoLabel.Desktop
             ResizeHandle.TopRight or ResizeHandle.BottomLeft => Cursors.SizeNESW,
             ResizeHandle.Top or ResizeHandle.Bottom => Cursors.SizeNS,
             ResizeHandle.Left or ResizeHandle.Right => Cursors.SizeWE,
+            ResizeHandle.LineStart or ResizeHandle.LineEnd => Cursors.Cross,
             _ => Cursors.Arrow
         };
 
@@ -2697,10 +2904,17 @@ namespace AutoLabel.Desktop
                 plan.LenientElementResolution = true;
 
                 var previewDpi = ComputePreviewRenderDpi();
+                var projected = GlobalDataSourceResolver.Project(_currentLoaded.Template, _currentLoaded.RuntimeState, _globalDataSourceDoc);
+                var effectiveTemplate = projected.EffectiveTemplate;
+                var effectiveRuntime = projected.EffectiveRuntimeState;
+                if (projected.MissingReferences.Count > 0)
+                {
+                    StatusBarText.Text = $"提示：模板引用了 {projected.MissingReferences.Count} 处本机缺失的全局数据源，可在左侧数据源面板双击修复或导入。";
+                }
 
-                var first = _expander.Expand(_currentLoaded.Template, _currentLoaded.RuntimeState, plan, _clock).First();
+                var first = _expander.Expand(effectiveTemplate, effectiveRuntime, plan, _clock).First();
                 LastPreviewLabelDataForTest = first;
-                using var skBitmap = _renderer.RenderLabel(_currentLoaded.Template, first, _currentLoaded.Assets, new AutoLabel.Rendering.RenderOptions
+                using var skBitmap = _renderer.RenderLabel(effectiveTemplate, first, _currentLoaded.Assets, new AutoLabel.Rendering.RenderOptions
                 {
                     Dpi = previewDpi,
                     Mode = RenderMode.Preview,
@@ -2992,6 +3206,118 @@ namespace AutoLabel.Desktop
         }
 
         internal LabelTemplate? CurrentTemplateForTest => _currentLoaded?.Template;
+
+        internal void LoadTemplateForTest(LoadedTemplate loaded, string? filePath = null)
+        {
+            _currentLoaded = loaded ?? throw new ArgumentNullException(nameof(loaded));
+            _currentFilePath = filePath;
+            _loadedDesignFingerprint = DesignerTemplateSaveService.ComputeDesignFingerprint(loaded.Template, loaded.Assets);
+            BindLoadedTemplateToUi();
+        }
+
+        private static string[]? TryExtractFileDropPaths(IDataObject? data)
+        {
+            if (data == null || !data.GetDataPresent(DataFormats.FileDrop))
+            {
+                return null;
+            }
+
+            return data.GetData(DataFormats.FileDrop) as string[];
+        }
+
+        internal DragDropEffects EvaluateWindowDragOverForTest(IEnumerable<string>? paths)
+        {
+            return TemplateFileDropService.HasTemplateFiles(paths)
+                ? DragDropEffects.Copy
+                : DragDropEffects.None;
+        }
+
+        private void OnWindowPreviewDragOver(object sender, DragEventArgs e)
+        {
+            var files = TryExtractFileDropPaths(e.Data);
+            if (TemplateFileDropService.HasTemplateFiles(files))
+            {
+                e.Effects = DragDropEffects.Copy;
+                e.Handled = true;
+            }
+        }
+
+        private void OnWindowDragOver(object sender, DragEventArgs e)
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        private async void OnWindowPreviewDrop(object sender, DragEventArgs e)
+        {
+            var files = TryExtractFileDropPaths(e.Data);
+            if (!TemplateFileDropService.HasTemplateFiles(files))
+            {
+                return;
+            }
+
+            e.Handled = true;
+            try
+            {
+                await OpenDroppedTemplateFilesAsync(files);
+            }
+            catch (Exception ex)
+            {
+                HandleGlobalUiException(ex);
+            }
+        }
+
+        private void OnWindowDrop(object sender, DragEventArgs e)
+        {
+            e.Handled = true;
+        }
+
+        internal async System.Threading.Tasks.Task<int> OpenDroppedTemplateFilesAsync(IEnumerable<string>? rawPaths)
+        {
+            if (_isProcessingTemplateDrop)
+            {
+                return 0;
+            }
+
+            var templatePaths = TemplateFileDropService.ExtractTemplateFiles(rawPaths);
+            if (templatePaths.Count == 0)
+            {
+                return 0;
+            }
+
+            _isProcessingTemplateDrop = true;
+            DroppedTemplateOpenInvocationCountForTest++;
+            var openedOrActivatedCount = 0;
+            try
+            {
+                foreach (var filePath in templatePaths)
+                {
+                    EnsureInitialTabRegistered();
+                    var existingIndex = _openTabs.FindIndex(t =>
+                        TemplateFileDropService.PathsEqual(t.FilePath, filePath));
+                    if (existingIndex >= 0)
+                    {
+                        if (SwitchToTab(existingIndex))
+                        {
+                            StatusBarText.Text = $"已切换模板：{_openTabs[existingIndex].DisplayTitle}";
+                            openedOrActivatedCount++;
+                        }
+                        continue;
+                    }
+
+                    if (await OpenTemplateFileAsync(filePath))
+                    {
+                        openedOrActivatedCount++;
+                    }
+                }
+            }
+            finally
+            {
+                _isProcessingTemplateDrop = false;
+            }
+
+            return openedOrActivatedCount;
+        }
 
         internal async System.Threading.Tasks.Task<bool> OpenTemplateFileAsync(string filePath)
         {
@@ -3469,6 +3795,10 @@ namespace AutoLabel.Desktop
             }
 
             _isDesignMode = designMode;
+            if (!designMode)
+            {
+                ExitMeasureTool(updateStatus: false);
+            }
             DailyPrintPanel.Visibility = designMode ? Visibility.Collapsed : Visibility.Visible;
             DesignerPanel.Visibility = designMode ? Visibility.Visible : Visibility.Collapsed;
 
@@ -3489,6 +3819,8 @@ namespace AutoLabel.Desktop
             if (TitleBarDividerConfig != null) TitleBarDividerConfig.Visibility = vis;
 
             NewTemplateBtn.Visibility = vis;
+            if (QuickNewTemplateBtn != null) QuickNewTemplateBtn.Visibility = vis;
+            if (QuickBtwConvertBtn != null) QuickBtwConvertBtn.Visibility = vis;
             SaveTemplateBtn.Visibility = vis;
             SaveAsBtn.Visibility = vis;
             PageSetupBtn.Visibility = vis;
@@ -3748,6 +4080,26 @@ namespace AutoLabel.Desktop
             }
         }
 
+        internal AppVersionSnapshot VersionSnapshotForTest => _versionSnapshot;
+        internal Action<AboutVersionDialog, Window>? ShowAboutVersionDialogOverride { get; set; }
+
+        private void OnOpenAboutVersionClick(object sender, RoutedEventArgs e)
+        {
+            if (ShowAboutVersionDialogOverride != null)
+            {
+                var overrideDlg = new AboutVersionDialog(_versionSnapshot);
+                if (new System.Windows.Interop.WindowInteropHelper(this).Handle != IntPtr.Zero)
+                {
+                    overrideDlg.Owner = this;
+                }
+                ShowAboutVersionDialogOverride(overrideDlg, this);
+                return;
+            }
+            if (_suppressModalDialogs) return;
+            var dlg = new AboutVersionDialog(_versionSnapshot) { Owner = this };
+            dlg.ShowDialog();
+        }
+
         private void CancelPendingInlineTextEdit()
         {
             _pendingInlineEditCandidateIndex = -1;
@@ -3787,7 +4139,14 @@ namespace AutoLabel.Desktop
         }
 
         internal bool HandleCanvasMouseDownForTest(CanvasPoint pos, CanvasSize surfaceSize, bool isCtrlPressed)
-            => HandleCanvasLeftClick(pos, surfaceSize, clickCount: 1, isCtrlPressed: isCtrlPressed, captureMouse: false);
+        {
+            var handled = HandleCanvasLeftClick(pos, surfaceSize, clickCount: 1, isCtrlPressed: isCtrlPressed, captureMouse: false);
+            if (handled && _isDragDrawing)
+            {
+                return TryCompleteDragDraw(pos, surfaceSize, isShiftPressed: false, isAltPressed: false);
+            }
+            return handled;
+        }
 
         internal bool HandleCanvasLeftClickForTest(CanvasPoint pos, CanvasSize surfaceSize, int clickCount, bool isCtrlPressed = false)
             => HandleCanvasLeftClick(pos, surfaceSize, clickCount, isCtrlPressed, captureMouse: false);
@@ -3838,6 +4197,11 @@ namespace AutoLabel.Desktop
                 if (!DesignerCanvasInteractionController.IsPointWithinCanvas(pos, surfaceSize))
                 {
                     return false;
+                }
+
+                if (SupportsDragDraw(_pendingPlacementTool))
+                {
+                    return TryBeginDragDraw(pos, surfaceSize, captureMouse);
                 }
 
                 return PlacePendingElementAtCanvasPoint(pos, surfaceSize);
@@ -3937,15 +4301,55 @@ namespace AutoLabel.Desktop
                 _suppressNextPlacementDoubleClick = false;
             }
 
+            if (TryHandleMeasureToolLeftDown(pos, surfaceSize, captureMouse))
+            {
+                return true;
+            }
+
             if (_pendingPlacementTool == CanvasPlacementTool.None && clickCount == 2 && !isCtrlPressed)
             {
                 if (HandleCanvasDoubleClick(pos, surfaceSize) >= 0)
                 {
                     return true;
                 }
+
+                // BarTender-style: double-clicking blank canvas space opens Page Setup & Print Offset dialog
+                OpenPageSetupDialog();
+                return true;
             }
 
             return HandleCanvasMouseDown(pos, surfaceSize, isCtrlPressed, captureMouse);
+        }
+
+        private void OnDesignerCanvasScrollViewerMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.Handled || e.ClickCount != 2) return;
+            if (!_isDesignMode || _currentLoaded == null) return;
+            if (_pendingPlacementTool != CanvasPlacementTool.None || _isMeasureToolActive) return;
+            if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control) return;
+
+            // Ignore double-clicks originating from scrollbars
+            if (e.OriginalSource is DependencyObject dep)
+            {
+                DependencyObject? cur = dep;
+                while (cur != null && !ReferenceEquals(cur, DesignerCanvasScrollViewer))
+                {
+                    if (cur is System.Windows.Controls.Primitives.ScrollBar)
+                    {
+                        return;
+                    }
+                    cur = VisualTreeHelper.GetParent(cur);
+                }
+            }
+
+            CancelPendingInlineTextEdit();
+            if (_inlineEditingElementIndex >= 0)
+            {
+                CommitInlineTextEdit();
+            }
+
+            OpenPageSetupDialog();
+            e.Handled = true;
         }
 
         private void OnDesignerCanvasMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -3974,6 +4378,12 @@ namespace AutoLabel.Desktop
         private int HandleCanvasRightClick(CanvasPoint pos, CanvasSize surfaceSize)
         {
             if (!_isDesignMode || _currentLoaded == null) return -1;
+            if (_isMeasureToolActive)
+            {
+                ExitMeasureTool(updateStatus: true);
+                _suppressNextCanvasContextMenu = true;
+                return -1;
+            }
             if (_pendingPlacementTool != CanvasPlacementTool.None)
             {
                 CancelPendingPlacement(updateStatus: true);
@@ -4010,7 +4420,7 @@ namespace AutoLabel.Desktop
             DesignerCanvasSurface.Focus();
             var surfaceSize = new CanvasSize(DesignerCanvasImage.ActualWidth, DesignerCanvasImage.ActualHeight);
             var pos = e.GetPosition(DesignerCanvasImage);
-            var wasPlacing = _pendingPlacementTool != CanvasPlacementTool.None;
+            var wasPlacing = _pendingPlacementTool != CanvasPlacementTool.None || _isMeasureToolActive;
             HandleCanvasRightClick(new CanvasPoint(pos.X, pos.Y), surfaceSize);
             if (wasPlacing)
             {
@@ -4020,7 +4430,7 @@ namespace AutoLabel.Desktop
 
         private void OnDesignerCanvasContextMenuOpening(object sender, ContextMenuEventArgs e)
         {
-            if (_suppressNextCanvasContextMenu || _pendingPlacementTool != CanvasPlacementTool.None)
+            if (_suppressNextCanvasContextMenu || _pendingPlacementTool != CanvasPlacementTool.None || _isMeasureToolActive)
             {
                 _suppressNextCanvasContextMenu = false;
                 e.Handled = true;
@@ -4052,6 +4462,14 @@ namespace AutoLabel.Desktop
             if (!_isDesignMode || _currentLoaded == null)
             {
                 DesignerCanvasSurface.Cursor = Cursors.Arrow;
+                return;
+            }
+
+            if (_isMeasureToolActive)
+            {
+                DesignerCanvasSurface.Cursor = DesignerCanvasInteractionController.IsPointWithinCanvas(pos, surfaceSize)
+                    ? Cursors.Cross
+                    : Cursors.Arrow;
                 return;
             }
 
@@ -4136,7 +4554,8 @@ namespace AutoLabel.Desktop
                 sampleManualValues: _currentLoaded.RuntimeState.LastManualValues,
                 runtimeState: _currentLoaded.RuntimeState,
                 onRuntimeStateChanged: RefreshSerialDisplayFromRuntimeState,
-                onResetSerialProgress: ResetSerialProgressForField);
+                onResetSerialProgress: ResetSerialProgressForField,
+                globalDataSources: _globalDataSourceDoc);
         }
 
         private (bool Success, string? ErrorMessage) ResetSerialProgressForField(string fieldId)
@@ -4213,6 +4632,21 @@ namespace AutoLabel.Desktop
             var surfaceSize = new CanvasSize(DesignerCanvasImage.ActualWidth, DesignerCanvasImage.ActualHeight);
             var pos = e.GetPosition(DesignerCanvasImage);
 
+            if (_isDraggingMeasureRuler)
+            {
+                var lockAxis = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+                TryHandleMeasureToolMouseMove(new CanvasPoint(pos.X, pos.Y), surfaceSize, lockAxis);
+                return;
+            }
+
+            if (_isDragDrawing)
+            {
+                var isShift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+                var isAlt = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
+                TryUpdateDragDraw(new CanvasPoint(pos.X, pos.Y), surfaceSize, isShift, isAlt);
+                return;
+            }
+
             if (!_canvasInteraction.IsInteracting)
             {
                 UpdateDesignerCanvasHoverCursor(new CanvasPoint(pos.X, pos.Y), surfaceSize);
@@ -4223,7 +4657,8 @@ namespace AutoLabel.Desktop
                 _currentLoaded.Template,
                 _isDesignMode,
                 new CanvasPoint(pos.X, pos.Y),
-                surfaceSize);
+                surfaceSize,
+                isShiftPressed: (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift);
 
             if (move.Moved)
             {
@@ -4240,12 +4675,38 @@ namespace AutoLabel.Desktop
         private void OnDesignerCanvasMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
             if (!_isDesignMode) return;
+            if (TryHandleMeasureToolLeftUp())
+            {
+                e.Handled = true;
+                return;
+            }
+            if (_isDragDrawing)
+            {
+                var surfaceSize = new CanvasSize(DesignerCanvasImage.ActualWidth, DesignerCanvasImage.ActualHeight);
+                var pos = e.GetPosition(DesignerCanvasImage);
+                var isShift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
+                var isAlt = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
+                TryCompleteDragDraw(new CanvasPoint(pos.X, pos.Y), surfaceSize, isShift, isAlt);
+                e.Handled = true;
+                return;
+            }
             CompleteCanvasDrag();
             e.Handled = true;
         }
 
         private void OnDesignerCanvasLostMouseCapture(object sender, MouseEventArgs e)
         {
+            if (_isDraggingMeasureRuler)
+            {
+                TryHandleMeasureToolLeftUp();
+                return;
+            }
+            if (_isDragDrawing)
+            {
+                CancelDragDraw(updateStatus: true);
+                CancelPendingPlacement(updateStatus: false);
+                return;
+            }
             if (_isDesignMode && _canvasInteraction.IsInteracting)
             {
                 CompleteCanvasDrag();
@@ -4473,10 +4934,26 @@ namespace AutoLabel.Desktop
 
             try
             {
-                var expanded = _expander.Expand(_currentLoaded.Template, _currentLoaded.RuntimeState, validated.Plan, _clock).ToList();
+                ReloadGlobalDataSources();
+                var projected = GlobalDataSourceResolver.Project(_currentLoaded.Template, _currentLoaded.RuntimeState, _globalDataSourceDoc);
+                if (projected.MissingReferences.Count > 0)
+                {
+                    var missIssues = GlobalDataSourceResolver.BuildMissingValidationIssues(projected.MissingReferences);
+                    var safeMsg = DailyPrintWorkbenchService.SanitizeErrorMessage(missIssues[0].ErrorCode, missIssues[0].Message);
+                    ShowNotification(safeMsg, $"无法预览 ({missIssues[0].ErrorCode})", MessageBoxImage.Warning);
+                    StatusBarText.Text = $"无法预览（{missIssues[0].ErrorCode}）：{safeMsg}";
+                    return;
+                }
+
+                var expanded = _expander.Expand(projected.EffectiveTemplate, projected.EffectiveRuntimeState, validated.Plan, _clock).ToList();
                 PreviewDialogAttemptCountForTest++;
                 if (_suppressModalDialogs) return;
-                var win = new SerialPreviewWindow(_currentLoaded.Template, expanded, _currentLoaded.Assets, _renderer) { Owner = this };
+                var win = new SerialPreviewWindow(
+                    projected.EffectiveTemplate,
+                    expanded,
+                    _currentLoaded.Assets,
+                    _renderer,
+                    QuerySelectedPrinterMediaSafely()) { Owner = this };
                 win.ShowDialog();
             }
             catch (AutoLabelException ex)
@@ -4501,12 +4978,16 @@ namespace AutoLabel.Desktop
                              _loadedDesignFingerprint,
                              StringComparison.Ordinal));
                     var initialCopies = int.TryParse(FixedQtyBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var c) && c > 0 ? c : 1;
-                    // Always re-query live installed Windows printers when clicking Print so newly connected/installed printers appear immediately
-                    var installedPrinters = RefreshInstalledPrintersPreservingSelection();
+                    // Pass cached printer list so the print dialog opens immediately; live printer list and driver status refresh asynchronously inside the dialog.
+                    var cachedPrinters = PrinterCombo.Items.Cast<object>()
+                        .Select(item => item?.ToString())
+                        .Where(p => !string.IsNullOrWhiteSpace(p))
+                        .Select(p => p!)
+                        .ToList();
 
                     var dlg = new PrintOptionsDialog(
                         _currentLoaded.Template,
-                        installedPrinters,
+                        cachedPrinters,
                         PrinterCombo.SelectedItem as string,
                         initialCopies,
                         isUnsaved,
@@ -4519,9 +5000,11 @@ namespace AutoLabel.Desktop
 
                     if (dlg.ShowDialog() != true)
                     {
+                        SyncMainWindowPrinterList(dlg.LatestPrinters, dlg.HasRefreshedPrinters);
                         return;
                     }
 
+                    SyncMainWindowPrinterList(dlg.LatestPrinters, dlg.HasRefreshedPrinters);
                     ApplyDesignPrintDialogSelection(dlg.SelectedPrinter, dlg.SelectedCopies);
                 }
 
@@ -4530,6 +5013,57 @@ namespace AutoLabel.Desktop
             catch (Exception ex)
             {
                 HandleUnexpectedPrintEntryException(ex);
+            }
+        }
+
+        internal void SyncMainWindowPrinterListForTest(IReadOnlyList<string>? latestPrinters, bool hasRefreshedPrinters)
+            => SyncMainWindowPrinterList(latestPrinters, hasRefreshedPrinters);
+
+        private void SyncMainWindowPrinterList(IReadOnlyList<string>? latestPrinters, bool hasRefreshedPrinters)
+        {
+            if (!hasRefreshedPrinters) return;
+
+            var normalized = (latestPrinters ?? Array.Empty<string>())
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var existing = PrinterCombo.Items.Cast<object>()
+                .Select(item => item?.ToString() ?? string.Empty)
+                .ToList();
+            if (existing.Count == normalized.Count &&
+                existing.SequenceEqual(normalized, StringComparer.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            var previousSelected = PrinterCombo.SelectedItem as string;
+            _isBindingTemplate = true;
+            try
+            {
+                PrinterCombo.Items.Clear();
+                foreach (var printer in normalized)
+                {
+                    PrinterCombo.Items.Add(printer);
+                }
+
+                if (!string.IsNullOrWhiteSpace(previousSelected) &&
+                    normalized.Any(p => string.Equals(p, previousSelected, StringComparison.OrdinalIgnoreCase)))
+                {
+                    PrinterCombo.SelectedItem = normalized.First(p => string.Equals(p, previousSelected, StringComparison.OrdinalIgnoreCase));
+                }
+                else if (PrinterCombo.Items.Count > 0)
+                {
+                    PrinterCombo.SelectedIndex = 0;
+                }
+                else
+                {
+                    PrinterCombo.SelectedIndex = -1;
+                }
+            }
+            finally
+            {
+                _isBindingTemplate = false;
             }
         }
 
@@ -4696,14 +5230,24 @@ namespace AutoLabel.Desktop
                 PrintPipelineResult result;
                 try
                 {
+                    var effectiveGlobalStorePath = !string.IsNullOrWhiteSpace(_globalDataSourceStorePath)
+                        ? _globalDataSourceStorePath
+                        : _configService.Load().GlobalDataSourceStorePath;
                     result = await _pipeline.ExecuteAsync(new PrintPipelineRequest
                     {
                         TemplatePath = useInMemoryDesignDraft ? string.Empty : templatePath,
                         InMemoryTemplate = useInMemoryDesignDraft ? _currentLoaded : null,
+                        GlobalDataSourceStorePath = effectiveGlobalStorePath,
+                        InMemoryGlobalDataSources = useInMemoryDesignDraft ? _globalDataSourceDoc : null,
                         PrinterName = printerName,
                         Plan = validated.Plan,
                         PersistManualInputs = !useInMemoryDesignDraft
                     }, ct);
+                    if (result.Submitted || result.SerialProgressPersisted)
+                    {
+                        ReloadGlobalDataSources();
+                        RefreshDataSourcesList();
+                    }
                 }
                 catch (OperationCanceledException ex)
                 {
@@ -5114,17 +5658,36 @@ namespace AutoLabel.Desktop
                 templateDisplayName,
                 queryDriverMedia: () =>
                 {
-                    var printerName = PrinterCombo.SelectedItem as string;
-                    return !string.IsNullOrWhiteSpace(printerName)
-                        ? _backend.QueryPrinterMedia(printerName)
-                        : new PrinterMediaInfo { PrinterName = string.Empty, IsAvailable = false, PaperSizeAvailable = false };
+                    var printerName = PrinterCombo.SelectedItem as string ?? string.Empty;
+                    return QuerySelectedPrinterMediaSafely()
+                        ?? new PrinterMediaInfo { PrinterName = printerName, IsAvailable = false, PaperSizeAvailable = false };
                 },
                 openPrinterPreferencesAction: () =>
                 {
                     var printerName = PrinterCombo.SelectedItem as string ?? string.Empty;
                     OpenPrinterPreferencesSafe(printerName);
                 },
-                suppressModalDialogs: _suppressModalDialogs);
+                suppressModalDialogs: _suppressModalDialogs,
+                configService: _configService,
+                templateElements: _currentLoaded.Template.Elements);
+        }
+
+        private PrinterMediaInfo? QuerySelectedPrinterMediaSafely()
+        {
+            try
+            {
+                var printerName = PrinterCombo.SelectedItem as string;
+                if (string.IsNullOrWhiteSpace(printerName))
+                {
+                    return null;
+                }
+
+                return _backend.QueryPrinterMedia(printerName);
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private bool ApplyPageSetup(PageSetup page, PrintOffset offset)
@@ -5145,11 +5708,19 @@ namespace AutoLabel.Desktop
             _currentLoaded.Template.Page = validated.Page;
             _currentLoaded.Template.CalibrationOffset = validated.Offset;
             BindLoadedTemplateToUi();
-            StatusBarText.Text = $"已更新页面设置：单张 {validated.Page.LabelWidthMm:0.##}×{validated.Page.LabelHeightMm:0.##} mm，{validated.Page.Columns} 列（整排 {validated.Page.TotalRowWidthMm:0.##} mm），偏移 X:{validated.Offset.OffsetXMm:+0.##;-0.##;0} Y:{validated.Offset.OffsetYMm:+0.##;-0.##;0} mm（元素坐标不变）。";
+            var updatedPaperSummary = validated.Page.HasNonZeroMargins
+                ? $"纸张 {validated.Page.TotalPaperWidthMm:0.##}×{validated.Page.TotalPaperHeightMm:0.##} mm"
+                : $"整排 {validated.Page.TotalRowWidthMm:0.##} mm";
+            StatusBarText.Text = $"已更新页面设置：单张 {validated.Page.LabelWidthMm:0.##}×{validated.Page.LabelHeightMm:0.##} mm，{validated.Page.Columns} 列（{updatedPaperSummary}），偏移 X:{validated.Offset.OffsetXMm:+0.##;-0.##;0} Y:{validated.Offset.OffsetYMm:+0.##;-0.##;0} mm（元素坐标不变）。";
             return true;
         }
 
         private void OnPageSetupClick(object sender, RoutedEventArgs e)
+        {
+            OpenPageSetupDialog();
+        }
+
+        private void OpenPageSetupDialog()
         {
             if (!_isDesignMode || _currentLoaded == null) return;
             PageSetupOpenAttemptCountForTest++;
@@ -5245,26 +5816,53 @@ namespace AutoLabel.Desktop
 
         private void OnDataSourcesListMouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
-            if (!_isDesignMode || _currentLoaded == null) return;
+            if (!_isDesignMode) return;
             var idx = DataSourcesList.SelectedIndex;
-            var fieldId = (idx >= 0 && idx < _currentLoaded.Template.Fields.Count)
-                ? _currentLoaded.Template.Fields[idx].Id
-                : null;
-            OpenFieldManagerDialog(fieldId);
+            if (idx >= 0 && idx < _dataSourceListEntries.Count)
+            {
+                var entry = _dataSourceListEntries[idx];
+                if (entry.IsMissing)
+                {
+                    HandleMissingGlobalDataSourceRecovery(entry.Id, entry.SnapshotName);
+                    e.Handled = true;
+                    return;
+                }
+
+                OpenFieldManagerDialog(entry.Id, initialSelectGlobal: entry.IsGlobal);
+                e.Handled = true;
+                return;
+            }
+
+            OpenFieldManagerDialog(initialFieldId: null, initialSelectGlobal: _currentLoaded == null);
             e.Handled = true;
         }
 
         private void OnOpenFieldManagerClick(object sender, RoutedEventArgs e)
         {
-            OpenFieldManagerDialog(initialFieldId: null);
+            OpenFieldManagerDialog(initialFieldId: null, initialSelectGlobal: _currentLoaded == null);
         }
 
         internal Func<FieldManagementDialog, bool?>? FieldManagementDialogLauncherForTest { get; set; }
 
-        private void OpenFieldManagerDialog(string? initialFieldId)
+        internal void OpenGlobalDataSourceManagerForTest()
+            => OpenFieldManagerDialog(initialFieldId: null, initialSelectGlobal: true);
+
+        private void OpenFieldManagerDialog(string? initialFieldId, bool initialSelectGlobal = false)
         {
-            if (!_isDesignMode || _currentLoaded == null) return;
-            var dlg = new FieldManagementDialog(_currentLoaded.Template, _clock, _suppressModalDialogs, _currentLoaded.RuntimeState, initialFieldId);
+            if (!_isDesignMode) return;
+            var effectiveGlobalStorePath = !string.IsNullOrWhiteSpace(_globalDataSourceStorePath)
+                ? _globalDataSourceStorePath
+                : _configService.Load().GlobalDataSourceStorePath;
+
+            var dlg = new FieldManagementDialog(
+                _currentLoaded?.Template,
+                _clock,
+                _suppressModalDialogs,
+                _currentLoaded?.RuntimeState,
+                initialFieldId,
+                _globalDataSourceStore,
+                effectiveGlobalStorePath,
+                initialSelectGlobal);
             bool? dialogResult;
             if (FieldManagementDialogLauncherForTest != null)
             {
@@ -5277,14 +5875,182 @@ namespace AutoLabel.Desktop
             }
             if (dialogResult == true)
             {
-                if (ApplyFieldDefinitions(dlg.ResultFields) && _currentLoaded != null)
+                ReloadGlobalDataSources();
+                if (_currentLoaded != null)
                 {
-                    BindLoadedTemplateToUi();
+                    if (ApplyFieldDefinitions(dlg.ResultFields, dlg.PendingSegmentRewrites))
+                    {
+                        BindLoadedTemplateToUi();
+                    }
+                }
+                else
+                {
+                    RefreshDataSourcesList();
+                    StatusBarText.Text = $"已更新全局数据源库（共 {_globalDataSourceDoc.DataSources.Count} 项）。";
                 }
             }
         }
 
-        private bool ApplyFieldDefinitions(List<TemplateField> updatedFields)
+        private void HandleMissingGlobalDataSourceRecovery(string missingGlobalId, string? snapshotName)
+        {
+            if (_currentLoaded == null) return;
+            var displayName = !string.IsNullOrWhiteSpace(snapshotName) ? snapshotName! : missingGlobalId;
+            if (_suppressModalDialogs)
+            {
+                RecoverMissingGlobalDataSourceForTest(missingGlobalId, "recreate");
+                return;
+            }
+
+            var choice = MessageBox.Show(
+                this,
+                $"模板引用的全局数据源「{displayName}」在本机不存在。\n\n" +
+                "选择「是」：在本地补建同名全局数据源（保留原 ID，立即恢复全部引用）；\n" +
+                "选择「否」：将其转为当前标签本地数据源；\n" +
+                "选择「取消」：打开全局数据源管理弹窗进行导入。",
+                "修复缺失全局数据源",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+
+            if (choice == MessageBoxResult.Yes)
+            {
+                RecoverMissingGlobalDataSourceForTest(missingGlobalId, "recreate");
+            }
+            else if (choice == MessageBoxResult.No)
+            {
+                RecoverMissingGlobalDataSourceForTest(missingGlobalId, "convert_local");
+            }
+            else
+            {
+                OpenFieldManagerDialog(initialFieldId: null, initialSelectGlobal: true);
+            }
+        }
+
+        internal bool RecoverMissingGlobalDataSourceForTest(string missingGlobalId, string action, string? importFilePath = null)
+        {
+            if (!_isDesignMode || _currentLoaded == null || string.IsNullOrWhiteSpace(missingGlobalId)) return false;
+
+            var effectiveGlobalStorePath = !string.IsNullOrWhiteSpace(_globalDataSourceStorePath)
+                ? _globalDataSourceStorePath
+                : _configService.Load().GlobalDataSourceStorePath;
+
+            var missingRef = GlobalDataSourceResolver.FindMissingReferences(_currentLoaded.Template, _globalDataSourceDoc)
+                .FirstOrDefault(m => string.Equals(m.GlobalDataSourceId, missingGlobalId, StringComparison.Ordinal));
+            var baseName = !string.IsNullOrWhiteSpace(missingRef?.NameSnapshot) ? missingRef!.NameSnapshot! : $"全局数据源_{missingGlobalId.Substring(0, Math.Min(6, missingGlobalId.Length))}";
+
+            if (string.Equals(action, "import", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(importFilePath))
+            {
+                _globalDataSourceStore.ImportFromFileAsync(importFilePath!, new GlobalDataSourceImportOptions(), effectiveGlobalStorePath).GetAwaiter().GetResult();
+                ReloadGlobalDataSources();
+                RefreshDataSourcesList();
+                RefreshLivePreview();
+                return true;
+            }
+
+            if (string.Equals(action, "recreate", StringComparison.OrdinalIgnoreCase))
+            {
+                _globalDataSourceStore.UpdateAsync(doc =>
+                {
+                    if (!doc.DataSources.Any(f => string.Equals(f.Id, missingGlobalId, StringComparison.Ordinal)))
+                    {
+                        var uniqueName = baseName;
+                        var n = 2;
+                        while (doc.DataSources.Any(f => string.Equals(f.DisplayName, uniqueName, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            uniqueName = $"{baseName}_{n++}";
+                        }
+
+                        doc.DataSources.Add(new TemplateField
+                        {
+                            Id = missingGlobalId,
+                            DisplayName = uniqueName,
+                            SdkFieldName = uniqueName,
+                            SourceType = FieldSourceType.ManualInput,
+                            DefaultValue = string.Empty
+                        });
+                    }
+                    return doc;
+                }, effectiveGlobalStorePath).GetAwaiter().GetResult();
+
+                ReloadGlobalDataSources();
+                RefreshDataSourcesList();
+                RefreshLivePreview();
+                StatusBarText.Text = $"已在本地补建全局数据源「{baseName}」（保留原 ID），引用已恢复。";
+                return true;
+            }
+
+            if (string.Equals(action, "convert_local", StringComparison.OrdinalIgnoreCase))
+            {
+                _undoRedo.PushSnapshot(_currentLoaded.Template);
+                var localId = "f_" + Guid.NewGuid().ToString("N").Substring(0, 10);
+                var uniqueLocalName = baseName;
+                var n = 2;
+                while (_currentLoaded.Template.Fields.Any(f => string.Equals(f.DisplayName, uniqueLocalName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    uniqueLocalName = $"{baseName}_{n++}";
+                }
+
+                _currentLoaded.Template.Fields.Add(new TemplateField
+                {
+                    Id = localId,
+                    DisplayName = uniqueLocalName,
+                    SdkFieldName = uniqueLocalName,
+                    SourceType = FieldSourceType.ManualInput,
+                    DefaultValue = string.Empty
+                });
+
+                RewriteGlobalSegmentsToLocal(_currentLoaded.Template, missingGlobalId, localId);
+                BindLoadedTemplateToUi();
+                StatusBarText.Text = $"已将缺失全局数据源「{baseName}」转为当前标签本地数据源「{uniqueLocalName}」。";
+                return true;
+            }
+
+            return false;
+        }
+
+        private static void RewriteGlobalSegmentsToLocal(LabelTemplate template, string globalId, string localFieldId)
+        {
+            if (template.Elements == null) return;
+            foreach (var el in template.Elements)
+            {
+                var segs = SegmentValueResolver.GetSegments(el);
+                if (segs == null) continue;
+                foreach (var seg in segs)
+                {
+                    if (seg != null && seg.IsGlobalDataSourceReference && string.Equals(seg.Value, globalId, StringComparison.Ordinal))
+                    {
+                        seg.IsGlobalDataSourceReference = false;
+                        seg.GlobalDataSourceNameSnapshot = null;
+                        seg.IsFieldReference = true;
+                        seg.Value = localFieldId;
+                    }
+                }
+            }
+        }
+
+        private static void RewriteLocalSegmentsToGlobal(LabelTemplate template, string localFieldId, string globalId, string snapshotName)
+        {
+            if (template.Elements == null) return;
+            foreach (var el in template.Elements)
+            {
+                var segs = SegmentValueResolver.GetSegments(el);
+                if (segs == null) continue;
+                foreach (var seg in segs)
+                {
+                    if (seg != null && !seg.IsObjectReference && !seg.IsGlobalDataSourceReference && seg.IsFieldReference &&
+                        string.Equals(seg.Value, localFieldId, StringComparison.Ordinal))
+                    {
+                        seg.IsFieldReference = false;
+                        seg.IsGlobalDataSourceReference = true;
+                        seg.Value = globalId;
+                        seg.GlobalDataSourceNameSnapshot = snapshotName;
+                    }
+                }
+            }
+        }
+
+        private bool ApplyFieldDefinitions(
+            List<TemplateField> updatedFields,
+            IReadOnlyList<(bool ToGlobal, string FromId, string ToId, string SnapshotName)>? segmentRewrites = null)
         {
             if (!_isDesignMode || _currentLoaded == null || updatedFields == null) return false;
 
@@ -5300,8 +6066,22 @@ namespace AutoLabel.Desktop
 
             _undoRedo.PushSnapshot(_currentLoaded.Template);
             _currentLoaded.Template.Fields = FieldConfigurationService.CloneFields(updatedFields);
+            if (segmentRewrites != null)
+            {
+                foreach (var rw in segmentRewrites)
+                {
+                    if (rw.ToGlobal)
+                    {
+                        RewriteLocalSegmentsToGlobal(_currentLoaded.Template, rw.FromId, rw.ToId, rw.SnapshotName);
+                    }
+                    else
+                    {
+                        RewriteGlobalSegmentsToLocal(_currentLoaded.Template, rw.FromId, rw.ToId);
+                    }
+                }
+            }
             BindLoadedTemplateToUi();
-            StatusBarText.Text = $"已更新模板字段配置（共 {_currentLoaded.Template.Fields.Count} 个字段）。";
+            StatusBarText.Text = $"已更新数据源配置（当前标签 {_currentLoaded.Template.Fields.Count} 个，全局 {_globalDataSourceDoc.DataSources.Count} 个）。";
             return true;
         }
 
@@ -5494,6 +6274,10 @@ namespace AutoLabel.Desktop
 
         private void CancelPendingPlacement(bool updateStatus = false)
         {
+            if (_isDragDrawing)
+            {
+                CancelDragDraw(updateStatus: false);
+            }
             if (ShapePickerPopup != null) ShapePickerPopup.IsOpen = false;
             var wasActive = _pendingPlacementTool != CanvasPlacementTool.None || _pendingImagePlacement != null;
             _pendingPlacementTool = CanvasPlacementTool.None;
@@ -5531,6 +6315,10 @@ namespace AutoLabel.Desktop
                 return;
             }
 
+            if (_isMeasureToolActive)
+            {
+                ExitMeasureTool(updateStatus: false);
+            }
             _pendingImagePlacement = null;
             _pendingPlacementTool = tool;
             UpdatePlacementToolButtonsUi();
@@ -5540,7 +6328,9 @@ namespace AutoLabel.Desktop
                     ? CanvasPlacementCursorFactory.GetCursor(tool)
                     : Cursors.Arrow;
             }
-            StatusBarText.Text = $"请在画布上单击指定位置放置{GetPlacementToolDisplayName(tool)}（按 Esc 或画布右键取消）";
+            StatusBarText.Text = SupportsDragDraw(tool)
+                ? $"请在画布上拖拽绘制{GetPlacementToolDisplayName(tool)}大小，或单击按默认尺寸放置（按 Shift 等比/锁角，Esc 或右键取消）"
+                : $"请在画布上单击指定位置放置{GetPlacementToolDisplayName(tool)}（按 Esc 或画布右键取消）";
         }
 
         private bool TryArmImagePlacementFromFile(string imagePath, bool showErrorDialog)
@@ -5672,7 +6462,7 @@ namespace AutoLabel.Desktop
                         YMm = mm.YMm,
                         WidthMm = defaultW,
                         HeightMm = defaultH,
-                        StrokeThicknessMm = 0.3,
+                        StrokeThicknessMm = 0.2,
                         IsHorizontal = true
                     });
                     placed = true;
@@ -6728,7 +7518,14 @@ namespace AutoLabel.Desktop
             if (!double.TryParse(sizeStr, NumberStyles.Float, CultureInfo.InvariantCulture, out var pt) || pt <= 0) return;
             ApplyQuickMutation(el =>
             {
-                if (el is TextElement te) te.FontSizePt = pt;
+                if (el is TextElement te)
+                {
+                    te.FontSizePt = pt;
+                    if (te.AutoFitMinFontSizePt.HasValue && te.AutoFitMinFontSizePt.Value > pt + 1e-6)
+                    {
+                        te.AutoFitMinFontSizePt = pt;
+                    }
+                }
             }, $"已设置字号：{pt:0.##} pt");
         }
 
@@ -6820,7 +7617,7 @@ namespace AutoLabel.Desktop
                     re.IsFilled = filled;
                     if (!filled && re.StrokeThicknessMm <= 0)
                     {
-                        re.StrokeThicknessMm = 0.3;
+                        re.StrokeThicknessMm = 0.2;
                     }
                 }
             }, filled ? "已开启黑色实心填充 (1bpp)" : "已切换为无填充（仅描边）");
@@ -7031,7 +7828,13 @@ namespace AutoLabel.Desktop
                 RectArcStartAngleText: PropShapeArcPanel.Visibility == Visibility.Visible ? PropShapeArcStartBox.Text : null,
                 RectArcSweepAngleText: PropShapeArcPanel.Visibility == Visibility.Visible ? PropShapeArcSweepBox.Text : null,
                 RectArcClosure: (PropShapeArcClosureCombo.SelectedItem as ShapeArcClosureOptionItem)?.Value,
-                RectIsDoubleArrow: PropShapeDoubleArrowCheck.Visibility == Visibility.Visible ? PropShapeDoubleArrowCheck.IsChecked == true : null);
+                RectIsDoubleArrow: PropShapeDoubleArrowCheck.Visibility == Visibility.Visible ? PropShapeDoubleArrowCheck.IsChecked == true : null,
+                LineOrientation: (PropLineOrientationCombo.SelectedItem as LineOrientationOptionItem)?.Value,
+                TextIsUnderline: PropTextUnderlineCheck.IsChecked == true,
+                TextIsStrikethrough: PropTextStrikethroughCheck.IsChecked == true,
+                TextInvertColors: PropTextInvertCheck.IsChecked == true,
+                TextVerticalAlignment: (PropTextVerticalAlignCombo.SelectedItem as TextVerticalAlignmentOptionItem)?.Value,
+                TextAutoFitMode: (PropTextAutoFitCombo.SelectedItem as TextAutoFitModeOptionItem)?.Value);
 
             if (!ElementPropertyService.TryValidate(el, editInput, out var patch, out var propErr) || patch == null)
             {
@@ -7223,9 +8026,19 @@ namespace AutoLabel.Desktop
         private static bool IsTextInputFocused()
             => Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase or PasswordBox;
 
+        internal const double ArrowNudgeStepMm = 1.0;
+        internal const double ShiftArrowNudgeStepMm = 0.1;
+
         internal bool SelectAllElementsForTest() => SelectAllCanvasElements();
         internal bool CutSelectedElementsForTest() => TryHandleDesignerCutKey(isTextInputFocused: false);
         internal bool NudgeSelectedElementsForTest(double dxMm, double dyMm) => TryNudgeSelectedElements(dxMm, dyMm);
+        internal bool DispatchWindowPreviewArrowKeyForTest(
+            Key key,
+            ModifierKeys mods = ModifierKeys.None,
+            DependencyObject? focusedElement = null,
+            DependencyObject? originalSource = null,
+            DependencyObject? mouseCaptured = null)
+            => TryHandleWindowPreviewArrowKey(key, mods, focusedElement, originalSource, mouseCaptured);
 
         private bool SelectAllCanvasElements()
         {
@@ -7251,7 +8064,7 @@ namespace AutoLabel.Desktop
 
         private bool TryNudgeSelectedElements(double dxMm, double dyMm)
         {
-            if (!_isDesignMode || _currentLoaded == null || _canvasInteraction.IsInteracting)
+            if (!_isDesignMode || _currentLoaded == null || _canvasInteraction.IsInteracting || _isDragDrawing || _isMeasureToolActive)
             {
                 return false;
             }
@@ -7274,6 +8087,151 @@ namespace AutoLabel.Desktop
             RefreshTemplateTabsBar();
             StatusBarText.Text = $"已微调 {indices.Count} 个元素（{(dxMm >= 0 ? "+" : "")}{dxMm:0.##}, {(dyMm >= 0 ? "+" : "")}{dyMm:0.##} mm）";
             return true;
+        }
+
+        private static bool IsArrowKey(Key key)
+            => key is Key.Left or Key.Right or Key.Up or Key.Down;
+
+        private bool IsAnyOverlayMenuOrPopupOpen()
+            => _isFileMenuOpen
+               || FileMenuPopup?.IsOpen == true
+               || ShapePickerPopup?.IsOpen == true
+               || CanvasContextMenu?.IsOpen == true
+               || ElementsTreeContextMenu?.IsOpen == true
+               || IsAnyComboBoxDropDownOpen(this);
+
+        private static bool IsAnyComboBoxDropDownOpen(DependencyObject? root)
+        {
+            if (root == null) return false;
+            var stack = new Stack<DependencyObject>();
+            var visited = new HashSet<DependencyObject>();
+            stack.Push(root);
+            while (stack.Count > 0)
+            {
+                var current = stack.Pop();
+                if (!visited.Add(current)) continue;
+
+                if (current is ComboBox cb && cb.IsDropDownOpen)
+                {
+                    return true;
+                }
+
+                if (current is Visual || current is System.Windows.Media.Media3D.Visual3D)
+                {
+                    var count = VisualTreeHelper.GetChildrenCount(current);
+                    for (var i = 0; i < count; i++)
+                    {
+                        var child = VisualTreeHelper.GetChild(current, i);
+                        if (child != null) stack.Push(child);
+                    }
+                }
+
+                foreach (var logicalChild in LogicalTreeHelper.GetChildren(current))
+                {
+                    if (logicalChild is DependencyObject dep)
+                    {
+                        stack.Push(dep);
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsExcludedFromArrowNudge(DependencyObject? node)
+        {
+            var current = node;
+            var visited = new HashSet<DependencyObject>();
+            while (current != null && visited.Add(current))
+            {
+                if (ReferenceEquals(current, ElementsTreeList)
+                    || ReferenceEquals(current, DataSourcesList)
+                    || ReferenceEquals(current, PropSegmentsList))
+                {
+                    return true;
+                }
+
+                if (current is System.Windows.Controls.Primitives.TextBoxBase
+                    or PasswordBox
+                    or System.Windows.Controls.Primitives.Selector
+                    or ListBoxItem
+                    or ComboBox
+                    or ComboBoxItem
+                    or Slider
+                    or System.Windows.Controls.ContextMenu
+                    or System.Windows.Controls.Primitives.MenuBase
+                    or MenuItem
+                    or System.Windows.Controls.Primitives.Popup)
+                {
+                    return true;
+                }
+
+                DependencyObject? parent = null;
+                if (current is Visual || current is System.Windows.Media.Media3D.Visual3D)
+                {
+                    parent = VisualTreeHelper.GetParent(current);
+                }
+
+                parent ??= LogicalTreeHelper.GetParent(current);
+                if (parent == null && current is FrameworkElement fe)
+                {
+                    parent = fe.Parent ?? fe.TemplatedParent;
+                }
+
+                current = parent;
+            }
+
+            return false;
+        }
+
+        private bool TryHandleWindowPreviewArrowKey(
+            Key key,
+            ModifierKeys mods,
+            DependencyObject? focusedElement,
+            DependencyObject? originalSource,
+            DependencyObject? mouseCaptured = null)
+        {
+            if (!IsArrowKey(key)) return false;
+            if (mods != ModifierKeys.None && mods != ModifierKeys.Shift) return false;
+            if (!_isDesignMode || _currentLoaded == null || _canvasInteraction.IsInteracting || _isDragDrawing || _isMeasureToolActive)
+            {
+                return false;
+            }
+
+            if (_inlineEditingElementIndex >= 0 || IsAnyOverlayMenuOrPopupOpen())
+            {
+                return false;
+            }
+
+            if (IsExcludedFromArrowNudge(focusedElement)
+                || IsExcludedFromArrowNudge(originalSource)
+                || IsExcludedFromArrowNudge(mouseCaptured))
+            {
+                return false;
+            }
+
+            var step = mods == ModifierKeys.Shift ? ShiftArrowNudgeStepMm : ArrowNudgeStepMm;
+            return key switch
+            {
+                Key.Left => TryNudgeSelectedElements(-step, 0),
+                Key.Right => TryNudgeSelectedElements(step, 0),
+                Key.Up => TryNudgeSelectedElements(0, -step),
+                Key.Down => TryNudgeSelectedElements(0, step),
+                _ => false
+            };
+        }
+
+        private void OnWindowPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (TryHandleWindowPreviewArrowKey(
+                e.Key,
+                Keyboard.Modifiers,
+                Keyboard.FocusedElement as DependencyObject,
+                e.OriginalSource as DependencyObject,
+                Mouse.Captured as DependencyObject))
+            {
+                e.Handled = true;
+            }
         }
 
         private void OnWindowDeactivated(object? sender, EventArgs e)
@@ -7394,6 +8352,12 @@ namespace AutoLabel.Desktop
                 return true;
             }
 
+            if (key == Key.Escape && _isMeasureToolActive)
+            {
+                ExitMeasureTool(updateStatus: true);
+                return true;
+            }
+
             if (key == Key.Escape && _pendingPlacementTool != CanvasPlacementTool.None)
             {
                 CancelPendingPlacement(updateStatus: true);
@@ -7413,15 +8377,9 @@ namespace AutoLabel.Desktop
                 return TryHandleDesignerDeleteKey(isTextInputFocused: false);
             }
 
-            // Arrow-key precision nudge (0.5 mm; Shift+Arrow = 0.1 mm)
-            if (mods == ModifierKeys.None || mods == ModifierKeys.Shift)
-            {
-                var step = mods == ModifierKeys.Shift ? 0.1 : 0.5;
-                if (key == Key.Left && TryNudgeSelectedElements(-step, 0)) return true;
-                if (key == Key.Right && TryNudgeSelectedElements(step, 0)) return true;
-                if (key == Key.Up && TryNudgeSelectedElements(0, -step)) return true;
-                if (key == Key.Down && TryNudgeSelectedElements(0, step)) return true;
-            }
+            // Arrow-key precision nudge (1.0 mm; Shift+Arrow = 0.1 mm) is handled in OnWindowPreviewKeyDown
+            // so ScrollViewer / keyboard focus navigation cannot swallow arrow keys, and excluded controls
+            // (ElementsTreeList, inputs, ComboBox, Popups) are never nudged on bubble either.
 
             if (mods == ModifierKeys.Control)
             {

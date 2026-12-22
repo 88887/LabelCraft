@@ -10,9 +10,14 @@ namespace AutoLabel.Desktop.Services
 {
     public sealed record SymbologyOptionItem(BarcodeSymbology Value, string Label, bool Is2D);
     public sealed record TextAlignmentOptionItem(TextAlignment Value, string Label);
+    public sealed record TextVerticalAlignmentOptionItem(TextVerticalAlignment Value, string Label);
+    public sealed record TextAutoFitModeOptionItem(TextAutoFitMode Value, string Label);
     public sealed record HriPositionOptionItem(HriPosition Value, string Label);
     public sealed record BarcodeHriAlignmentOptionItem(BarcodeHriAlignment Value, string Label);
-    public sealed record LineOrientationOptionItem(bool IsHorizontal, string Label);
+    public sealed record LineOrientationOptionItem(LineOrientation Value, string Label)
+    {
+        public bool IsHorizontal => Value == LineOrientation.Horizontal;
+    }
     public sealed record FontFamilyOptionItem(string FamilyName, string Label, bool IsInstalled);
     public sealed record NullableDoubleOptionItem(double? Value, string Label);
     public sealed record NullableIntOptionItem(int? Value, string Label);
@@ -82,7 +87,23 @@ namespace AutoLabel.Desktop.Services
         string? RectArcStartAngleText = null,
         string? RectArcSweepAngleText = null,
         ShapeArcClosure? RectArcClosure = null,
-        bool? RectIsDoubleArrow = null);
+        bool? RectIsDoubleArrow = null,
+        LineOrientation? LineOrientation = null,
+        // T2.22 P0 Text extensions
+        bool? TextIsUnderline = null,
+        bool? TextIsStrikethrough = null,
+        string? TextFontScaleXPercentText = null,
+        string? TextLetterSpacingMmText = null,
+        bool? TextInvertColors = null,
+        TextVerticalAlignment? TextVerticalAlignment = null,
+        TextAutoFitMode? TextAutoFitMode = null,
+        string? TextAutoFitMinFontSizePtText = null,
+        string? TextAutoFitMinScaleXPercentText = null,
+        bool? TextBorderEnabled = null,
+        string? TextBorderWidthMmText = null,
+        ShapeDashStyle? TextBorderDashStyle = null,
+        string? TextBorderCornerRadiusMmText = null,
+        string? TextBorderPaddingMmText = null);
 
     public sealed record ValidatedElementPropertyPatch(
         double XMm,
@@ -122,7 +143,25 @@ namespace AutoLabel.Desktop.Services
         double? RectArcStartAngleDeg = null,
         double? RectArcSweepAngleDeg = null,
         ShapeArcClosure? RectArcClosure = null,
-        bool? RectIsDoubleArrow = null);
+        bool? RectIsDoubleArrow = null,
+        LineOrientation? LineOrientation = null,
+        // T2.22 P0 Text extensions
+        bool? TextIsUnderline = null,
+        bool? TextIsStrikethrough = null,
+        double? TextFontScaleXPercent = null,
+        double? TextLetterSpacingMm = null,
+        bool? TextInvertColors = null,
+        TextVerticalAlignment? TextVerticalAlignment = null,
+        TextAutoFitMode? TextAutoFitMode = null,
+        bool HasTextAutoFitMinFontSizePt = false,
+        double? TextAutoFitMinFontSizePt = null,
+        bool HasTextAutoFitMinScaleXPercent = false,
+        double? TextAutoFitMinScaleXPercent = null,
+        bool? TextBorderEnabled = null,
+        double? TextBorderWidthMm = null,
+        ShapeDashStyle? TextBorderDashStyle = null,
+        double? TextBorderCornerRadiusMm = null,
+        double? TextBorderPaddingMm = null);
 
     public static class ElementPropertyService
     {
@@ -147,6 +186,21 @@ namespace AutoLabel.Desktop.Services
             new TextAlignmentOptionItem(TextAlignment.Left, "左对齐"),
             new TextAlignmentOptionItem(TextAlignment.Center, "居中"),
             new TextAlignmentOptionItem(TextAlignment.Right, "右对齐")
+        };
+
+        public static IReadOnlyList<TextVerticalAlignmentOptionItem> TextVerticalAlignmentOptions { get; } = new[]
+        {
+            new TextVerticalAlignmentOptionItem(TextVerticalAlignment.Top, "顶对齐"),
+            new TextVerticalAlignmentOptionItem(TextVerticalAlignment.Center, "垂直居中"),
+            new TextVerticalAlignmentOptionItem(TextVerticalAlignment.Bottom, "底对齐")
+        };
+
+        public static IReadOnlyList<TextAutoFitModeOptionItem> TextAutoFitModeOptions { get; } = new[]
+        {
+            new TextAutoFitModeOptionItem(TextAutoFitMode.None, "关闭（超框时拦截）"),
+            new TextAutoFitModeOptionItem(TextAutoFitMode.ShrinkFontSize, "仅缩小字号"),
+            new TextAutoFitModeOptionItem(TextAutoFitMode.ShrinkScaleX, "仅压缩字宽"),
+            new TextAutoFitModeOptionItem(TextAutoFitMode.ShrinkFontSizeThenScaleX, "先缩字号再压字宽")
         };
 
         public static IReadOnlyList<HriPositionOptionItem> HriPositionOptions { get; } = new[]
@@ -297,8 +351,10 @@ namespace AutoLabel.Desktop.Services
 
         public static IReadOnlyList<LineOrientationOptionItem> LineOrientationOptions { get; } = new[]
         {
-            new LineOrientationOptionItem(true, "水平分隔线"),
-            new LineOrientationOptionItem(false, "垂直分隔线")
+            new LineOrientationOptionItem(LineOrientation.Horizontal, "水平"),
+            new LineOrientationOptionItem(LineOrientation.Vertical, "垂直"),
+            new LineOrientationOptionItem(LineOrientation.DiagonalTopLeftToBottomRight, "左上到右下 (↘)"),
+            new LineOrientationOptionItem(LineOrientation.DiagonalBottomLeftToTopRight, "左下到右上 (↗)")
         };
 
         public static IReadOnlyList<ShapeKindOptionItem> ShapeKindOptions { get; } = new[]
@@ -527,7 +583,7 @@ namespace AutoLabel.Desktop.Services
 
             switch (element)
             {
-                case TextElement:
+                case TextElement existingText:
                 {
                     var fontFamily = (input.FontFamily ?? string.Empty).Trim();
                     if (string.IsNullOrEmpty(fontFamily))
@@ -548,6 +604,134 @@ namespace AutoLabel.Desktop.Services
                         return false;
                     }
 
+                    var scaleX = existingText.FontScaleXPercent;
+                    if (input.TextFontScaleXPercentText != null)
+                    {
+                        if (!TryParseFinite(input.TextFontScaleXPercentText, out scaleX) ||
+                            scaleX < TextElement.MinFontScaleXPercent ||
+                            scaleX > TextElement.MaxFontScaleXPercent)
+                        {
+                            errorMessage = $"水平字宽缩放比例必须在 {TextElement.MinFontScaleXPercent:0}% 到 {TextElement.MaxFontScaleXPercent:0}% 之间。";
+                            return false;
+                        }
+                    }
+
+                    var letterSpacingMm = existingText.LetterSpacingMm;
+                    if (input.TextLetterSpacingMmText != null)
+                    {
+                        if (!TryParseFinite(input.TextLetterSpacingMmText, out letterSpacingMm) ||
+                            letterSpacingMm < TextElement.MinLetterSpacingMm ||
+                            letterSpacingMm > TextElement.MaxLetterSpacingMm)
+                        {
+                            errorMessage = $"字符间距（mm）必须在 {TextElement.MinLetterSpacingMm:0} 到 {TextElement.MaxLetterSpacingMm:0} 之间。";
+                            return false;
+                        }
+                    }
+
+                    var hasMinFont = input.TextAutoFitMinFontSizePtText != null;
+                    double? minFontPt = existingText.AutoFitMinFontSizePt;
+                    if (hasMinFont)
+                    {
+                        var trimmedMinFont = input.TextAutoFitMinFontSizePtText!.Trim();
+                        if (string.IsNullOrEmpty(trimmedMinFont))
+                        {
+                            minFontPt = null;
+                        }
+                        else if (!TryParseFinite(trimmedMinFont, out var parsedMinFont) || parsedMinFont <= 0 || parsedMinFont > fontSizePt + 1e-6)
+                        {
+                            errorMessage = "自动调整最小字号（pt）必须大于 0 且不超过当前字号（留空则采用默认 4 pt）。";
+                            return false;
+                        }
+                        else
+                        {
+                            minFontPt = parsedMinFont;
+                        }
+                    }
+                    else if (minFontPt.HasValue && minFontPt.Value > fontSizePt + 1e-6)
+                    {
+                        // Clamp existing AutoFit floor down when fontSizePt is reduced from quick inspector
+                        minFontPt = fontSizePt;
+                        hasMinFont = true;
+                    }
+
+                    var hasMinScale = input.TextAutoFitMinScaleXPercentText != null;
+                    double? minScaleX = existingText.AutoFitMinScaleXPercent;
+                    if (hasMinScale)
+                    {
+                        var trimmedMinScale = input.TextAutoFitMinScaleXPercentText!.Trim();
+                        if (string.IsNullOrEmpty(trimmedMinScale))
+                        {
+                            minScaleX = null;
+                        }
+                        else if (!TryParseFinite(trimmedMinScale, out var parsedMinScale) ||
+                                 parsedMinScale < TextElement.MinFontScaleXPercent ||
+                                 parsedMinScale > 100.0 ||
+                                 parsedMinScale > scaleX + 1e-6)
+                        {
+                            errorMessage = "自动调整最小字宽比例（%）必须在 25% 到 100% 之间且不超过当前字宽比例（留空则采用默认 25%）。";
+                            return false;
+                        }
+                        else
+                        {
+                            minScaleX = parsedMinScale;
+                        }
+                    }
+                    else if (minScaleX.HasValue && minScaleX.Value > scaleX + 1e-6)
+                    {
+                        minScaleX = Math.Max(TextElement.MinFontScaleXPercent, Math.Min(100.0, scaleX));
+                        hasMinScale = true;
+                    }
+
+                    var borderEnabled = input.TextBorderEnabled ?? existingText.BorderEnabled;
+                    var borderWidthMm = existingText.BorderWidthMm;
+                    if (input.TextBorderWidthMmText != null)
+                    {
+                        if (!TryParseFinite(input.TextBorderWidthMmText, out borderWidthMm) || borderWidthMm < 0)
+                        {
+                            errorMessage = "文本边框线宽（mm）必须为不小于 0 的有效数值。";
+                            return false;
+                        }
+                    }
+                    if (borderEnabled && borderWidthMm <= 0)
+                    {
+                        errorMessage = "启用文本边框时，线宽（mm）必须大于 0。";
+                        return false;
+                    }
+
+                    var borderPaddingMm = existingText.BorderPaddingMm;
+                    if (input.TextBorderPaddingMmText != null)
+                    {
+                        if (!TryParseFinite(input.TextBorderPaddingMmText, out borderPaddingMm) || borderPaddingMm < 0)
+                        {
+                            errorMessage = "文本边框内边距（mm）必须为不小于 0 的有效数值。";
+                            return false;
+                        }
+                    }
+
+                    var borderRadiusMm = existingText.BorderCornerRadiusMm;
+                    if (input.TextBorderCornerRadiusMmText != null)
+                    {
+                        if (!TryParseFinite(input.TextBorderCornerRadiusMmText, out borderRadiusMm) || borderRadiusMm < 0)
+                        {
+                            errorMessage = "文本边框圆角半径（mm）必须为不小于 0 的有效数值。";
+                            return false;
+                        }
+                    }
+
+                    var shortSideMm = Math.Min(w, h);
+                    if (borderRadiusMm > (shortSideMm / 2.0) + 1e-6)
+                    {
+                        errorMessage = $"文本边框圆角半径不能超过元素短边的一半（最大 {shortSideMm / 2.0:0.##} mm）。";
+                        return false;
+                    }
+
+                    var insetMm = (borderEnabled ? borderWidthMm : 0.0) + borderPaddingMm;
+                    if (w - (2.0 * insetMm) <= 1e-6 || h - (2.0 * insetMm) <= 1e-6)
+                    {
+                        errorMessage = "文本边框线宽与内边距之和过大，有效内容区域不足。";
+                        return false;
+                    }
+
                     patch = new ValidatedElementPropertyPatch(
                         XMm: x,
                         YMm: y,
@@ -560,7 +744,23 @@ namespace AutoLabel.Desktop.Services
                         IsItalic: input.IsItalic,
                         Alignment: input.Alignment,
                         LineSpacing: lineSpacing,
-                        WordWrap: input.WordWrap);
+                        WordWrap: input.WordWrap,
+                        TextIsUnderline: input.TextIsUnderline ?? existingText.IsUnderline,
+                        TextIsStrikethrough: input.TextIsStrikethrough ?? existingText.IsStrikethrough,
+                        TextFontScaleXPercent: scaleX,
+                        TextLetterSpacingMm: letterSpacingMm,
+                        TextInvertColors: input.TextInvertColors ?? existingText.InvertColors,
+                        TextVerticalAlignment: input.TextVerticalAlignment ?? existingText.VerticalAlignment,
+                        TextAutoFitMode: input.TextAutoFitMode ?? existingText.AutoFitMode,
+                        HasTextAutoFitMinFontSizePt: hasMinFont,
+                        TextAutoFitMinFontSizePt: minFontPt,
+                        HasTextAutoFitMinScaleXPercent: hasMinScale,
+                        TextAutoFitMinScaleXPercent: minScaleX,
+                        TextBorderEnabled: borderEnabled,
+                        TextBorderWidthMm: borderWidthMm,
+                        TextBorderDashStyle: input.TextBorderDashStyle ?? existingText.BorderDashStyle,
+                        TextBorderCornerRadiusMm: borderRadiusMm,
+                        TextBorderPaddingMm: borderPaddingMm);
                     return true;
                 }
 
@@ -636,8 +836,11 @@ namespace AutoLabel.Desktop.Services
                         WidthMm: w,
                         HeightMm: h,
                         Rotation: rotation,
-                        LineIsHorizontal: input.LineIsHorizontal,
-                        LineStrokeThicknessMm: strokeMm);
+                        LineIsHorizontal: input.LineOrientation.HasValue
+                            ? input.LineOrientation.Value == LineOrientation.Horizontal
+                            : input.LineIsHorizontal,
+                        LineStrokeThicknessMm: strokeMm,
+                        LineOrientation: input.LineOrientation ?? (input.LineIsHorizontal ? LineOrientation.Horizontal : LineOrientation.Vertical));
                     return true;
                 }
 
@@ -869,6 +1072,20 @@ namespace AutoLabel.Desktop.Services
                     if (patch.Alignment.HasValue) t.Alignment = patch.Alignment.Value;
                     if (patch.LineSpacing.HasValue) t.LineSpacing = patch.LineSpacing.Value;
                     if (patch.WordWrap.HasValue) t.WordWrap = patch.WordWrap.Value;
+                    if (patch.TextIsUnderline.HasValue) t.IsUnderline = patch.TextIsUnderline.Value;
+                    if (patch.TextIsStrikethrough.HasValue) t.IsStrikethrough = patch.TextIsStrikethrough.Value;
+                    if (patch.TextFontScaleXPercent.HasValue) t.FontScaleXPercent = patch.TextFontScaleXPercent.Value;
+                    if (patch.TextLetterSpacingMm.HasValue) t.LetterSpacingMm = patch.TextLetterSpacingMm.Value;
+                    if (patch.TextInvertColors.HasValue) t.InvertColors = patch.TextInvertColors.Value;
+                    if (patch.TextVerticalAlignment.HasValue) t.VerticalAlignment = patch.TextVerticalAlignment.Value;
+                    if (patch.TextAutoFitMode.HasValue) t.AutoFitMode = patch.TextAutoFitMode.Value;
+                    if (patch.HasTextAutoFitMinFontSizePt) t.AutoFitMinFontSizePt = patch.TextAutoFitMinFontSizePt;
+                    if (patch.HasTextAutoFitMinScaleXPercent) t.AutoFitMinScaleXPercent = patch.TextAutoFitMinScaleXPercent;
+                    if (patch.TextBorderEnabled.HasValue) t.BorderEnabled = patch.TextBorderEnabled.Value;
+                    if (patch.TextBorderWidthMm.HasValue) t.BorderWidthMm = patch.TextBorderWidthMm.Value;
+                    if (patch.TextBorderDashStyle.HasValue) t.BorderDashStyle = patch.TextBorderDashStyle.Value;
+                    if (patch.TextBorderCornerRadiusMm.HasValue) t.BorderCornerRadiusMm = patch.TextBorderCornerRadiusMm.Value;
+                    if (patch.TextBorderPaddingMm.HasValue) t.BorderPaddingMm = patch.TextBorderPaddingMm.Value;
                     break;
 
                 case BarcodeElement b:
@@ -884,7 +1101,14 @@ namespace AutoLabel.Desktop.Services
                     break;
 
                 case LineElement line:
-                    if (patch.LineIsHorizontal.HasValue) line.IsHorizontal = patch.LineIsHorizontal.Value;
+                    if (patch.LineOrientation.HasValue)
+                    {
+                        line.SetOrientation(patch.LineOrientation.Value);
+                    }
+                    else if (patch.LineIsHorizontal.HasValue)
+                    {
+                        line.SetOrientation(patch.LineIsHorizontal.Value ? LineOrientation.Horizontal : LineOrientation.Vertical);
+                    }
                     if (patch.LineStrokeThicknessMm.HasValue) line.StrokeThicknessMm = patch.LineStrokeThicknessMm.Value;
                     break;
 

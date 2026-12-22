@@ -19,16 +19,16 @@ namespace AutoLabel.Core.Configuration
     public sealed class AppVersionSnapshot
     {
         public string ProductName { get; set; } = "AutoLabel";
-        public string DisplayVersion { get; set; } = "1.0.0";
-        public string FileVersion { get; set; } = "1.0.0.0";
-        public string AssemblyVersion { get; set; } = "1.0.0.0";
+        public string DisplayVersion { get; set; } = "0.8.0.0";
+        public string FileVersion { get; set; } = "0.8.0.0";
+        public string AssemblyVersion { get; set; } = "0.8.0.0";
         public int TemplateSchemaVersion { get; set; } = TemplateManifest.MaxSupportedSchemaVersion;
         public string FrameworkDescription { get; set; } = string.Empty;
         public string OsDescription { get; set; } = string.Empty;
         public string ProcessArchitecture { get; set; } = string.Empty;
         public List<ComponentVersionEntry> Components { get; set; } = new List<ComponentVersionEntry>();
 
-        public string ShortTag => $"v{DisplayVersion}";
+        public string ShortTag => DisplayVersion;
 
         public string ToClipboardSummary()
         {
@@ -45,7 +45,7 @@ namespace AutoLabel.Core.Configuration
 
             foreach (var c in Components)
             {
-                lines.Add($"  - {c.Name}: v{c.Version}");
+                lines.Add($"  - {c.Name}: {c.Version}");
             }
 
             return string.Join(Environment.NewLine, lines);
@@ -64,8 +64,9 @@ namespace AutoLabel.Core.Configuration
             }
 
             var displayVersion = ReadDisplayVersion(primary);
-            var fileVersion = primary.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version ?? $"{displayVersion}.0";
-            var assemblyVersion = primary.GetName().Version?.ToString() ?? $"{displayVersion}.0";
+            var fallbackFourPart = NormalizeFourPartVersion(displayVersion);
+            var fileVersion = primary.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version ?? fallbackFourPart;
+            var assemblyVersion = primary.GetName().Version?.ToString() ?? fallbackFourPart;
 
             var snapshot = new AppVersionSnapshot
             {
@@ -117,10 +118,22 @@ namespace AutoLabel.Core.Configuration
             var v = assembly.GetName().Version;
             if (v != null)
             {
-                return $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}";
+                return $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}.{Math.Max(0, v.Revision)}";
             }
 
-            return "1.0.0";
+            return "0.8.0.0";
+        }
+
+        private static string NormalizeFourPartVersion(string version)
+        {
+            if (string.IsNullOrWhiteSpace(version)) return "0.8.0.0";
+            var dashIdx = version.IndexOf('-');
+            var core = dashIdx > 0 ? version.Substring(0, dashIdx) : version;
+            var parts = core.Split('.');
+            if (parts.Length >= 4) return $"{parts[0]}.{parts[1]}.{parts[2]}.{parts[3]}";
+            if (parts.Length == 3) return $"{parts[0]}.{parts[1]}.{parts[2]}.0";
+            if (parts.Length == 2) return $"{parts[0]}.{parts[1]}.0.0";
+            return $"{parts[0]}.0.0.0";
         }
     }
 }

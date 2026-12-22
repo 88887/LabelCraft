@@ -122,6 +122,18 @@ namespace AutoLabel.Rendering.Shapes
             return path;
         }
 
+        /// <summary>
+        /// Builds an SVG path-data string from the exact same <see cref="BuildPath"/> geometry used by Skia rendering.
+        /// Used by the desktop designer drag-to-draw overlay so the live preview contour matches final rendering 1:1.
+        /// </summary>
+        public static string BuildSvgPathData(RectElement element, float widthPx, float heightPx, float strokePx, int dpi = 96)
+        {
+            using (var path = BuildPath(element, widthPx, heightPx, strokePx, dpi))
+            {
+                return path.ToSvgPathData() ?? string.Empty;
+            }
+        }
+
         public static SKPathEffect? CreateDashEffect(ShapeDashStyle dashStyle, float strokePx)
         {
             var s = Math.Max(1f, (float)Math.Round(strokePx, MidpointRounding.AwayFromZero));

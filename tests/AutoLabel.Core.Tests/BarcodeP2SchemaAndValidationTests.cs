@@ -154,12 +154,13 @@ namespace AutoLabel.Core.Tests
                 var clonedVisible = reopenedBc.Segments[1].Clone();
                 Assert.True(clonedVisible.HriVisible);
 
-                // 5. v6+ rejected fail-closed
-                var v6Path = Path.Combine(dir, "v6.albl");
-                File.Copy(mixedPath, v6Path, overwrite: true);
-                RewriteZipEntry(v6Path, AlblTemplateRepository.ManifestEntryName, s => s.Replace("\"schemaVersion\": 5", "\"schemaVersion\": 6"));
-                RewriteZipEntry(v6Path, AlblTemplateRepository.TemplateEntryName, s => s.Replace("\"schemaVersion\": 5", "\"schemaVersion\": 6"));
-                var ex = await Assert.ThrowsAsync<AutoLabelException>(() => repo.LoadAsync(v6Path, ct));
+                // 5. future schema version (MaxSupportedSchemaVersion + 1) rejected fail-closed
+                var unsupportedVersion = TemplateManifest.MaxSupportedSchemaVersion + 1;
+                var futurePath = Path.Combine(dir, $"v{unsupportedVersion}.albl");
+                File.Copy(mixedPath, futurePath, overwrite: true);
+                RewriteZipEntry(futurePath, AlblTemplateRepository.ManifestEntryName, s => s.Replace("\"schemaVersion\": 5", $"\"schemaVersion\": {unsupportedVersion}"));
+                RewriteZipEntry(futurePath, AlblTemplateRepository.TemplateEntryName, s => s.Replace("\"schemaVersion\": 5", $"\"schemaVersion\": {unsupportedVersion}"));
+                var ex = await Assert.ThrowsAsync<AutoLabelException>(() => repo.LoadAsync(futurePath, ct));
                 Assert.Equal(AutoLabelErrorCode.TemplateVersionUnsupported, ex.ErrorCode);
             }
             finally

@@ -7,6 +7,7 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using AutoLabel.Core.Batch;
@@ -174,14 +175,19 @@ namespace AutoLabel.Desktop.Tests
                         logger: new FakeDiagnosticLogger(),
                         suppressModalDialogs: true);
 
-                    // TC-UI-01b & TC-UI-23: Initial default state (no file opened) has compact title without version, no VersionStatusBtn/AboutVersionDialog, and static TitleBarBrandIcon
+                    // TC-UI-01b, TC-UI-23 & TC-UI-40: Initial default state has compact title without version, static TitleBarBrandIcon, and bottom-right VersionStatusBtn
+                    var expectedShortTag = window.VersionSnapshotForTest.ShortTag;
                     Assert.Equal("空白模板 · 模板设计", window.Title);
-                    Assert.DoesNotContain("v1.0.0", window.Title);
+                    Assert.DoesNotContain(expectedShortTag, window.Title);
+                    var versionBtn = RequireControl<Button>(window, "VersionStatusBtn");
+                    Assert.Equal(Visibility.Visible, versionBtn.Visibility);
+                    Assert.Equal(expectedShortTag, versionBtn.Content);
                     window.SetDesignMode(false);
                     Assert.Equal("空白模板 · 日常打印", window.Title);
-                    Assert.DoesNotContain("v1.0.0", window.Title);
+                    Assert.DoesNotContain(expectedShortTag, window.Title);
+                    Assert.Equal(Visibility.Visible, versionBtn.Visibility);
+                    Assert.Equal(expectedShortTag, versionBtn.Content);
                     window.SetDesignMode(true);
-                    Assert.Null(window.FindName("VersionStatusBtn"));
                     Assert.Null(window.FindName("AppVersionLogoBtn"));
                     Assert.Null(window.FindName("AppBrandIcon"));
                     var brandIcon = RequireControl<Image>(window, "TitleBarBrandIcon");
@@ -190,7 +196,7 @@ namespace AutoLabel.Desktop.Tests
                     Assert.Null(brandIcon.ToolTip);
                     Assert.False(brandIcon.IsHitTestVisible);
                     Assert.False(WindowChrome.GetIsHitTestVisibleInChrome(brandIcon));
-                    Assert.Null(typeof(MainWindow).Assembly.GetType("AutoLabel.Desktop.Views.AboutVersionDialog"));
+                    Assert.NotNull(typeof(MainWindow).Assembly.GetType("AutoLabel.Desktop.Views.AboutVersionDialog"));
 
                     Assert.True(window.OpenTemplateFileAsync(tplPath).GetAwaiter().GetResult());
                     // TC-UI-01b & TC-UI-23: Opened template compact Title format without version & mode indicator
@@ -406,11 +412,14 @@ namespace AutoLabel.Desktop.Tests
                     window.SetDesignMode(true);
 
                     Assert.True(window.OpenTemplateFileAsync(tplPath).GetAwaiter().GetResult());
-                    // TC-UI-01b & TC-UI-23: Opened template compact Title format without version, no VersionStatusBtn/AppVersionLogoBtn, static TitleBarBrandIcon
+                    // TC-UI-01b, TC-UI-23 & TC-UI-40: Opened template compact Title format without version, bottom-right VersionStatusBtn present, no AppVersionLogoBtn, static TitleBarBrandIcon
+                    var expectedShortTag = window.VersionSnapshotForTest.ShortTag;
                     Assert.Equal("text_ruler.albl · 模板设计", window.Title);
-                    Assert.DoesNotContain("v1.0.0", window.Title);
+                    Assert.DoesNotContain(expectedShortTag, window.Title);
                     Assert.DoesNotContain("已解锁", window.Title);
-                    Assert.Null(window.FindName("VersionStatusBtn"));
+                    var versionBtn = RequireControl<Button>(window, "VersionStatusBtn");
+                    Assert.Equal(Visibility.Visible, versionBtn.Visibility);
+                    Assert.Equal(expectedShortTag, versionBtn.Content);
                     Assert.Null(window.FindName("AppVersionLogoBtn"));
                     Assert.Null(window.FindName("AppBrandIcon"));
                     var brandIcon = RequireControl<Image>(window, "TitleBarBrandIcon");
@@ -446,7 +455,7 @@ namespace AutoLabel.Desktop.Tests
                     Assert.False(IsLogicalDescendant(topRuler, scrollViewer));
                     Assert.False(IsLogicalDescendant(leftRuler, scrollViewer));
 
-                    // Canvas zoom controls: 100%, 200%, clamp to [25%, 400%], fit-to-window, without altering element coordinates
+                    // Canvas zoom controls: 100%, 200%, unbounded upper zoom (>=1000%), 25% floor, fit-to-window, without altering element coordinates
                     var zoomText = RequireControl<TextBlock>(window, "CanvasZoomPercentText");
                     Assert.Equal("适应", zoomText.Text);
                     window.SetCanvasZoomForTest(2.0);
@@ -459,8 +468,8 @@ namespace AutoLabel.Desktop.Tests
                     Assert.Equal(canvasImg.Width, window.TopRulerSpanWidthForTest, 2);
                     Assert.Equal(canvasImg.Height, window.LeftRulerSpanHeightForTest, 2);
                     window.SetCanvasZoomForTest(10.0);
-                    Assert.Equal(4.0, window.CanvasZoomFactorForTest);
-                    Assert.Equal("400%", zoomText.Text);
+                    Assert.Equal(10.0, window.CanvasZoomFactorForTest);
+                    Assert.Equal("1000%", zoomText.Text);
                     Assert.Equal(canvasImg.Width, window.TopRulerSpanWidthForTest, 2);
                     window.SetCanvasZoomForTest(0.05);
                     Assert.Equal(0.25, window.CanvasZoomFactorForTest);
@@ -1320,6 +1329,476 @@ namespace AutoLabel.Desktop.Tests
             {
                 Directory.Delete(dir, true);
             }
+        }
+
+        [Fact]
+        public void TC_UI_39_AboutVersionDialog_BindsSnapshot_UsesSchemeA_CopiesAndCloses()
+        {
+            RunOnSta(() =>
+            {
+                var snapshot = AppVersionInfo.GetSnapshot(
+                    typeof(MainWindow).Assembly,
+                    new[]
+                    {
+                        typeof(AppVersionInfo).Assembly,
+                        typeof(SkiaLabelRenderer).Assembly,
+                        typeof(AutoLabel.Printing.PrintPipeline).Assembly
+                    });
+
+                string? copiedText = null;
+                var dialog = new AutoLabel.Desktop.Views.AboutVersionDialog(snapshot, text => copiedText = text);
+                try
+                {
+                    Assert.Equal(WindowStartupLocation.CenterOwner, dialog.WindowStartupLocation);
+                    var bgBrush = Assert.IsType<System.Windows.Media.SolidColorBrush>(dialog.Background);
+                    Assert.Equal("#EFF2F6", $"#{bgBrush.Color.R:X2}{bgBrush.Color.G:X2}{bgBrush.Color.B:X2}");
+                    Assert.Equal(snapshot.ProductName, RequireControl<TextBlock>(dialog, "ProductNameText").Text);
+                    Assert.Equal(snapshot.ShortTag, RequireControl<TextBlock>(dialog, "MainVersionText").Text);
+                    Assert.StartsWith("0.", snapshot.ShortTag, StringComparison.Ordinal);
+                    Assert.False(snapshot.ShortTag.StartsWith("v", StringComparison.OrdinalIgnoreCase));
+                    Assert.Equal(snapshot.FileVersion, RequireControl<TextBlock>(dialog, "FileVersionText").Text);
+                    Assert.Equal($".albl Schema v{snapshot.TemplateSchemaVersion}", RequireControl<TextBlock>(dialog, "SchemaVersionText").Text);
+                    Assert.Equal($"{snapshot.FrameworkDescription} ({snapshot.ProcessArchitecture})", RequireControl<TextBlock>(dialog, "RuntimeText").Text);
+                    Assert.Equal(snapshot.OsDescription, RequireControl<TextBlock>(dialog, "OsText").Text);
+
+                    var componentsList = RequireControl<ItemsControl>(dialog, "ComponentsList");
+                    Assert.Same(snapshot.Components, componentsList.ItemsSource);
+                    Assert.True(snapshot.Components.Count >= 4);
+
+                    var copyBtn = RequireControl<Button>(dialog, "CopyVersionBtn");
+                    var copyStatus = RequireControl<TextBlock>(dialog, "CopyStatusText");
+                    copyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal(snapshot.ToClipboardSummary(), copiedText);
+                    Assert.Equal("已复制版本信息到剪贴板", copyStatus.Text);
+
+                    var closeBtn = RequireControl<Button>(dialog, "CloseVersionBtn");
+                    Assert.True(closeBtn.IsDefault);
+                    Assert.True(closeBtn.IsCancel);
+                    var closed = false;
+                    dialog.Closed += (_, _) => closed = true;
+                    closeBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.True(closed);
+                }
+                finally
+                {
+                    dialog.Close();
+                }
+
+                // Failure path: clipboard exception shows failure feedback without crashing
+                var failingDialog = new AutoLabel.Desktop.Views.AboutVersionDialog(snapshot, _ => throw new InvalidOperationException("clipboard busy"));
+                try
+                {
+                    var copyBtn = RequireControl<Button>(failingDialog, "CopyVersionBtn");
+                    var copyStatus = RequireControl<TextBlock>(failingDialog, "CopyStatusText");
+                    copyBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal("复制失败，请重试", copyStatus.Text);
+                }
+                finally
+                {
+                    failingDialog.Close();
+                }
+            });
+        }
+
+        [Fact]
+        public void TC_UI_40_StatusBarVersionButton_VisibleInDualModes_AndUnclippedAtMinWidth()
+        {
+            RunOnSta(() =>
+            {
+                var window = new MainWindow(
+                    installedPrintersProvider: () => new[] { "Zebra" },
+                    logger: new FakeDiagnosticLogger(),
+                    suppressModalDialogs: true);
+                try
+                {
+                    var snapshot = window.VersionSnapshotForTest;
+                    var versionBtn = RequireControl<Button>(window, "VersionStatusBtn");
+                    var statusText = RequireControl<TextBlock>(window, "StatusBarText");
+                    var shortcutText = RequireControl<TextBlock>(window, "StatusShortcutHintText");
+
+                    Assert.Equal(snapshot.ShortTag, versionBtn.Content);
+                    Assert.StartsWith("0.", snapshot.ShortTag, StringComparison.Ordinal);
+                    Assert.False(snapshot.ShortTag.StartsWith("v", StringComparison.OrdinalIgnoreCase));
+                    Assert.Contains(snapshot.ShortTag, versionBtn.ToolTip?.ToString() ?? string.Empty);
+                    Assert.Equal(Visibility.Visible, versionBtn.Visibility);
+                    Assert.True(versionBtn.IsEnabled);
+                    Assert.True(versionBtn.IsHitTestVisible);
+                    Assert.DoesNotContain(snapshot.ShortTag, window.Title);
+                    Assert.Null(window.FindName("AppVersionLogoBtn"));
+
+                    // Click in suppressed modal test mode must not throw or block
+                    versionBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                    // R1-01: Verify clicking VersionStatusBtn actually constructs AboutVersionDialog with snapshot & intended Owner in both modes
+                    var openedDialogs = new List<AutoLabel.Desktop.Views.AboutVersionDialog>();
+                    window.ShowAboutVersionDialogOverride = (dlg, owner) =>
+                    {
+                        openedDialogs.Add(dlg);
+                        Assert.Same(window, owner);
+                        Assert.Equal(WindowStartupLocation.CenterOwner, dlg.WindowStartupLocation);
+                        Assert.Equal(snapshot.ShortTag, RequireControl<TextBlock>(dlg, "MainVersionText").Text);
+                        Assert.Equal(snapshot.FileVersion, RequireControl<TextBlock>(dlg, "FileVersionText").Text);
+                        Assert.Equal($".albl Schema v{snapshot.TemplateSchemaVersion}", RequireControl<TextBlock>(dlg, "SchemaVersionText").Text);
+                        dlg.Close();
+                    };
+
+                    versionBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Single(openedDialogs);
+
+                    // Daily print mode keeps version button visible, clickable, and opens AboutVersionDialog
+                    window.SetDesignMode(false);
+                    Assert.Equal(Visibility.Visible, versionBtn.Visibility);
+                    Assert.True(versionBtn.IsEnabled);
+                    Assert.Equal(snapshot.ShortTag, versionBtn.Content);
+                    Assert.DoesNotContain(snapshot.ShortTag, window.Title);
+                    versionBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.Equal(2, openedDialogs.Count);
+                    window.ShowAboutVersionDialogOverride = null;
+
+                    // Measure & arrange at minimum 1120px width with a very long status message
+                    window.SetDesignMode(true);
+                    statusText.Text = "正在验证超长状态栏提示文案用于测试 1120px 最小窗宽下右侧版本号按钮不会被挤压截断或与快捷键提示发生重叠 — " + new string('测', 48);
+                    var layoutRoot = Assert.IsType<Grid>(window.Content);
+                    layoutRoot.Measure(new System.Windows.Size(1120, 720));
+                    layoutRoot.Arrange(new Rect(0, 0, 1120, 720));
+                    layoutRoot.UpdateLayout();
+
+                    Assert.True(versionBtn.ActualWidth >= 48, $"Expected unclipped VersionStatusBtn width >= 48, actual {versionBtn.ActualWidth:0.##}");
+                    Assert.True(versionBtn.ActualWidth >= versionBtn.DesiredSize.Width - 0.5,
+                        $"VersionStatusBtn was clipped: ActualWidth={versionBtn.ActualWidth:0.##}, DesiredWidth={versionBtn.DesiredSize.Width:0.##}");
+
+                    var btnTopLeft = versionBtn.TranslatePoint(new System.Windows.Point(0, 0), layoutRoot);
+                    var btnRight = btnTopLeft.X + versionBtn.ActualWidth;
+                    Assert.True(btnRight <= 1120.5, $"VersionStatusBtn overflows 1120px right edge: {btnRight:0.##}");
+
+                    var shortcutTopLeft = shortcutText.TranslatePoint(new System.Windows.Point(0, 0), layoutRoot);
+                    var shortcutRight = shortcutTopLeft.X + shortcutText.ActualWidth;
+                    Assert.True(shortcutRight <= btnTopLeft.X + 0.5,
+                        $"StatusShortcutHintText ({shortcutRight:0.##}) overlaps VersionStatusBtn ({btnTopLeft.X:0.##})");
+                }
+                finally
+                {
+                    window.Close();
+                }
+            });
+        }
+
+        [Fact]
+        public void ArrowKeyNudge_TC_UI_54_FourDirectionsTwoStepsMultiSelectInspectorAndUndoRedo()
+        {
+            RunOnSta(() =>
+            {
+                var window = new MainWindow(
+                    installedPrintersProvider: () => new[] { "Zebra" },
+                    logger: new FakeDiagnosticLogger(),
+                    suppressModalDialogs: true);
+                try
+                {
+                    var tpl = new LabelTemplate
+                    {
+                        Page = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 50, Columns = 1 },
+                        CalibrationOffset = new PrintOffset(),
+                        Elements = new List<LabelElement>
+                        {
+                            new TextElement
+                            {
+                                Id = "t1", Name = "文本 1", XMm = 10, YMm = 12, WidthMm = 20, HeightMm = 8,
+                                Segments = new List<DataSegment> { DataSegment.Fixed("A") }
+                            },
+                            new TextElement
+                            {
+                                Id = "t2", Name = "文本 2", XMm = 35, YMm = 20, WidthMm = 20, HeightMm = 8,
+                                Segments = new List<DataSegment> { DataSegment.Fixed("B") }
+                            }
+                        }
+                    };
+
+                    window.LoadTemplateForTest(new LoadedTemplate
+                    {
+                        Template = tpl,
+                        RuntimeState = new TemplateRuntimeState()
+                    });
+                    window.SetDesignMode(true);
+                    window.SelectElementsForTest(new[] { 0 });
+
+                    var canvasSurface = RequireControl<Grid>(window, "DesignerCanvasSurface");
+                    var scrollViewer = RequireControl<ScrollViewer>(window, "DesignerCanvasScrollViewer");
+                    var toolbarBtn = RequireControl<Button>(window, "QuickRotate90Btn");
+                    var propX = RequireControl<TextBox>(window, "PropXBox");
+                    var propY = RequireControl<TextBox>(window, "PropYBox");
+                    var statusText = RequireControl<TextBlock>(window, "StatusBarText");
+
+                    // Default arrow keys = 1.0 mm across canvas, scrollviewer, and regular toolbar button focus
+                    Assert.True(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, canvasSurface, canvasSurface));
+                    Assert.Equal(11.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+                    Assert.Equal(12.0, window.CurrentTemplateForTest!.Elements[0].YMm, 2);
+                    Assert.Equal("11", propX.Text);
+                    Assert.Contains("+1", statusText.Text);
+
+                    Assert.True(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, scrollViewer, scrollViewer));
+                    Assert.Equal(11.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+                    Assert.Equal(13.0, window.CurrentTemplateForTest!.Elements[0].YMm, 2);
+                    Assert.Equal("13", propY.Text);
+
+                    Assert.True(window.DispatchWindowPreviewArrowKeyForTest(Key.Left, ModifierKeys.None, toolbarBtn, toolbarBtn));
+                    Assert.Equal(10.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+
+                    Assert.True(window.DispatchWindowPreviewArrowKeyForTest(Key.Up, ModifierKeys.None, canvasSurface, canvasSurface));
+                    Assert.Equal(12.0, window.CurrentTemplateForTest!.Elements[0].YMm, 2);
+
+                    // Shift+Arrow = 0.1 mm precision nudge in all 4 directions
+                    Assert.True(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.Shift, canvasSurface, canvasSurface));
+                    Assert.Equal(10.1, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+                    Assert.Equal("10.1", propX.Text);
+                    Assert.Contains("+0.1", statusText.Text);
+
+                    Assert.True(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.Shift, canvasSurface, canvasSurface));
+                    Assert.Equal(12.1, window.CurrentTemplateForTest!.Elements[0].YMm, 2);
+                    Assert.Equal("12.1", propY.Text);
+
+                    Assert.True(window.DispatchWindowPreviewArrowKeyForTest(Key.Left, ModifierKeys.Shift, canvasSurface, canvasSurface));
+                    Assert.Equal(10.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+
+                    Assert.True(window.DispatchWindowPreviewArrowKeyForTest(Key.Up, ModifierKeys.Shift, canvasSurface, canvasSurface));
+                    Assert.Equal(12.0, window.CurrentTemplateForTest!.Elements[0].YMm, 2);
+
+                    // Bubble KeyDown path must NOT double-trigger arrow nudge
+                    Assert.False(window.DispatchWindowShortcutForTest(Key.Right, ModifierKeys.None));
+                    Assert.False(window.DispatchWindowShortcutForTest(Key.Down, ModifierKeys.Shift));
+                    Assert.Equal(10.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+                    Assert.Equal(12.0, window.CurrentTemplateForTest!.Elements[0].YMm, 2);
+
+                    // Real XAML PreviewKeyDown wiring verification via UIElement.PreviewKeyDownEvent
+                    var dummySource = new TestPresentationSource(window);
+                    var previewArgs = new KeyEventArgs(Keyboard.PrimaryDevice, dummySource, 0, Key.Right)
+                    {
+                        RoutedEvent = UIElement.PreviewKeyDownEvent,
+                        Source = canvasSurface
+                    };
+                    window.RaiseEvent(previewArgs);
+                    Assert.True(previewArgs.Handled);
+                    Assert.Equal(11.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+                    window.UndoForTest();
+                    Assert.Equal(10.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+
+                    // Multi-select nudge moves all selected elements together and supports Undo/Redo
+                    window.SelectElementsForTest(new[] { 0, 1 });
+                    Assert.True(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, canvasSurface, canvasSurface));
+                    Assert.Equal(11.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+                    Assert.Equal(36.0, window.CurrentTemplateForTest!.Elements[1].XMm, 2);
+
+                    Assert.True(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.Shift, canvasSurface, canvasSurface));
+                    Assert.Equal(12.1, window.CurrentTemplateForTest!.Elements[0].YMm, 2);
+                    Assert.Equal(20.1, window.CurrentTemplateForTest!.Elements[1].YMm, 2);
+
+                    window.UndoForTest();
+                    Assert.Equal(12.0, window.CurrentTemplateForTest!.Elements[0].YMm, 2);
+                    Assert.Equal(20.0, window.CurrentTemplateForTest!.Elements[1].YMm, 2);
+
+                    window.UndoForTest();
+                    Assert.Equal(10.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+                    Assert.Equal(35.0, window.CurrentTemplateForTest!.Elements[1].XMm, 2);
+
+                    window.RedoForTest();
+                    Assert.Equal(11.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+                    Assert.Equal(36.0, window.CurrentTemplateForTest!.Elements[1].XMm, 2);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            });
+        }
+
+        [Fact]
+        public void ArrowKeyNudge_TC_UI_55_ExcludesTreeInputsPopupsInteractionsDailyModeAndOtherModifiers()
+        {
+            RunOnSta(() =>
+            {
+                var window = new MainWindow(
+                    installedPrintersProvider: () => new[] { "Zebra" },
+                    logger: new FakeDiagnosticLogger(),
+                    suppressModalDialogs: true);
+                try
+                {
+                    var tpl = new LabelTemplate
+                    {
+                        Page = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 50, Columns = 1 },
+                        CalibrationOffset = new PrintOffset(),
+                        Elements = new List<LabelElement>
+                        {
+                            new TextElement
+                            {
+                                Id = "t1", Name = "文本 1", XMm = 15, YMm = 18, WidthMm = 20, HeightMm = 8,
+                                Segments = new List<DataSegment> { DataSegment.Fixed("A") }
+                            },
+                            new TextElement
+                            {
+                                Id = "t2", Name = "文本 2", XMm = 40, YMm = 24, WidthMm = 20, HeightMm = 8,
+                                Segments = new List<DataSegment> { DataSegment.Fixed("B") }
+                            }
+                        }
+                    };
+
+                    window.LoadTemplateForTest(new LoadedTemplate
+                    {
+                        Template = tpl,
+                        RuntimeState = new TemplateRuntimeState()
+                    });
+                    window.SetDesignMode(true);
+                    window.SelectElementsForTest(new[] { 0 });
+
+                    var canvasSurface = RequireControl<Grid>(window, "DesignerCanvasSurface");
+                    var treeList = RequireControl<ListBox>(window, "ElementsTreeList");
+                    var dataSourcesList = RequireControl<ListBox>(window, "DataSourcesList");
+                    var propSegmentsList = RequireControl<ListBox>(window, "PropSegmentsList");
+                    var propX = RequireControl<TextBox>(window, "PropXBox");
+                    var inlineEditor = RequireControl<TextBox>(window, "InlineCanvasTextEditor");
+                    var aiPrompt = RequireControl<TextBox>(window, "AiPromptInputBox");
+                    var fontCombo = RequireControl<ComboBox>(window, "QuickFontFamilyCombo");
+                    var fileMenuPopup = RequireControl<Popup>(window, "FileMenuPopup");
+                    var shapePickerPopup = RequireControl<Popup>(window, "ShapePickerPopup");
+                    var canvasContextMenu = RequireControl<ContextMenu>(window, "CanvasContextMenu");
+                    var treeContextMenu = RequireControl<ContextMenu>(window, "ElementsTreeContextMenu");
+
+                    // 1. ElementsTreeList (and its child ListBoxItem/inner node), DataSourcesList & PropSegmentsList preserve native arrow navigation
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, treeList, treeList));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Up, ModifierKeys.Shift, treeList, treeList));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, treeList, treeList));
+                    var treeChildText = new TextBlock { Text = "文本 1" };
+                    var treeChildItem = new ListBoxItem { Content = treeChildText };
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, treeChildItem, treeChildText));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, dataSourcesList, dataSourcesList));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Up, ModifierKeys.None, propSegmentsList, propSegmentsList));
+
+                    // Real PreviewKeyDown routed event on ElementsTreeList / DataSourcesList must remain unhandled
+                    var dummySource = new TestPresentationSource(window);
+                    var treePreviewArgs = new KeyEventArgs(Keyboard.PrimaryDevice, dummySource, 0, Key.Down)
+                    {
+                        RoutedEvent = UIElement.PreviewKeyDownEvent,
+                        Source = treeList
+                    };
+                    window.RaiseEvent(treePreviewArgs);
+                    Assert.False(treePreviewArgs.Handled);
+
+                    var dsPreviewArgs = new KeyEventArgs(Keyboard.PrimaryDevice, dummySource, 0, Key.Down)
+                    {
+                        RoutedEvent = UIElement.PreviewKeyDownEvent,
+                        Source = dataSourcesList
+                    };
+                    window.RaiseEvent(dsPreviewArgs);
+                    Assert.False(dsPreviewArgs.Handled);
+
+                    // 2. Text inputs, PasswordBox, ComboBox (including open dropdown & Mouse.Captured while focus stays on canvas), Slider are excluded
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, propX, propX));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Left, ModifierKeys.Shift, inlineEditor, inlineEditor));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Up, ModifierKeys.None, aiPrompt, aiPrompt));
+                    var passwordBox = new PasswordBox();
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, passwordBox, passwordBox));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, fontCombo, fontCombo));
+                    var comboItem = new ComboBoxItem();
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Up, ModifierKeys.None, comboItem, comboItem));
+                    // R1-03: Mouse captured by ComboBox while keyboard focus remains on canvas
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, canvasSurface, canvasSurface, mouseCaptured: fontCombo));
+                    var slider = new Slider();
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, slider, slider));
+
+                    // 3. Main window FileMenuPopup open state (even when focus stays on canvas), open detached Popup (real PopupRoot tree), and ContextMenus/MenuItems are excluded
+                    var fileMenuBtn = RequireControl<Button>(window, "FileMenuBtn");
+                    fileMenuBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    try
+                    {
+                        Assert.True(window.IsFileMenuOpenForTest);
+                        Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, canvasSurface, canvasSurface));
+                    }
+                    finally
+                    {
+                        window.DispatchWindowShortcutForTest(Key.Escape, ModifierKeys.None);
+                        Assert.False(window.IsFileMenuOpenForTest);
+                    }
+
+                    var popupChildBtn = new Button { Content = "PopupItem" };
+                    var detachedPopup = new Popup { Child = popupChildBtn, StaysOpen = true };
+                    detachedPopup.IsOpen = true;
+                    try
+                    {
+                        Assert.True(detachedPopup.IsOpen);
+                        Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, popupChildBtn, popupChildBtn));
+                    }
+                    finally
+                    {
+                        detachedPopup.IsOpen = false;
+                    }
+
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, shapePickerPopup, shapePickerPopup));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, canvasContextMenu, canvasContextMenu));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, treeContextMenu, treeContextMenu));
+                    var menuItem = new MenuItem { Header = "Action" };
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.None, menuItem, menuItem));
+
+                    // 4. Active canvas interactions (drag/resize, drag-draw, measure tool) are excluded
+                    var surfaceSize = new CanvasSize(800, 500);
+                    // 4a. Drag interaction active (_canvasInteraction.IsInteracting)
+                    Assert.True(window.HandleCanvasLeftClickForTest(new CanvasPoint(200, 210), surfaceSize, clickCount: 1, isCtrlPressed: false));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, canvasSurface, canvasSurface));
+                    Assert.True(window.HandleWindowEscapeKeyForTest());
+
+                    // 4b. Drag-draw active (_isDragDrawing)
+                    window.SelectShapePresetForTest(ShapeLibraryCatalog.Presets[0].Id);
+                    Assert.True(window.HandleDragDrawMouseDownForTest(new CanvasPoint(50, 50), surfaceSize));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, canvasSurface, canvasSurface));
+                    window.CancelDragDrawForTest(updateStatus: false);
+                    window.CancelPendingPlacementForTest();
+
+                    // 4c. Measure tool active (_isMeasureToolActive)
+                    window.SetMeasureToolActiveForTest(true);
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, canvasSurface, canvasSurface));
+                    window.ExitMeasureToolForTest();
+
+                    // 5. Other modifiers (Ctrl / Alt / Ctrl+Shift) are not hijacked
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.Control, canvasSurface, canvasSurface));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.Alt, canvasSurface, canvasSurface));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Left, ModifierKeys.Control | ModifierKeys.Shift, canvasSurface, canvasSurface));
+
+                    // 6. No selection -> not handled
+                    window.SelectElementsForTest(Array.Empty<int>());
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, canvasSurface, canvasSurface));
+
+                    // 7. Daily print read-only mode -> blocked
+                    window.SelectElementsForTest(new[] { 0 });
+                    window.SetDesignMode(false);
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, canvasSurface, canvasSurface));
+                    Assert.False(window.DispatchWindowPreviewArrowKeyForTest(Key.Down, ModifierKeys.Shift, canvasSurface, canvasSurface));
+
+                    // Verify coordinates were never altered by any excluded case
+                    Assert.Equal(15.0, window.CurrentTemplateForTest!.Elements[0].XMm, 2);
+                    Assert.Equal(18.0, window.CurrentTemplateForTest!.Elements[0].YMm, 2);
+                }
+                finally
+                {
+                    window.Close();
+                }
+            });
+        }
+
+        private sealed class TestPresentationSource : PresentationSource
+        {
+            private System.Windows.Media.Visual? _rootVisual;
+
+            public TestPresentationSource(System.Windows.Media.Visual rootVisual)
+            {
+                _rootVisual = rootVisual;
+            }
+
+            public override System.Windows.Media.Visual? RootVisual
+            {
+                get => _rootVisual;
+                set => _rootVisual = value;
+            }
+
+            public override bool IsDisposed => false;
+
+            protected override System.Windows.Media.CompositionTarget? GetCompositionTargetCore() => null;
         }
 
         private static bool IsLogicalDescendant(DependencyObject child, DependencyObject potentialAncestor)

@@ -897,24 +897,24 @@ namespace AutoLabel.Core.Tests
                 var r5Downgraded = await repo.LoadAsync(v5Path, ct);
                 Assert.Equal(4, r5Downgraded.Manifest.SchemaVersion);
 
-                // 4. v6+ fails closed without overwriting source file
-                Assert.Equal(5, TemplateManifest.MaxSupportedSchemaVersion);
-                var v6Path = Path.Combine(dir, "v6.albl");
-                using (var fs = new FileStream(v6Path, FileMode.Create, FileAccess.Write))
+                // 4. future schema version (MaxSupportedSchemaVersion + 1) fails closed without overwriting source file
+                var unsupportedVersion = TemplateManifest.MaxSupportedSchemaVersion + 1;
+                var futurePath = Path.Combine(dir, $"v{unsupportedVersion}.albl");
+                using (var fs = new FileStream(futurePath, FileMode.Create, FileAccess.Write))
                 using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
                 {
                     var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
                     var m = zip.CreateEntry("manifest.json");
                     using (var w = new StreamWriter(m.Open(), utf8NoBom))
-                        w.Write("{\"schemaVersion\":6,\"templateId\":\"00000000-0000-0000-0000-000000000001\"}");
+                        w.Write($"{{\"schemaVersion\":{unsupportedVersion},\"templateId\":\"00000000-0000-0000-0000-000000000001\"}}");
                     var t = zip.CreateEntry("template.json");
                     using (var w = new StreamWriter(t.Open(), utf8NoBom))
-                        w.Write("{\"schemaVersion\":6,\"templateId\":\"00000000-0000-0000-0000-000000000001\",\"page\":{},\"calibrationOffset\":{},\"fields\":[],\"elements\":[]}");
+                        w.Write($"{{\"schemaVersion\":{unsupportedVersion},\"templateId\":\"00000000-0000-0000-0000-000000000001\",\"page\":{{}},\"calibrationOffset\":{{}},\"fields\":[],\"elements\":[]}}");
                 }
-                var v6BytesBefore = File.ReadAllBytes(v6Path);
-                var exV6 = await Assert.ThrowsAsync<AutoLabelException>(() => repo.LoadAsync(v6Path, ct));
-                Assert.Equal(AutoLabelErrorCode.TemplateVersionUnsupported, exV6.ErrorCode);
-                Assert.Equal(v6BytesBefore, File.ReadAllBytes(v6Path));
+                var futureBytesBefore = File.ReadAllBytes(futurePath);
+                var exFuture = await Assert.ThrowsAsync<AutoLabelException>(() => repo.LoadAsync(futurePath, ct));
+                Assert.Equal(AutoLabelErrorCode.TemplateVersionUnsupported, exFuture.ErrorCode);
+                Assert.Equal(futureBytesBefore, File.ReadAllBytes(futurePath));
             }
             finally
             {

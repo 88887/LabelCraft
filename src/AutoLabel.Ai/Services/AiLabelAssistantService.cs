@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -18,6 +19,7 @@ using AutoLabel.Core.Errors;
 using AutoLabel.Core.Models;
 using AutoLabel.Core.Validation;
 using AutoLabel.Rendering;
+using AutoLabel.Rendering.Layout;
 using AutoLabel.Rendering.Fonts;
 using SkiaSharp;
 
@@ -41,7 +43,7 @@ namespace AutoLabel.Ai.Services
             ILabelRenderer? renderer = null)
         {
             _chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
-            _validator = validator ?? new LabelValidator();
+            _validator = validator ?? new LabelValidator(new SkiaTextOverflowEvaluator());
             _fontChecker = fontChecker ?? new AllowAllFontChecker();
             _logger = logger ?? NoOpDiagnosticLogger.Instance;
             _renderer = renderer;
@@ -51,9 +53,31 @@ namespace AutoLabel.Ai.Services
             string userPrompt,
             AiEditContext context,
             AiAssistantSettings settings,
-            CancellationToken ct = default)
+            CancellationToken ct = default,
+            Action<string>? onProgress = null)
         {
             if (context == null) throw new ArgumentNullException(nameof(context));
+            var stopwatch = Stopwatch.StartNew();
+            var trace = new List<string>();
+            var explicitSecrets = new List<string>();
+            if (!string.IsNullOrWhiteSpace(settings?.ProtectedApiKey))
+            {
+                explicitSecrets.Add(settings!.ProtectedApiKey);
+                if (DpapiSecretProtector.Instance.TryUnprotect(settings.ProtectedApiKey, out var plainKey) &&
+                    !string.IsNullOrWhiteSpace(plainKey))
+                {
+                    explicitSecrets.Add(plainKey);
+                }
+            }
+
+            void EmitStep(string text)
+            {
+                var safe = AiDiagnosticSanitizer.SanitizeText(text, text, explicitSecrets, maxLength: 260);
+                var stamped = $"[{stopwatch.Elapsed.TotalSeconds:0.0}s] {safe}";
+                trace.Add(stamped);
+                try { onProgress?.Invoke(stamped); } catch { }
+            }
+
             if (string.IsNullOrWhiteSpace(userPrompt) && context.Attachments.Count == 0)
             {
                 return new AiEditProposal
@@ -72,6 +96,33 @@ namespace AutoLabel.Ai.Services
                     ErrorCode = AutoLabelErrorCode.InvalidArgument,
                     ErrorMessage = "AI 助手尚未配置接口地址或模型名称，请先点击右上角设置按钮完成配置。"
                 };
+            }
+
+            // Summarize local context & pre-scan facts for progress visibility
+            var defaultW = context.CurrentTemplate?.Page?.LabelWidthMm > 0 ? context.CurrentTemplate.Page.LabelWidthMm : 80.0;
+            var defaultH = context.CurrentTemplate?.Page?.LabelHeightMm > 0 ? context.CurrentTemplate.Page.LabelHeightMm : 50.0;
+            var hasExplicitSize = TryExtractTargetPageSizeMm(userPrompt, context, out var targetW, out var targetH, out var sizeSource);
+            var sizeDesc = hasExplicitSize
+                ? $"目标画布 {targetW:0.#}×{targetH:0.#} mm（来自{sizeSource}）"
+                : $"沿用默认画布 {defaultW:0.#}×{defaultH:0.#} mm";
+            var totalBarcodes = context.Attachments.Sum(a => a.DetectedBarcodes?.Count ?? 0);
+            var totalBlocks = context.Attachments.Sum(a => a.DetectedLayoutBlocks?.Count ?? 0);
+            if (context.Attachments.Count > 0)
+            {
+                var barcodeKinds = context.Attachments
+                    .SelectMany(a => a.DetectedBarcodes ?? new List<DetectedBarcodeHint>())
+                    .Select(b => b.Symbology)
+                    .Where(s => !string.IsNullOrWhiteSpace(s))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var bcText = totalBarcodes > 0
+                    ? $"识别条码 {totalBarcodes} 个（{string.Join("/", barcodeKinds)}）"
+                    : "未预扫到可读条码";
+                EmitStep($"预处理完成：{context.Attachments.Count} 个附件，{bcText}，量尺版面块 {totalBlocks} 个，{sizeDesc}。");
+            }
+            else
+            {
+                EmitStep($"已装载上下文（{sizeDesc}），准备发送模型请求。");
             }
 
             // Prepare candidate assets without mutating current context assets.
@@ -122,6 +173,10 @@ namespace AutoLabel.Ai.Services
 
             for (var round = 0; round <= MaxAutoCorrectionRounds; round++)
             {
+                EmitStep(round == 0
+                    ? $"第 1 轮调用模型（{settings.Model}）生成方案…"
+                    : $"第 {round + 1} 轮自动修正：已将脱敏校验问题反馈给模型（{settings.Model}）…");
+
                 var chatResp = await _chatClient.SendChatAsync(
                     new AiChatRequest { Messages = messages, Temperature = 0.2 },
                     settings,
@@ -129,12 +184,15 @@ namespace AutoLabel.Ai.Services
 
                 if (!chatResp.Succeeded)
                 {
+                    EmitStep($"模型调用失败（{TemplateEditingHelper.ToErrorCodeString(chatResp.ErrorCode)}）：{chatResp.ErrorMessage}");
                     return new AiEditProposal
                     {
                         Succeeded = false,
                         ErrorCode = chatResp.ErrorCode,
                         ErrorMessage = chatResp.ErrorMessage,
                         AutoCorrectionRoundsUsed = round,
+                        ElapsedMs = stopwatch.ElapsedMilliseconds,
+                        ProcessingTrace = trace,
                         MigrationRisks = migrationRisks,
                         BarTenderParseMode = btAttachment?.BarTenderAnalysis?.ParseMode,
                         BarTenderSourceSha256 = btAttachment?.BarTenderAnalysis?.SourceSha256
@@ -154,6 +212,16 @@ namespace AutoLabel.Ai.Services
 
                 if (attempt.Succeeded && (attempt.ActionKind == AiProposedActionKind.MessageOnly || attempt.Validation.IsValid))
                 {
+                    if (attempt.ActionKind == AiProposedActionKind.MessageOnly)
+                    {
+                        EmitStep("模型返回纯文本答复，无需修改画布。");
+                    }
+                    else
+                    {
+                        var elCount = attempt.CandidateTemplate?.Elements.Count ?? attempt.CandidateTemplates.Count;
+                        EmitStep($"第 {round + 1} 轮通过 LabelValidator、单行防折行与防重叠校验（元素/模板数：{elCount}）。");
+                    }
+
                     var primaryRef = context.Attachments.FirstOrDefault(a =>
                         a.Kind == AiAttachmentKind.ReferenceImage &&
                         ((a.CroppedReferencePngBytes != null && a.CroppedReferencePngBytes.Length > 0) ||
@@ -169,6 +237,7 @@ namespace AutoLabel.Ai.Services
                         attempt.CandidateTemplate != null &&
                         (attempt.ActionKind == AiProposedActionKind.ReplaceTemplate || attempt.ActionKind == AiProposedActionKind.Patch))
                     {
+                        EmitStep("正在本地渲染候选预览图，并与裁正原图执行双图视觉自检精修…");
                         var refined = await TryVisualSelfRefinementAsync(
                             attempt,
                             chatResp.Content,
@@ -188,6 +257,11 @@ namespace AutoLabel.Ai.Services
                             refined.PrimaryReferenceUnderlayPng = primaryRefPng;
                             refined.VisualRefinementApplied = true;
                             finalProposal = refined;
+                            EmitStep("双图视觉自检精修通过校验并已采纳。");
+                        }
+                        else
+                        {
+                            EmitStep("双图视觉自检未优于初版或模型不支持视觉对比，已保留初版结果。");
                         }
                     }
 
@@ -204,14 +278,26 @@ namespace AutoLabel.Ai.Services
                         {
                             finalProposal.CandidateTemplate = aligned.AlignedTemplate;
                             finalProposal.PixelAlignedElementCount = aligned.TotalAlignedCount;
+                            EmitStep($"本地自动像素吸附与规整完成：条码锁定 {aligned.BarcodesLockedCount} 项、文字吸附 {aligned.TextsAlignedCount} 项、列/行与实宽规整 {aligned.RegularizedCount} 项。");
                             _logger.LogInfo("AiAssistant", $"Pixel-snap aligner calibrated {aligned.BarcodesLockedCount} barcode(s) and {aligned.TextsAlignedCount} text element(s) to reference pixels.");
+                        }
+                        else
+                        {
+                            EmitStep("本地自动像素吸附检查完成：当前坐标与对齐已达稳态，无需额外微调。");
                         }
                     }
 
+                    finalProposal.ElapsedMs = stopwatch.ElapsedMilliseconds;
+                    EmitStep($"处理完成（总耗时 {stopwatch.Elapsed.TotalSeconds:0.1}s）。");
+                    finalProposal.ProcessingTrace = trace;
                     return finalProposal;
                 }
 
                 lastProposal = attempt;
+                var issueSummary = attempt.Validation.Issues.Count > 0
+                    ? string.Join("；", attempt.Validation.Issues.Take(2).Select(i => AiDiagnosticSanitizer.SanitizeText(i.Message, "校验失败", maxLength: 80)))
+                    : AiDiagnosticSanitizer.SanitizeText(attempt.ErrorMessage, "输出不符合协议", maxLength: 100);
+                EmitStep($"第 {round + 1} 轮校验未通过（{Math.Max(1, attempt.Validation.Issues.Count)} 项）：{issueSummary}");
 
                 if (round >= MaxAutoCorrectionRounds)
                 {
@@ -225,12 +311,21 @@ namespace AutoLabel.Ai.Services
                 _logger.LogInfo("AiAssistant", $"Validation failed on round {round}; requesting sanitized auto-correction round {round + 1}.");
             }
 
-            return lastProposal ?? new AiEditProposal
+            if (lastProposal != null)
+            {
+                lastProposal.ElapsedMs = stopwatch.ElapsedMilliseconds;
+                lastProposal.ProcessingTrace = trace;
+                return lastProposal;
+            }
+
+            return new AiEditProposal
             {
                 Succeeded = false,
                 ErrorCode = AutoLabelErrorCode.InternalError,
                 ErrorMessage = "AI 未能生成通过校验的标签方案。",
                 AutoCorrectionRoundsUsed = MaxAutoCorrectionRounds,
+                ElapsedMs = stopwatch.ElapsedMilliseconds,
+                ProcessingTrace = trace,
                 MigrationRisks = migrationRisks,
                 BarTenderParseMode = btAttachment?.BarTenderAnalysis?.ParseMode,
                 BarTenderSourceSha256 = btAttachment?.BarTenderAnalysis?.SourceSha256
@@ -802,20 +897,23 @@ namespace AutoLabel.Ai.Services
                             ? fv
                             : (s.Value ?? string.Empty))).Trim();
 
-                    if (!string.IsNullOrWhiteSpace(sampleText) && !sampleText.Contains('\n'))
+                    if (!string.IsNullOrWhiteSpace(sampleText) && !sampleText.Contains('\n') && txtEl.AutoFitMode == TextAutoFitMode.None)
                     {
                         var singleLineH = txtEl.FontSizePt * 0.44;
-                        var isSingleLineBox = txtEl.HeightMm < singleLineH * 1.85;
+                        var insetMm = (txtEl.BorderEnabled ? txtEl.BorderWidthMm : 0.0) + txtEl.BorderPaddingMm;
+                        var contentWMm = Math.Max(0.1, txtEl.WidthMm - (2.0 * insetMm));
+                        var contentHMm = Math.Max(0.1, txtEl.HeightMm - (2.0 * insetMm));
+                        var isSingleLineBox = contentHMm < singleLineH * 1.85;
                         if (isSingleLineBox)
                         {
-                            var measuredWidthMm = MeasureTextWidthMm(sampleText, txtEl.FontFamily, txtEl.FontSizePt, txtEl.IsBold, txtEl.IsItalic);
-                            if (measuredWidthMm > txtEl.WidthMm * 0.98 && txtEl.WidthMm > 0.5)
+                            var measuredWidthMm = MeasureTextWidthMm(sampleText, txtEl);
+                            if (measuredWidthMm > contentWMm * 0.98 && contentWMm > 0.5)
                             {
-                                var suggestedPt = Math.Max(5.5, Math.Round(txtEl.FontSizePt * (txtEl.WidthMm / measuredWidthMm) * 0.96, 1));
+                                var suggestedPt = Math.Max(5.5, Math.Round(txtEl.FontSizePt * (contentWMm / measuredWidthMm) * 0.96, 1));
                                 var tLabel = string.IsNullOrWhiteSpace(txtEl.Name) ? txtEl.Id : txtEl.Name;
                                 result.Add(
                                     AutoLabelErrorCode.TextOverflow,
-                                    $"单行文本「{tLabel}」实际宽度约 {measuredWidthMm:0.#}mm 超出设定宽度 {txtEl.WidthMm:0.#}mm，会自动折行压住下方元素（请将 fontSizePt 下调至约 {suggestedPt:0.#}pt 或加宽 widthMm 至 ≥{Math.Ceiling(measuredWidthMm + 1):0}mm）",
+                                    $"单行文本「{tLabel}」实际宽度约 {measuredWidthMm:0.#}mm 超出设定内容宽度 {contentWMm:0.#}mm，会自动折行压住下方元素（请将 fontSizePt 下调至约 {suggestedPt:0.#}pt、开启 autoFitMode 或加宽 widthMm 至 ≥{Math.Ceiling(measuredWidthMm + (2.0 * insetMm) + 1):0}mm）",
                                     elementId: txtEl.Id);
                             }
                         }
@@ -828,7 +926,7 @@ namespace AutoLabel.Ai.Services
                 var effectiveHeight = Math.Max(0.1, el.HeightMm);
                 var isBarcodeWithHri = false;
 
-                if (el is TextElement te && te.Segments != null && te.Segments.Count > 0)
+                if (el is TextElement te && te.Segments != null && te.Segments.Count > 0 && !te.BorderEnabled && !te.InvertColors)
                 {
                     var sampleText = string.Concat(te.Segments.Select(s =>
                         s.IsFieldReference && !string.IsNullOrWhiteSpace(s.Value) && fieldDefaults.TryGetValue(s.Value, out var fv)
@@ -836,7 +934,7 @@ namespace AutoLabel.Ai.Services
                             : (s.Value ?? string.Empty))).Trim();
                     if (!string.IsNullOrWhiteSpace(sampleText) && !sampleText.Contains('\n'))
                     {
-                        var measuredW = MeasureTextWidthMm(sampleText, te.FontFamily, te.FontSizePt, te.IsBold, te.IsItalic);
+                        var measuredW = MeasureTextWidthMm(sampleText, te);
                         if (measuredW > 0.5 && measuredW + 1.2 < effectiveWidth)
                         {
                             // Use actual rendered text width + small pad so trailing empty box space does not false-positive against right-side peers
@@ -892,6 +990,38 @@ namespace AutoLabel.Ai.Services
                         reported++;
                     }
                 }
+            }
+        }
+
+        private static double MeasureTextWidthMm(string text, TextElement element)
+        {
+            try
+            {
+                const int refDpi = 203;
+                var style = new SKFontStyle(
+                    element.IsBold ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal,
+                    SKFontStyleWidth.Normal,
+                    element.IsItalic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright);
+                using var typeface = SKTypeface.FromFamilyName(string.IsNullOrWhiteSpace(element.FontFamily) ? "Arial" : element.FontFamily, style)
+                                     ?? SKTypeface.Default;
+                using var paint = new SKPaint
+                {
+                    Typeface = typeface,
+                    TextSize = (float)(element.FontSizePt / 72.0 * refDpi),
+                    TextScaleX = (float)(element.FontScaleXPercent / 100.0),
+                    IsAntialias = false
+                };
+                var borderStrokePx = element.BorderEnabled ? Math.Max(1, SkiaLabelRenderer.MmToDots(element.BorderWidthMm, refDpi)) : 0;
+                var paddingPx = element.BorderPaddingMm > 0 ? Math.Max(0, SkiaLabelRenderer.MmToDots(element.BorderPaddingMm, refDpi)) : 0;
+                var insetPx = borderStrokePx + paddingPx;
+                var contentW = Math.Max(1, SkiaLabelRenderer.MmToDots(element.WidthMm, refDpi) - (2 * insetPx));
+                var contentH = Math.Max(1, SkiaLabelRenderer.MmToDots(element.HeightMm, refDpi) - (2 * insetPx));
+                var fit = TextLayoutEngine.LayoutWithAutoFit(element, text, paint, contentW, contentH, refDpi);
+                return fit.Layout.MaxLineWidthPx / (double)refDpi * 25.4;
+            }
+            catch
+            {
+                return 0;
             }
         }
 

@@ -140,7 +140,7 @@
 | TC-UI-15 | UI / 多列落位 | 双列分别打印两号各三份、五张后再发起新任务；比对界面示意（如有）与输出 | 同号连续、末排留空、新任务从新排起；示意与输出一致 |
 | TC-UI-16 | UI / 网格、吸附和编辑 | 设计模式拖动靠近网格与其他元素，使用精确输入、多选复制删除及撤销重做；输出位图；日常模式尝试修改 | 吸附与辅助线可见且结果可撤销；打印图无网格/辅助线；数值准确，日常模式只读。吸附具体阈值待明确后补充可量化预期 |
 | TC-UI-17 | UI / 元素属性 | 创建六类元素，配置文字样式、文字/条码/图片四向旋转、条码 HRI 和字段绑定；保存重开；输入不合码制数据打印 | 属性及内容保持、渲染对应配置；无效条码提示并阻止打印 |
-| TC-UI-18 | UI / 页面设置边界 | 设置宽高、列数/间距和正负偏移并保存重开；尝试无效值；模拟驱动尺寸不符和不可读取 | 设置保持，偏移不改元素坐标；非法值与驱动异常阻止打印并说明原因，不假定容差 |
+| TC-UI-18 | UI / 页面设置边界（2026-12-18 按 `REQ-VAL-01` 校准） | 设置宽高、列数/间距和正负偏移并保存重开；尝试无效值；模拟驱动尺寸不符和不可读取 | 设置保持，偏移不改元素坐标；非法参数阻止保存并说明原因；驱动纸张尺寸不符或不可读取时按 `REQ-VAL-01`/`TC-VAL-03` 给出非阻塞黄色警示与首选项入口（历史初版曾要求阻止打印，2026-12-11 已按用户确认调整为非阻塞提示），不假定容差 |
 | TC-UI-19 | **单独填写 SDK 名步骤已废弃，改用 TC-UI-19a，其余保留。**  UI / 字段配置 | 创建人工必填定长与 SDK 名、固定值、日期时间自定义格式；多个对象引用同字段；保存重开并输入空或错误长度 | 配置与引用保持，多个对象值一致；错误明确提示并阻止打印，字符类型不额外限制 |
 | TC-UI-20 | UI / 流水号及多段 | 创建前缀、数字位数、后缀及有序固定/字段组合；分别改前后缀、增位、缩位、改初始号；尝试超上限 | 组合顺序保持；前后缀/缩位要求人工核实，单独增位续号补零，已有进度不受初始号修改影响；超上限阻止 |
 | TC-UI-21 | UI / 校验处理 | 分别制造缺字体、无效打印机、纸张不可读/不符、字段/数量/码制错误、溢出、条码过小及写失败；修正并重检 | 可定位字段或元素及具体规则，失败不提交队列，修正后重新校验；界面无内部堆栈和敏感路径；候选清晰度阈值不等于实机结论 |
@@ -164,7 +164,7 @@
 
 ### 关键闭环执行细则
 
-- **TC-UI-13**：准备有已保存进度的模板，记录原文件哈希和进度；打开预览分别选择首号、末号及非相邻中间号，核对标签文字与条码解析值；尝试范围外与空范围，关闭后重读文件并比较。每个有效号对应正确内容，非法范围不显示无效号，文件及进度不变。重复打开并反向操作；实窗与自动化分别记结果。
+| TC-UI-13 | T2.14 | 准备有已保存进度的模板，记录原文件哈希和进度；打开预览分别选择首号、末号及非相邻中间号，核对标签文字与条码解析值；尝试范围外与空范围，关闭后重读文件并比较。每个有效号对应正确内容，非法范围不显示无效号，文件及进度不变。重复打开并反向操作；实窗与自动化分别记结果。 |
 - **TC-UI-19/20**：设计模式创建两个对象引用同一人工字段，并在条码中按固定文本、字段、流水号顺序组合；配置必填、定长、日期/时间格式和流水规则（属性窗流水号规则摘要提示明确引导在主界面「数据源管理」中修改，无残留「字段管理」文案），保存重开核对。空值及长度错误不得提交；逐项改变前后缀、增位、缩位与初始号，核对确认和进度；取消确认及超位不得提交。**锁内确认绑定补充（关联 TC-BATCH-04~06）**：UI 按缓存状态构建携带手动起始号的打印请求后，外部修改模板前后缀或缩位并保存，或操作员确认后在途发生进度/规则变动，锁内重载打印须返回 `SerialConfirmationRequired`、文件进度不变且提交次数为 0；核实当前锁内规则与进度后方可提交，单独增位延续补零、`FixedContent` 拦截及 `SdkFixedSerial` 不递增不写回保持不变。自动化核验数据和进度，实窗核验入口与提示。
 - **TC-UI-21 / TC-E2E-02**：使用可记录提交次数的测试队列，逐一注入字段错误、纸张不可获取/不符、只读或写入失败，记录提交次数与文件哈希；修正并重检。前置错误提交次数为零且原文件完好。另使队列拒绝：核对提交前进度已落盘且拒绝后不回退，重试由操作员明确选择起始号；错误内容不得含堆栈或敏感路径。实际断网、驱动与设备不可用时标未执行，模拟只证明注入路径。
 - **TC-E2E-01**：分别在 Windows 10、11 记录版本；新建模板，设置页面/偏移、元素、共享字段和流水号，保存重开；输入、预览首末号，确认进度不变，再用可记录队列提交两号多份，检查展开顺序、落盘末号、状态及重开数据。保存模板、输入、队列记录、截图和执行记录；实机打印、扫码和尺寸另执行硬件案例。
@@ -357,7 +357,7 @@
 
 | 编号 | 类型与场景 | 步骤 | 预期 |
 | --- | --- | --- | --- |
-| TC-UI-01b | `[UI]` 主窗口无版本显示、移除静态品牌图标与无关于弹窗入口 | 构造/启动 `MainWindow`，分别检查未打开模板与打开模板后在模板设计模式与日常打印模式下的窗口标题、顶部左侧工具栏及底部状态栏控件 | 窗口标题不含 `v1.0.0` 等版本号；原 `AutoLabel — {文档名/空白模板/内部标签条码软件} [模式]` 格式由 T2.11 的精简标题替代（见 TC-UI-23）；底部状态栏不存在 `VersionStatusBtn`；顶部工具栏左侧不存在 `AppVersionLogoBtn` 与装饰性静态品牌图标 `AppBrandIcon`；项目中不再存在 `AboutVersionDialog`；相邻状态栏文案与 MCP 状态入口及 `TC-UI-01a/02a` 双模式切换零回归 |
+| TC-UI-01b | `[UI]` 主窗口标题与顶栏无版本入口（2026-12-18 按 T2.19 修订） | 构造/启动 `MainWindow`，分别检查未打开模板与打开模板后在模板设计模式与日常打印模式下的窗口标题、顶部左侧工具栏及底部状态栏控件 | 窗口标题不含 `v1.0.0` 等版本号，沿用 T2.11 精简标题（见 TC-UI-23）；顶部工具栏左侧不存在 `AppVersionLogoBtn` 与装饰性静态品牌图标 `AppBrandIcon`；底部状态栏右下角版本入口 `VersionStatusBtn` 与 `AboutVersionDialog` 已按 T2.19 方案 B 恢复（见 `TC-UI-39`、`TC-UI-40`）；相邻状态栏文案与 MCP 状态入口及 `TC-UI-01a/02a` 双模式切换零回归 |
 
 关联回归：`TC-UI-01a/02a`、`AutoLabel.Desktop.Tests` 与 `AutoLabel.Mcp.Tests`；Windows 10/11 交互实窗及独立整体 `TC-E2E-01/02` 按实际环境单独记录。
 
@@ -425,3 +425,156 @@
 | TC-AI-08 | `[IT]` 共享核心及兼容回归 | 比较共享 Patch/Schema 与 MCP 原行为；运行 stdio/HTTP、SDK net472 x86/x64 和 net10.0、旧/损坏/高版本模板、打印和运行态回归 | 合并与 Schema 契约一致，Core netstandard2.0 可构建；SDK 无 UI 可用，文件锁、原子保存、1bpp、原生 DPI、进度及 fail-closed 均保持 |
 
 回归映射见 T2.12 计划；Windows 10/11 实窗、真实服务、BarTender 有/无环境、物理打印机、跨会话/两机及独立整体案例分别记录，均未执行。
+
+## T2.13 全局数据源管理、导入导出与 4 码版本联动（2026-12-17，开发前补齐）
+
+| 编号 | 类型与场景 | 步骤 | 预期 |
+| --- | --- | --- | --- |
+| **TC-GDS-01** | `[UT]` 全局数据源库 CRUD 与路径隔离 | 在空库新建文本/变量、日期/时间、流水号三类全局数据源，重载读取；分别测试默认路径与自定义覆写路径，跨多张模板引用 | 定义正确持久化且路径隔离；跨标签可直接引用并解析正确值 |
+| **TC-GDS-02** | `[IT]` 并发修改、损坏与高版本 fail-closed | 并发读写全局库与打印；注入损坏 JSON 与 `schemaVersion=2` 高版本库 | 跨进程锁下无丢失更新；损坏报 `TemplateCorrupted`、高版本报 `TemplateVersionUnsupported`，原文件完好不被覆盖 |
+| **TC-GDS-03** | `[UT/IT]` 导出默认与含运行态、异常导入拦截 | 分别以默认（不含运行态）与显式勾选包含运行态导出 JSON；导入合法包、损坏包、高版本包及含单条非法规则的包 | 默认导出不含流水进度与上次输入，勾选才包含；任何异常或单项非法整体 fail-closed 拦截，无部分导入 |
+| **TC-GDS-04** | `[UT]` 导入冲突处理与流水号进度保护 | 构造 ID 冲突与同名冲突导入包，分别按「跳过已有」「覆盖已有（默认保护进度）」「覆盖已有并显式更新进度」导入 | 跳过保留本机；覆盖默认完整保留本机流水进度；仅显式勾选且导入包带进度时更新进度 |
+| **TC-GDS-05** | `[IT]` 跨标签共享全局流水号、锁序与队列失败不回退 | 两张不同模板引用同一全局流水号并发打印；另注入队列提交失败与双文件落盘异常 | 两模板连续分配无重号、无死锁；落盘先于入队，队列失败不自动回退已落盘全局进度；落盘失败不提交队列 |
+| **TC-GDS-06** | `[UT/IT]` `.albl` 按需升版 `v6` 与 `v1`~`v5` 兼容 | 打开 `v1`~`v5` 模板，分别保存无全局引用与实际引用全局数据源的模板；尝试加载 `v7` | 无全局引用维持原 `v1`~`v5` 版本；有全局引用按需写 `v6`；`v7` fail-closed 拒绝，旧数据不漂移 |
+| **TC-GDS-07** | `[IT]` SDK 双目标（`net472` x86/x64 & `net10.0`）全局数据源契约 | 通过 SDK 指定全局库路径对含全局数据源的模板执行 `GetTemplateFieldsAsync`、`RenderPreviewAsync` 与 `PrintAsync`（含传值覆盖与未传值） | 返回全局字段且 `IsGlobal=true`；传值覆盖生效且不写回全局状态、不推进全局流水号；重复/未知键按既有契约拦截 |
+| **TC-GDS-08** | `[UI]` Windows 10/11 实窗与桌面交互 | 无打开标签时打开 `UI-04` 管理与导入导出全局数据源；检查 `UI-02`、`UI-04`、`UI-08` 双分组与全局徽章、提升为全局/转为本地；打开缺失全局引用的模板，分别验证导入/补建（保留 ID）/转本地三种恢复 | 无标签可正常管理全局库；三处界面分组与标识清晰；缺失高亮且三种恢复后校验通过；主窗体无版本显示（自动化 + Win10/11 实窗分别记录） |
+| **TC-GDS-09** | `[UT]` 4 码版本号与 `.albl` Schema 版本联动守卫 | 读取编译后核心与 SDK 程序集版本属性、`FileVersion` 与 `AppVersionInfo`；运行版本守卫测试与主窗体版本展示回归 | 版本与 `Directory.Build.props` 一致（大版本从 `0` 起算，当前 `0.8.0.0`），程序集 `Major == 0` 且 `Minor == TemplateManifest.MaxSupportedSchemaVersion`（当前 `8`）；`ShortTag` 与剪贴板模块版本不含 `v` 前缀；主窗体标题不含版本号，底部状态栏右下角显示 `AppVersionInfo.GetSnapshot().ShortTag` |
+| **TC-GDS-10** | `[IT]` 跨机缺失全局数据源（方案 A）与恢复闭环 | 模板引用全局数据源在另一环境（缺库/不同路径）打开、执行严格预览与打印、非严格预览，随后导入全局包重试 | 设计器可打开并提示缺失；严格预览与打印返回 `GlobalDataSourceNotFound` 拦截且不入队；非严格预览返回图像与错误项；导入恢复后正常预览打印（自动化 + 两机实测分别记录） |
+
+回归映射见 [T2.13 计划](../governance/task-plan.md#t2-13)；Windows 10/11 交互实窗、跨会话/两机与物理打印按实际环境分开记录。
+
+### T2.14 画布缩放与测距（均未执行；REQ-DES-03，UI-02）
+
+| 案例 | 场景 | 步骤与预期 |
+| --- | --- | --- |
+
+| TC-UI-29 | T2.14 | 以按钮和 Ctrl+滚轮从 100% 放大越过 400% 至至少 1200%，缩小至 25% 并继续缩小；小标签使用适应模式。预期无最大倍率截断、下限 25%，高倍率步进增大，百分比完整显示，非有限输入不导致无效画布，设计坐标不变。 |
+| TC-UI-30 | T2.14 | 高倍率滚动大标签并调整视口，检查毫米刻度和预览资源。预期仅绘制可见范围，细刻度随倍率加密（如 0.5/0.1 mm）且位置正确，位图不超 1200 万像素，交互无明显卡顿、无 OOM；记录环境和实际资源。 |
+| TC-UI-31 | T2.14 | 开启标尺并单选、多选不同元素，拖动及改变尺寸。预期实时显示各元素外框至标签四边的正确毫米距离；关闭后叠层消失。 |
+| TC-UI-32 | T2.14 | 使用带留白的文字与一维、二维码，分别启用和关闭 HRI，改变字号、尺寸、位置及缩放。以渲染墨迹边界核对四方向净边距；预期包含可见 HRI，实际墨迹与外框距离均清晰区分并实时更新。 |
+| TC-UI-33 | T2.14 | 开启测距并拖出多条，分别测试标签边框与元素边缘吸附、水平/垂直锁定、单条删除、清除以及 Esc/右键退出。预期距离和端点正确、其余标尺保留，退出后不再进入测距操作。 |
+| TC-UI-34 | T2.14 | 在两个标签页分别设置标尺和测距，切换、关闭并重开，另检查保存前后文件、脏状态、打印输出和日常模式。预期状态按页隔离且关闭即丢弃，不置脏、不写入 .albl、不打印，UI-01 不显示入口并维持只读。 |
+
+回归 TC-UI-07/10/11/12/16/16a/16e/16f/16h、TC-BC-07 和独立整体 TC-E2E-01/02；Windows 10、11 与高 DPI 实窗分别记录。
+
+### T2.15 顶栏快捷入口（未执行）
+
+| 编号 | 环境 / 范围 | 步骤与预期 |
+| --- | --- | --- |
+| TC-UI-35 | UI 自动化及实窗 / REQ-AUTH-01/02、REQ-FILE-03 | UI-02 检查左栏按品牌图标、文件、新建、快捷保存、打印、预览、BTW 转换、分隔线、撤销/重做、分隔线、页面与偏移、数据源管理排列；两个按钮在 WindowChrome 中可命中，点击分别触发既有新建和只读 BTW 迁移向导；文件菜单原有项目完整且仍可用。切换 UI-01，左栏仅品牌和打开模板，不显示新建、转换、保存入口，尝试快捷键及调用验证只读守卫。同步更新 TC-UI-23 既有左栏顺序断言，保留其余断言。 |
+| TC-UI-36 | Windows 10/11 实窗及自动化 / REQ-AUTH-01/02 | 窗宽 1120px 且显示 AI 助手，使用长模板名，在 100%、125%、150%、200% DPI 检查布局并操作控件与拖拽区；测量中间可拖拽标题区至少 80px，各控件和标题无裁切重叠、控件可命中，拖拽及双击正常。分别记录系统、DPI、测量和结果。 |
+
+
+### T2.16 拖拽绘制与全链路（自动化已通过；实窗、物理机、旧版拒绝及整体待补验）
+
+| 编号 | 范围 | 步骤与预期 |
+| --- | --- | --- |
+| TC-DRAW-01 | REQ-DES-03 / UI-02 | 四方向拖形状与线、缩放滚动及网格吸附；松手仅创建一次并切回选择、一次 Undo/Redo；位移 3.99 px 默认尺寸、4 px 进入拖绘；Esc、右键、失焦取消不创建不记撤销，日常模式不可编辑。Windows 10/11 高 DPI 实窗分别记录。 |
+| TC-DRAW-02 | REQ-DES-03/10 / UI-02 | 对 20 种形状拖绘，逐一核对预览是具体轮廓、W × H 浮标及状态栏坐标；Shift 1:1、Alt 中心与组合操作，四方向及小于 1 mm 边界下宽高至少 1 mm；最终形状与预览一致。 |
+| TC-DRAW-03 | REQ-DES-02/03 / UI-02 | 水平、垂直、两斜向及任意角线分别拖绘，检查高亮、端点及长度角度；无 Shift 在 3° 内含边界吸附、超过 3° 不吸附，Shift 锁四角；选中仅两端点手柄，拖动后长度角度、四项方向属性、撤销重做与重开一致。 |
+| TC-DRAW-04 | REQ-FILE-01、REQ-VER-01 | 实际 v1～v6 模板打开保存并比较语义与运行态；水平/垂直不因本功能升版，斜线保存 v7 再打开保持端点；旧版拒绝 v7，损坏及高版本 fail-closed，原文件未损坏。 |
+| TC-DRAW-05 | REQ-VER-01 | 检查版本源、AppVersionInfo 和版本守卫，1.7.0.0 的 Minor 与最大 Schema 7 一致；注入不一致断言守卫失败。 |
+| TC-DRAW-06 | REQ-DES-10、REQ-ACC-01 | 20 形状及四向和任意斜线比较 Skia、1bpp、GDI、TSPL BITMAP、ZPL ^GFA 与适用原生 ^GB/^GD 的输出，核对目标 DPI 像素对齐、1bpp 与方向；分别记录真实设备、DPI、尺测及结果，不能用模拟替代实打。 |
+| TC-DRAW-07 | REQ-SDK-01/05 | net472 x86/x64 与 net10.0 无 UI 运行预览及缩略图，比较形状和斜线几何，旧模板和 v7 正例、损坏与高版本拒绝；确认模板及运行态未写回。 |
+| TC-DRAW-08 | REQ-MCP-01/02/04 | AI 与 MCP 查询 schema、创建及增量编辑斜线和形状并预览、保存重开；检查方向和几何一致，非法枚举/参数拒绝并返回稳定脱敏错误，运行态、锁和原子写保护保持。 |
+
+回归及实窗、实机、两机和独立整体测试范围见 [T2.16](../governance/task-plan.md#t2-16) 与 [执行记录](executions/exec-2026-12-17-t2-16.md)；自动化已通过，实窗/实机/旧版软件/整体未执行项仍待补验。
+
+### T2.17 桌面端 UI 工业冷灰分层配色（方案 A）
+
+| 编号 | 范围 | 步骤与预期 |
+| --- | --- | --- |
+| TC-UI-37 | `REQ-DES-03` / `UI-01`、`UI-02`（自动化） | 加载 `Themes/FluentLight.xaml` 资源字典与 `MainWindow` 实例，核对四级表面语义画刷 Token（`SurfaceChromeBrush` `#E5EAF0`、`SurfaceStatusBarBrush` `#E9EDF3`、`SurfacePanelBrush` `#EFF2F6`、`SurfaceRulerBrush` `#E4E9F0`、`CanvasWorkspaceBrush` `#D6DDE6`、`SurfaceWhiteBrush` `#FFFFFF`、`HairlineBorderBrush` `#C9D2DD`）以及 `DottedCanvasBackgroundBrush` 底色 `#D6DDE6` / 点阵 `#B8C3D0` 正确生效，且物理标签纸画布容器维持纯白 `#FFFFFF`。 |
+| TC-UI-38 | `REQ-AUTH-01/02`、`REQ-DES-03` / `UI-01`～`UI-11`（自动化 + Win10/11 实窗） | 检查设计模式与日常打印模式顶栏、工具栏、左右侧栏、标尺、画布工作台、底部状态栏、激活/非激活模板标签页及全部模态弹窗（含 `AboutVersionDialog`）外壳均按方案 A 分层渲染，无大面积刺眼纯白壳体与旧 `#DDE2E8` 边框；切换双模式、新建/切换模板标签页及操作各控件功能与只读边界零回归。Windows 10/11 及高 DPI 实窗观感对比须单独记录。 |
+
+### T2.18 主窗口拖放 `.albl` 模板自动打开（2026-12-18，开发前补齐）
+
+| 编号 | 范围 | 步骤与预期 |
+| --- | --- | --- |
+| **TC-FILE-15** | `REQ-FILE-01`、`REQ-AUTH-01/02` / `UI-01`、`UI-02`（自动化 + Win10/11 实窗） | 在模板设计模式与日常打印模式下，分别向主窗口拖入小写 `.albl` 与大写 `.ALBL` 文件；再分别拖入普通文件（如 `.txt`/`.png`）或文件夹。预期有效 `.albl` 在双模式下均自动打开，日常打印模式仍维持防误触只读边界；拖入普通文件或文件夹时 `DragOver` 返回 `DragDropEffects.None`，松手不打开且不弹窗打扰。 |
+| **TC-FILE-16** | `REQ-FILE-01` / `UI-01`、`UI-02`（自动化） | 一次拖入多个有效 `.albl`（含同批重复路径）以及 `.albl` 与普通文件、目录混合的拖放列表；再测试全无有效 `.albl` 的拖放列表。预期按拖入顺序去重并串行打开全部有效 `.albl`，忽略非模板项与目录，最终激活最后成功打开的标签页；全无有效模板时不打开任何标签页且无弹窗。 |
+| **TC-FILE-17** | `REQ-FILE-01` / `UI-02`（自动化） | ① 初始未修改默认示例标签下拖入新 `.albl`：替换初始示例标签；② 初始示例已修改或其他已打开标签存在时拖入新 `.albl`：保留原标签并追加新标签页；③ 对已打开且存在未保存设计修改的模板再次拖入同一 `.albl` 文件（含大小写差异路径）：直接切换至该既有标签页，内存修改、脏标记与撤销栈完整保留，不被磁盘重载覆盖。 |
+| **TC-FILE-18** | `REQ-FILE-01` / `UI-01`、`UI-02`（自动化） | 拖入损坏 `.albl`、高版本 `.albl` 与缺失字体 `.albl`（含单拖与与合法 `.albl` 混合多拖）。预期损坏返回 `TemplateCorrupted`、高版本返回 `TemplateVersionUnsupported`、缺失字体记录 `FontMissing` 与状态栏告警，错误信息脱敏且无内部堆栈；失败前后原文件 SHA-256 不变；混合多拖中单文件失败不阻止后续有效 `.albl` 正常打开。 |
+| **TC-FILE-19** | `REQ-FILE-01`、`REQ-AUTH-01/02` / `UI-02`、`UI-10`（自动化） | 设计模式下在右侧 AI 助手面板及输入框区域分别拖入：① 纯 `.albl`；② `.albl` 与图片混合；③ 仅图片/参考文件。预期 ①② 交由主窗口模板打开路径打开有效 `.albl`（忽略同批非模板项，不误入 AI 附件报错，不重复打开）；③ 完整保留既有 AI 附件添加行为。 |
+
+回归覆盖既有 `TC-FILE-01/06/07/08/10/12`、`TC-AI-04/05`、`TC-UI-01a/02a/09a` 及 `AutoLabel.Desktop.Tests`、`AutoLabel.Core.Tests`；Windows 10/11 真实资源管理器拖放实窗验证与独立整体 `TC-E2E-01/02` 分别记录，不能以自动化替代实窗。
+
+### T2.19 状态栏右下角版本号与关于弹窗恢复（2026-12-18，开发前补齐）
+
+| 编号 | 范围 | 步骤与预期 |
+| --- | --- | --- |
+| **TC-UI-39** | `REQ-VER-01` / `UI-11`（自动化 + Win10/11 实窗） | 使用 `AppVersionInfo.GetSnapshot(...)` 构造并检查 `AboutVersionDialog`：核对产品名、主版本号（`ShortTag`，无 `v` 前缀且以 `0.` 开头）、文件版本、`.albl Schema v{MaxSupportedSchemaVersion}`、运行框架、操作系统、核心模块版本列表（无 `v` 前缀）与快照一致；核对外壳 `#EFF2F6`、底栏 `#E9EDF3`、结构边线 `#C9D2DD` 符合工业冷灰分层；验证「复制版本信息」在成功与异常分支分别给出反馈文案，验证「关闭」及 `IsDefault`/`IsCancel` 行为正常。 |
+| **TC-UI-40** | `REQ-VER-01`、`REQ-AUTH-01/02` / `UI-01`、`UI-02`（自动化 + Win10/11 实窗） | 在模板设计模式与日常打印模式下检查主窗体底部状态栏最右侧存在 `VersionStatusBtn`，其文本与 `AppVersionInfo.GetSnapshot().ShortTag` 一致、可见且可点击，点击后弹出居中于主窗体的 `AboutVersionDialog`（测试抑制模态下不阻塞）；同时核对窗口标题不含版本号、顶部左侧无 `AppVersionLogoBtn`。在 1120px 最小窗宽及长状态文案下校验右侧版本按钮不被裁切重叠，Windows 10/11 及 100%/125%/150%/200% DPI 实窗命中与剪贴板交互单独记录。 |
+
+回归覆盖 `TC-UI-01a/01b/02a/23`、`TC-UI-37/38`、`TC-GDS-09`、`TC-DRAW-05` 及 `AutoLabel.Desktop.Tests`、`AutoLabel.Core.Tests`；Windows 10/11 交互实窗与独立整体 `TC-E2E-01/02` 单独记录，不以自动化替代实窗。
+
+### T2.20-P1 页面设置动态标尺与双向布局计算（2026-12-18，开发前补齐）
+
+| 编号 | 范围 | 步骤与预期 |
+| --- | --- | --- |
+| **TC-UI-41** | `REQ-DES-01` / `UI-03`（自动化） | 验证单列、多列、非零四边距及列间距下的正向（模板 → 纸张）与反向（纸张 → 模板）计算往返一致；单列时列间距禁用且不参与纸宽计算但保留原值，恢复多列后重新参与计算；行间距保存且不计入一期单行纸高。 |
+| **TC-UI-42** | `REQ-DES-01` / `UI-03`（自动化） | 反向计算模式下输入纸张宽度/高度不足（导致反算模板宽高 `≤ 0`）、非数字、负边距/负间距、零或负尺寸及 `NaN`/`Infinity`：给出明确内联错误提示、阻止保存确认并保留用户输入，不产生无效模板。 |
+| **TC-UI-43** | `REQ-DES-01` / `UI-03`（WPF STA） | 验证「上下/左右对称」默认开启时下/右只读且随上/左实时联动；关闭后四边可独立编辑；载入已有非对称边距模板时自动关闭对称开关且不静默修改既有数值；用户手动重新开启时将下/右显式同步为上/左。 |
+| **TC-UI-44** | `REQ-DES-01` / `UI-03`（WPF STA） | 逐项聚焦上/下/左/右边距、列间距、行间距、模板宽/高、纸张宽/高及水平/垂直偏移（含 `0 mm` 与负偏移）：右侧卷纸示意图实时渲染对应标尺（延伸线、对向箭头与 mm 数值徽标），`0 mm` 仍可辨认；底部双行实时更新纸张大小与模板大小。 |
+| **TC-UI-45** | `REQ-DES-01` / `UI-03`（自动化 + WPF STA） | 反复切换「手动设置模板大小」开关、连续编辑模板/纸张/边距数值及应用耗材预设：计算方向切换正确，无递归刷新、无死循环或明显浮点舍入漂移。 |
+| **TC-UI-46** | `REQ-DES-01` / `UI-03`（自动化） | 自定义耗材预设保存、重开配置读取、应用与删除；校验空名/重名/非法参数拒绝并提示；内置预设不可被删除；验证使用预设后 `.albl` schema 版本按实际边距规则计算（零边距仍为 v1，非零边距为 v8），不因本机预设升版。 |
+| **TC-UI-47** | `REQ-VAL-01`、`REQ-DES-01` / `UI-03`（自动化） | 在正反算与边距调整下核对驱动纸张匹配、不匹配与尺寸不可读取分支：均按总纸张尺寸核对，异常保持非阻塞提示并保留首选项入口；打印偏移 X/Y 不修改画布元素设计坐标。 |
+| **TC-UI-48** | `REQ-DES-01` / `UI-03`（Win10/11 实窗） | 在 Windows 10/11 与多档 DPI 下打开 `UI-03`，依次点击与 Tab 遍历各输入框（含 `0 mm` 边距与多列）：核对卷纸渐隐示意、动态标尺箭头与徽标清晰不裁切、只读态与焦点态可辨、底部双行尺寸完整。 |
+| **TC-UI-49** | `REQ-DES-01`、`REQ-VAL-01` / `UI-03`（Win10/11 实窗） | 在 Windows 10/11 实窗完成自定义耗材保存/重启读取/删除、对称开关切换、驱动纸张提示及打开驱动首选项交互，分别记录系统与 DPI。 |
+
+回归覆盖 `PageMarginsUiTests`、`PageSetupAndPaperCheckTests`、`TC-UI-18`、`TC-VAL-03`、`.albl` v1～v8 读写与高版本拒绝、`AutoLabel.Desktop.Tests`、`AutoLabel.Core.Tests`、`AutoLabel.Rendering.Tests`；Windows 10/11 实窗 `TC-UI-48/49` 与独立整体 `TC-E2E-01/02` 单独记录，不以自动化替代实窗。
+
+### T2.20-P2 页面布局二期：多行、方向、形状、打印顺序与迁移（2026-12-18，开发前补齐）
+
+| 编号 | 范围 | 步骤与预期 |
+| --- | --- | --- |
+| **TC-PAGE-03** | `REQ-DES-01`（自动化） | 验证 `PageSetup` 新增字段默认值、`Clone()` 独立拷贝、单行兼容公式与多行公式（`TotalPaperHeightMm = T + Rows×H + (Rows-1)×RowGap + B`）以及多行反算模板高度与舍入边界拦截。 |
+| **TC-PAGE-04** | `REQ-DES-01`、`REQ-FILE-01`、`REQ-VER-01`（自动化） | 验证 v1～v8 模板读写兼容、5 项二期特性各自单独触发 **Schema `v9`**（软件版本 `0.9.0.0`）、组合取最大版本、manifest/template 版本不一致拒绝及 `v10+`/损坏文件 fail-closed 拒绝。 |
+| **TC-PAGE-05** | `REQ-DES-01`、`REQ-VAL-02`（自动化） | 验证非法枚举值、`Rows < 1`、`CornerRadiusMm < 0` 或 `> min(w,h)/2`、非有限数及超像素安全范围均被 `PageSetupService` 与 `LabelValidator` 拦截拒绝。 |
+| **TC-PAGE-06** | `REQ-DES-01`、`REQ-PRT-04`（自动化） | 验证全部 8 种 `PagePrintOrder` 在非方阵（如 `2×3`）、单行（`1×3`）、单列（`3×1`）与末页不足留白下的槽位映射、整页打包与流水号顺序一致性。 |
+| **TC-PAGE-07** | `REQ-DES-01`、`REQ-ACC-01`（自动化） | P1 增补 2 行 3 列、四边不同、非零行列间距与校准，在 203/300 DPI 核对首末槽实际墨点、尺寸、驱动偏移及末页留白。区分 GDI 纸面、ZPL 设备原点与 TSPL 有效网格。验证 `Landscape` 整页顺时针 `90°` 旋转（含非对称边距、偏移与输出宽高交换）在 `SkiaLabelRenderer`、ZPL、TSPL、GDI 驱动尺寸解析与 SDK 链路中仅旋转一次且 203/300 DPI 像素对齐；验证 TSPL 多行页内 `RowGapMm` 不混入页间 `GAP`。 |
+| **TC-PAGE-08** | `REQ-DES-01`、`REQ-VAL-02`（自动化） | 验证矩形、圆角矩形（含角区相切与越界）与椭圆（含四角越界与内接安全区）在 `LabelValidator` 的保守越界校验（越界返回 `TextOverflow`），并确认辅助外框不进入 1bpp 打印位图。 |
+| **TC-PAGE-09** | `REQ-MIG-01`、`REQ-DES-01`（自动化） | 验证 `BtwXmlMigrationAnalyzer` 从 BTXML 提取 `Rows`/`Columns`/`Margins`/`Gaps`/`Orientation`/`Shape`；缺失或冲突时保留安全默认并生成显式迁移提示；验证原始 `.btw`/`.xml` 样本只读且 SHA-256 不变。 |
+| **TC-UI-50** | `REQ-DES-01` / `UI-03`（WPF STA） | 验证 `UI-03` 新增行数、方向、形状/圆角半径、打印顺序编辑与保存；验证旧 `config.json` 缺字段预设兼容加载，以及新自定义预设完整保存/重载全部二期字段。 |
+| **TC-UI-51** | `REQ-DES-01` / `UI-03`（WPF STA） | 验证右侧预览实时渲染多行多列网格、8 种填充序号（`1, 2, 3...`）、圆角矩形/椭圆轮廓、方向标注及超大网格截断提示。 |
+| **TC-UI-52** | `REQ-DES-01` / `UI-03`（WPF STA） | 验证多行模式下的全焦点标尺（含行间距、四边距、列间距、模板/纸张宽高与偏移）、多行纸张反算与非法输入保留。 |
+| **TC-UI-53** | `REQ-DES-01`、`REQ-VAL-01` / `UI-02`、`UI-03`（Win10/11 实窗 + 实机） | 在 Windows 10/11 及四档 DPI 实窗核对 `UI-03` 单页卡片与 `UI-02` 画布形状轮廓；在物理打印机复验多行整页与 `Landscape` 90° 输出对齐（单独记录）。 |
+
+回归覆盖 `TC-PAGE-01/02`、`TC-UI-18`、`TC-UI-41`～`47`、`AutoLabel.Core.Tests`、`AutoLabel.Rendering.Tests`、`AutoLabel.Desktop.Tests` 及 `AutoLabel.Sdk.Net472Tests`；Win10/11 实窗 `TC-UI-53`、物理实打与独立整体 `TC-E2E-01/02` 单独记录。
+
+### T2.5-P2 纸张与底纸四边距（上/下/左/右）及总纸张尺寸联动（2026-12-18）
+
+| 编号 | 范围 | 步骤与预期 |
+| --- | --- | --- |
+| **TC-PAGE-01** | `REQ-DES-01`、`REQ-FILE-01`、`REQ-VER-01`、`REQ-VAL-02`（自动化） | 构造零边距与非零四边距（对称及不对称）模板：验证零边距保存仍按旧特性定版（v1～v7），非零边距按需升至 **Schema v8** 且软件版本为 `0.8.0.0`（大版本自 `0` 起算，无 `v` 前缀），v9+ 与负/NaN/Infinity/超像素范围边距 fail-closed 拒绝；验证 `PageSetup.Clone()` 独立拷贝；验证 `SkiaLabelRenderer.RenderLabel` 保持单张模板尺寸，`RenderRow`、ZPL（`GenerateJob` 与 `GenerateFullFidelityJob` 的 `^PW` 及混合原生条码坐标）、TSPL `SIZE`、GDI `ResolvePaperSize` 与 SDK `AutoLabelClient` 均统一使用总纸张尺寸（含 203 DPI 单列 `10.07+0.07 mm` 与两列 `10.08×2+0.07 mm` 边界取整防 1px 裁切与 `^PW163` 对齐）。 |
+| **TC-PAGE-02** | `REQ-DES-01`、`REQ-VAL-01`、`REQ-ACC-01` / `UI-03`（自动化 + 实机待验） | P0 在 304 dpi 纵向单排、驱动 Y 与校准均为零时，上边距从 0 改为 1.5 mm，两个 ZPL 入口有效 Y 增加 18 点，首墨点 47→65、底边（不含）587→605，X 和内容高度不变。检查非零驱动 Y、零边距、横向与多排回归。实机另验 S/N 底部完整可扫。在 `PageSetupDialog` 与 `PageSetupService.EvaluateDriverPaperMatch` 中配置 `80×50 mm` 标签 + 上下 `1.5 mm` 左右 `1.0 mm` 底纸边距，核对总纸张为 `82×53 mm` 且与 `82×53 mm` 驱动纸张绿灯匹配；在 **Zebra ZT410 (300 dpi)** 实机对 `sample_ES3DB_80x50.albl` 实打尺测，核验左右与上下位置与 BarTender 样张一致（误差 ≤ ±1 mm，实机项单独记录）。 |
+| **TC-PAGE-10** | `REQ-DES-01`、`REQ-PRT-04`、`REQ-ACC-01`（自动化） | P2 验证共享页面几何模型 `PageLayoutGeometry`（0° 与顺时针 90° 旋转后有效四边距、整页纸张与有效标签网格毫米/像素尺寸、8 种打印顺序槽位与元素在整页纸张中的变换矩形、可靠设备不可打印区域提取与侵入判定）与 `SkiaLabelRenderer`、Windows GDI、Zebra ZPL、TSC TSPL 及 `AutoLabel.Sdk`（`net10.0` 与 `net472` x64/x86）完全一致，无重复旋转、边距或校准叠加，且保持 P0（`TC-PAGE-02`）与 P1（`TC-PAGE-07` 203/300 DPI 非对称 2×3）零回归。 |
+| **TC-UI-57** | `REQ-PRT-05`、`REQ-DES-01`、`REQ-VAL-01` / `UI-05`、`UI-03`（WPF STA 自动化） | P3 验证 `SerialPreviewWindow`（`UI-05`）与 `PageSetupDialog`（`UI-03`）共享 `PageLayoutGeometry` 展示纸张与标签边界：① 当设备提供可靠的硬件不可打印区（`IsAvailable && IsHardwareDpiMeasured` 且非零物理偏移）且内容侵入不可打印区（含 0°、顺时针 90° 旋转与校准偏移）时，高亮风险区域并展示非阻塞风险提示，允许继续保存设置与继续打印，预览绝不推进模板流水号进度；② 当设备无法提供可靠可打印区域（未选打印机、离线、`Generic / Text Only`、未实测硬件 DPI 或零物理偏移）时，只显示纸张和标签边界，不显示风险叠层或额外提示；③ 内容完全位于安全可打印区内时不误报风险提示。 |
+| **TC-UI-58** | `REQ-PRT-05`、`REQ-DES-01`、`REQ-VAL-01` / `UI-05`、`UI-03`（Win10/11 实窗 + 实机） | 在 Windows 10/11 四档 DPI 实窗及连接真实热敏打印机（如 Zebra ZT410）与无可靠可打印区驱动两类环境下，核对 `UI-05` 逐号预览与 `UI-03` 右侧卷纸预览的纸张/标签边界、不可打印风险高亮与非阻塞提示视觉效果及继续出标一致性（单独记录，不以自动化替代）。 |
+
+### T2.21 方向键精准微调与焦点路由优化（2026-12-18，开发前补齐）
+
+| 编号 | 范围 | 步骤与预期 |
+| --- | --- | --- |
+| **TC-UI-54** | `REQ-DES-03` / `UI-02`（WPF STA 自动化） | 设计模式选中单个及多个元素（焦点在画布、`DesignerCanvasScrollViewer` 或工具栏普通按钮）：验证 `↑`/`↓`/`←`/`→` 每次移动 `1.0 mm`，`Shift + 方向键` 每次移动 `0.1 mm`；验证单次事件仅触发一次不重复移动；验证多选同步平移、属性面板 `PropXBox`/`PropYBox` 与状态栏反馈同步更新，以及 `Ctrl+Z`/`Ctrl+Y` 单步撤销与重做准确还原坐标。 |
+| **TC-UI-55** | `REQ-DES-03`、`REQ-AUTH-01`、`REQ-AUTH-02` / `UI-02`、`UI-01`（WPF STA 自动化） | 验证以下边界均**不拦截**方向键且不修改元素坐标：① 焦点在列表选择器（左侧对象树 `ElementsTreeList` 及子项、数据源列表 `DataSourcesList`、多段属性列表 `PropSegmentsList`，保留上下键导航）；② 焦点在属性面板 `TextBox`、画布内联文本编辑框、AI 提示词输入框、`PasswordBox`、`ComboBox`（含展开态与鼠标捕获态）或 `Slider`；③ 打开文件菜单 `FileMenuPopup`、形状选择器 `ShapePickerPopup`、右键菜单 `CanvasContextMenu`/`ElementsTreeContextMenu` 或独立视觉树打开态 `Popup`；④ 处于拖拽/缩放/拖拽绘制/测距态；⑤ 无选中元素或附带 `Ctrl`/`Alt` 修饰键；⑥ 切换至 `UI-01` 日常打印只读模式。 |
+| **TC-UI-56** | `REQ-DES-03`、`REQ-AUTH-01`、`REQ-AUTH-02` / `UI-02`、`UI-01`（Win10/11 实窗） | 在 Windows 10/11 及适用 DPI 实窗下：① 放大画布出现滚动条后选中元素按方向键与 `Shift+方向键`，核对元素精准移动且画布滚动条不意外滚动、焦点不跳走；② 点击工具栏非输入按钮后按方向键仍可移动选中元素；③ 点击左侧对象树后按上下键正常切换选中对象且不误移元素；④ 在属性框、内联文本编辑、AI 输入框与打开下拉/右键菜单中按方向键行为正常；⑤ 日常打印模式只读无移动。 |
+
+回归覆盖 `CanvasSnapAndEditingTests`、`ElementsTreeAutoScrollTests`、`MergedTitleBarUiTests`、`CanvasUnboundedZoomAndRulerTests` 及 `AutoLabel.Desktop.Tests` 全量；Win10/11 实窗 `TC-UI-56` 与独立整体 `TC-E2E-01/02` 单独记录。
+
+### T2.22 文本属性 P0 对标 BarTender（2026-12-18，开发前补齐，未执行）
+
+| 编号 | 范围 | 步骤与预期 |
+| --- | --- | --- |
+| **TC-TXT-01** | `REQ-FILE-01`、`REQ-FILE-04`、`REQ-VER-01`、`REQ-DES-02`（自动化） | ① 打开并重新保存未启用文本 P0 新属性的 `v1`~`v9` 模板：验证 `schemaVersion` 维持原 `v1`~`v9` 不升版、`template.json` 不输出默认 P0 字段，`LastManualValues` 与 `SerialProgressMap` 零丢失；② 分别单独启用 14 项文本 P0 属性（`IsUnderline`、`IsStrikethrough`、`FontScaleXPercent != 100`、`LetterSpacingMm != 0`、`InvertColors`、`VerticalAlignment != Top`、`AutoFitMode != None`、`AutoFitMinFontSizePt`、`AutoFitMinScaleXPercent`、`BorderEnabled`、`BorderWidthMm > 0`、`BorderDashStyle != Solid`、`BorderCornerRadiusMm > 0`、`BorderPaddingMm > 0`）：验证均按需写入 `schemaVersion = 10` 且保存重开属性 100% 无损；③ 校验旧版上限（`<= 9`）读取 `v10`、当前版本读取 `v11+`、`manifest`/`template` 版本不一致及损坏包均 fail-closed 返回 `TemplateVersionUnsupported` 或 `TemplateCorrupted`；④ 核对 `Directory.Build.props`、程序集版本与 `AppVersionInfo` 均为 **`0.10.0.0`**（`Major == 0`、`Minor == TemplateManifest.MaxSupportedSchemaVersion == 10`，无 `v` 前缀）。 |
+| **TC-TXT-02** | `REQ-VAL-02`、`REQ-VAL-03`、`REQ-DES-02` / `UI-06`（自动化） | 构造 `TextElement` 参数正反例调用 `LabelValidator`：① `FontScaleXPercent` 边界 `25`、`100`、`400` 通过，`< 25`、`> 400`、`NaN`/`Infinity` 返回 `TemplateCorrupted`；② `LetterSpacingMm` 边界 `-5`、`0`、`20` 通过，`<-5`、`> 20`、`NaN`/`Infinity` 返回 `TemplateCorrupted`；③ `AutoFitMinFontSizePt` 为 `null` 或 `(0, FontSizePt]` 通过，`<= 0`、`> FontSizePt`、`NaN` 返回 `TemplateCorrupted`；④ `AutoFitMinScaleXPercent` 为 `null` 或 `[25, min(100, FontScaleXPercent)]` 通过，`< 25`、`> 100`、`> FontScaleXPercent`、`NaN` 返回 `TemplateCorrupted`；⑤ `BorderEnabled=true` 且 `BorderWidthMm <= 0`、负线宽/负内边距/负圆角、`BorderCornerRadiusMm > min(WidthMm, HeightMm)/2` 及非法枚举值（`VerticalAlignment`/`AutoFitMode`/`BorderDashStyle`）均返回 `TemplateCorrupted` 并定位 `ElementId`；⑥ 边框线宽 + 内边距将有效文本内容宽高压缩至 `<= 0` 时返回 `TextOverflow` 并定位 `ElementId`。 |
+| **TC-TXT-03** | `REQ-DES-02`、`REQ-ACC-01`（自动化） | 在 203/300 DPI `Print1bpp` 模式下渲染中英文及含 UTF-16 代理对字符的 `TextElement`：① 断言输出位图严格仅含纯黑 `#000000` 与纯白 `#FFFFFF`（零灰阶）；② 分别开启 `IsUnderline`、`IsStrikethrough` 及两者同时开启，断言基线下方与字形中部生成连续整数像素横线且末行下划线不被裁切；③ 对比 `FontScaleXPercent` 为 `50%`、`100%`、`200%` 的墨迹包络宽度单调变化且字高不变；④ 对比 `LetterSpacingMm` 为 `-0.5 mm`、`0 mm`、`+2.0 mm` 的行宽、单字符无多余尾距、自动换行断行点及左/中/右水平对齐精确生效。 |
+| **TC-TXT-04** | `REQ-DES-02`、`REQ-ACC-01`（自动化） | 对单行与多行换行文本分别设置 `VerticalAlignment` 为 `Top`、`Center`、`Bottom`，组合水平 `Left`/`Center`/`Right` 与旋转 `0°`/`90°`/`180°`/`270°` 在 203/300 DPI 渲染：断言墨迹包络在有效内容区（含无边框及带边框+内边距两种情况）内的顶/中/底位置符合几何预期（像素偏差 `<= 1 dot`）。 |
+| **TC-TXT-05** | `REQ-DES-02`、`REQ-VAL-03` / `UI-06`（自动化） | 构造超宽/超高动态文本测试 4 种 `TextAutoFitMode`：① `None` 直接报 `TextOverflow`；② `ShrinkFontSize` 自动缩小字号（不低于 `AutoFitMinFontSizePt ?? 4pt`）使文本完整落入有效内容区并通过校验，当文本过长在最小字号下限仍超框时由 `LabelValidator` 与 `PrintPipeline` 严格校验统一返回 `TextOverflow`（携带 `ElementId`，流水号不落盘、打印队列零提交）；③ `ShrinkScaleX` 保持字号不变、自动压缩水平比例（不低于 `AutoFitMinScaleXPercent ?? 25%`）收敛，触及下限仍溢出报 `TextOverflow`；④ `ShrinkFontSizeThenScaleX` 验证两阶段收敛（先缩字号至下限，仍超框再缩水平比例至下限可容纳则通过，两项均触底仍超框则报 `TextOverflow`）。 |
+| **TC-TXT-06** | `REQ-DES-02`、`REQ-ACC-01`（自动化） | 在 203/300 DPI 测试文本边框（`BorderEnabled`、`BorderWidthMm`、4 种 `ShapeDashStyle`、`BorderCornerRadiusMm`、`BorderPaddingMm`）与 `InvertColors`（单独反白及「边框 + 内边距 + 反白」组合）：① 逐像素核验严格绘制顺序为 **边框外框（纯黑）→ 内边距隔离带（纯白）→ 反白黑底填充（纯黑，圆角处不越出外框）→ 1bpp 文本及下划线/删除线（纯白）**；② 对比 `WindowsDriverPrintBackend`、TSPL `BITMAP` 与 ZPL（`GenerateFullFidelityJob` 及 `GenerateJob` 检测到文本 P0 特性时自动走 1bpp `^GFA` 光栅）三通道输出的像素尺寸与几何完全一致。 |
+| **TC-TXT-07** | `REQ-DES-02`、`REQ-DES-03`、`REQ-AUTH-02` / `UI-08`、`UI-02`、`UI-01`（WPF STA 自动化） | 在设计模式打开 `TextElement` 的 `ElementPropertiesDialog`（`UI-08`）：① 断言左侧导航按「字体」「文本格式」「边框」「位置与旋转」「数据源（N）」五项及子字符串节点排列，工业冷灰分层配色一致；② 逐页修改全部 14 项 P0 控件及主界面快捷格式栏/右侧快速检查器常用文本控件，断言模型属性、实时黑白预览、画布渲染及墨迹边距标尺实时同步；③ 输入越界字宽比例/字距/下限/边框参数时显示内联错误提示且不写入非法状态；④ 验证每次修改均支持单步 `Ctrl+Z` / `Ctrl+Y` 撤销重做；⑤ 切换至 `UI-01` 日常打印模式验证文本编辑入口全部禁用/隐藏，只读守卫有效。 |
+| **TC-TXT-08** | `REQ-MCP-01`、`REQ-MCP-02`、`REQ-AI-02`、`REQ-SDK-01`、`REQ-SDK-05`、`REQ-VAL-02`、`REQ-VAL-03`（自动化） | ① 调用 MCP `get_label_schema` 与 `LabelSchemaBuilder.BuildCompactAiSchemaJson` 断言暴露 `maxSupportedSchemaVersion = 10`、`TextVerticalAlignment`、`TextAutoFitMode` 及 14 项文本 P0 字段；② 通过 MCP `create_label`、`update_label`（`patchElements`）及 `TemplateEditingHelper.ApplyPatch` / AI 候选校验往返创建和增量修改文本 P0 属性，验证按需升版 `v10`、保留 `LastManualValues` 与 `SerialProgressMap`、返回真实 PNG 预览，且越界参数或 AutoFit 触底溢出返回脱敏错误码；③ 在 `.NET 10` 与 `.NET Framework 4.7.2`（x64 & x86）无 UI 进程内调用 `AutoLabelClient` 执行 `v10` 文本模板预览（严格/非严格）与打印校验，断言输出与错误码完全一致且不修改模板运行态。 |
+| **TC-TXT-09** | `REQ-DES-02`、`REQ-DES-03` / `UI-08`、`UI-02`（Win10/11 实窗） | 在 Windows 10/11 及 100%/125%/150%/200% 四档 DPI 真实桌面窗口下打开文本对象 `UI-08` 属性窗与 `UI-02` 快捷栏：对照 Stitch 原图 [UI-08-text-properties.png](../design/ui/UI-08-text-properties.png) 核对五页切换、卡片排版、控件命中、Tab 焦点流转、实时 1bpp 反白/边框预览、画布墨迹标尺联动及 `Ctrl+Z` 撤销体验，确认无文字截断或控件重叠，按系统与 DPI 独立记录证据。 |
+| **TC-TXT-10** | `REQ-DES-02`、`REQ-ACC-01`（物理打印机实打） | 在 203 DPI / 300 DPI 物理热敏打印机（覆盖 Windows 驱动、ZPL RAW、TSPL RAW 适用机型）实打含下划线、删除线、压缩/加宽字宽比例、正负字距、垂直居中/靠底、Auto Fit 动态长文本收敛、圆角虚线边框+内边距及黑底白字反白的样张：尺测外框与边距误差 `<= ±1 mm`，反白文字笔画清晰无糊死、边框无断线或圆角黑底外溢，按实际机型与通道独立记录样张证据（不得以模拟位图替代）。 |
+
+回归覆盖：`TC-VAL-01/06/07/08/11/14/15`、`TC-FILE-01`~`10`、`TC-GDS-09`、`TC-DRAW-05`、`TC-PAGE-04/08`、`TC-UI-01a/02a/17/17a/17b/21/32/37/38/39/40`、`TC-DS-01`~`26`、`TC-BC-15/17`（条码反白与边框零回归）、`TC-SDK-01`~`16`、`TC-MCP-01`~`12`、`TC-AI-02/03/08`；Windows 10/11 实窗 `TC-TXT-09`、物理打印机实打 `TC-TXT-10`、旧版软件二进制拒绝 `v10` 及独立整体 `TC-E2E-01/02` 须按实际环境分开记录，未执行项不得报告为通过。

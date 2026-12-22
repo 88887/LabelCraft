@@ -33,7 +33,10 @@ namespace AutoLabel.Core.Errors
         DataTypeMismatch,
 
         /// <summary>REQ-SDK-05: invalid SDK request argument such as null request, empty path, or non-positive DPI/max dimension (INVALID_ARGUMENT).</summary>
-        InvalidArgument
+        InvalidArgument,
+
+        /// <summary>REQ-DES-11 (T2.13): template references a global data source ID that does not exist in the active global store (GLOBAL_DATA_SOURCE_NOT_FOUND).</summary>
+        GlobalDataSourceNotFound
     }
 
     public sealed class AutoLabelException : Exception

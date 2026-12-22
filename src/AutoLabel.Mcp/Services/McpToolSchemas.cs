@@ -12,6 +12,8 @@ namespace AutoLabel.Mcp.Services
 {
     internal static class McpToolSchemas
     {
+        private const string RelativePathGuidance = "直接传相对文件名（如 demo.albl 或 sub/demo.albl）即可自动读写已配置的允许目录，无需探测本机绝对路径，严禁手工在外部临时目录打包 .albl。";
+
         public static IReadOnlyList<McpToolDefinition> CreateToolDefinitions()
         {
             return new List<McpToolDefinition>
@@ -19,7 +21,7 @@ namespace AutoLabel.Mcp.Services
                 new McpToolDefinition
                 {
                     Name = "get_label_schema",
-                    Description = "返回 AutoLabel .albl 标签模板的 JSON 结构、枚举值、字段与元素约束、增量修改补丁格式及稳定错误码清单。",
+                    Description = "返回 AutoLabel .albl 标签模板的完整 JSON 结构、5 类元素全部可编辑属性清单、枚举值、字段与子字符串约束、增量修改补丁格式、路径使用引导及稳定错误码清单。",
                     InputSchema = ParseSchema("""
                     {
                       "type": "object",
@@ -38,7 +40,7 @@ namespace AutoLabel.Mcp.Services
                       "properties": {
                         "templatePath": {
                           "type": "string",
-                          "description": "工作区内的模板路径（相对工作区根目录或根内绝对路径）。"
+                          "description": "工作区内的目标 .albl 模板路径。直接传相对文件名（如 demo.albl 或 sub/demo.albl）即可自动读写已配置的允许目录，无需探测本机绝对路径，严禁手工在外部临时目录打包 .albl。"
                         }
                       },
                       "required": ["templatePath"],
@@ -54,10 +56,284 @@ namespace AutoLabel.Mcp.Services
                     {
                       "type": "object",
                       "properties": {
-                        "templatePath": { "type": "string", "description": "工作区内的目标 .albl 路径。" },
+                        "templatePath": {
+                          "type": "string",
+                          "description": "工作区内的目标 .albl 路径。直接传相对文件名（如 demo.albl 或 sub/demo.albl）即可自动读写已配置的允许目录，无需探测本机绝对路径，严禁手工在外部临时目录打包 .albl。"
+                        },
                         "template": {
                           "type": "object",
-                          "description": "LabelTemplate 结构（含 name、page、calibrationOffset、fields、elements）。"
+                          "description": "LabelTemplate 结构（含 name、page、calibrationOffset、fields、elements）。不确定的属性名可先调用 get_label_schema 查询。",
+                          "required": ["page", "elements"],
+                          "properties": {
+                            "name": { "type": "string", "description": "模板显示名称。" },
+                            "page": {
+                              "type": "object",
+                              "description": "页面与纸张规格（mm）。totalRowWidthMm 为只读计算属性，传入时自动忽略。",
+                              "required": ["labelWidthMm", "labelHeightMm"],
+                              "properties": {
+                                "labelWidthMm": { "type": "number", "exclusiveMinimum": 0, "description": "单枚标签宽度（mm，> 0）。" },
+                                "labelHeightMm": { "type": "number", "exclusiveMinimum": 0, "description": "单枚标签高度（mm，> 0）。" },
+                                "columns": { "type": "integer", "minimum": 1, "default": 1, "description": "多排/多列排数（>= 1）。" },
+                                "columnGapMm": { "type": "number", "minimum": 0, "default": 0, "description": "列间距（mm，>= 0）。" },
+                                "rowGapMm": { "type": "number", "minimum": 0, "default": 0, "description": "行间距（mm，>= 0）。" }
+                              }
+                            },
+                            "calibrationOffset": {
+                              "type": "object",
+                              "description": "打印偏移微调（mm）。",
+                              "properties": {
+                                "offsetXMm": { "type": "number", "default": 0, "description": "水平偏移（mm）。" },
+                                "offsetYMm": { "type": "number", "default": 0, "description": "垂直偏移（mm）。" }
+                              }
+                            },
+                            "fields": {
+                              "type": "array",
+                              "description": "命名数据源/字段定义列表。",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": { "type": "string", "description": "字段唯一 ID（如 f_pn、f_sn），供 segments 引用。" },
+                                  "displayName": { "type": "string", "description": "字段显示名称。" },
+                                  "sourceType": { "type": "string", "enum": ["ManualInput", "CurrentDate", "CurrentTime", "SerialNumber"], "description": "数据源类型。" },
+                                  "sdkFieldName": { "type": "string", "description": "ManualInput 的 SDK 外部传参字段名。" },
+                                  "isRequired": { "type": "boolean", "description": "是否必填。" },
+                                  "fixedLength": { "type": ["integer", "null"], "description": "可选：固定字符长度校验。" },
+                                  "defaultValue": { "type": ["string", "null"], "description": "可选：默认值。" },
+                                  "dateTimeFormat": { "type": ["string", "null"], "description": "CurrentDate/CurrentTime 的 .NET 日期时间格式串（如 yyyy-MM-dd）。" },
+                                  "serialRule": {
+                                    "type": ["object", "null"],
+                                    "description": "SerialNumber 的流水号规则。",
+                                    "properties": {
+                                      "prefix": { "type": "string" },
+                                      "suffix": { "type": "string" },
+                                      "digitLength": { "type": "integer", "minimum": 1, "maximum": 18 },
+                                      "initialStart": { "type": "integer", "minimum": 0 },
+                                      "step": { "type": ["integer", "null"], "minimum": 1 },
+                                      "disableZeroPadding": { "type": "boolean" },
+                                      "resetPolicy": { "type": "string", "enum": ["None", "Daily", "Monthly"] },
+                                      "direction": { "type": "string", "enum": ["Ascending", "Descending"] },
+                                      "radix": { "type": ["integer", "null"], "description": "10 / 34 / 36。" },
+                                      "resetAt": { "type": ["integer", "null"] },
+                                      "copiesPerNumber": { "type": ["integer", "null"], "minimum": 1 }
+                                    }
+                                  }
+                                }
+                              }
+                            },
+                            "elements": {
+                              "type": "array",
+                              "description": "画布元素列表，每项必须通过 type 鉴别符指定类型：text / barcode / line / rect / image。",
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "description": "文字元素（type=text）。",
+                                    "required": ["type", "xMm", "yMm", "widthMm", "heightMm", "segments"],
+                                    "properties": {
+                                      "type": { "const": "text" },
+                                      "id": { "type": "string" },
+                                      "name": { "type": "string" },
+                                      "xMm": { "type": "number" },
+                                      "yMm": { "type": "number" },
+                                      "widthMm": { "type": "number", "exclusiveMinimum": 0 },
+                                      "heightMm": { "type": "number", "exclusiveMinimum": 0 },
+                                      "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
+                                      "zIndex": { "type": "integer" },
+                                      "fontFamily": { "type": "string", "default": "Arial" },
+                                      "fontSizePt": { "type": "number", "exclusiveMinimum": 0, "default": 9.0 },
+                                      "isBold": { "type": "boolean" },
+                                      "isItalic": { "type": "boolean" },
+                                      "alignment": { "type": "string", "enum": ["Left", "Center", "Right"] },
+                                      "lineSpacing": { "type": "number", "default": 1.0 },
+                                      "wordWrap": { "type": "boolean", "default": true },
+                                      "isUnderline": { "type": "boolean", "default": false },
+                                      "isStrikethrough": { "type": "boolean", "default": false },
+                                      "fontScaleXPercent": { "type": "number", "minimum": 25, "maximum": 400, "default": 100 },
+                                      "letterSpacingMm": { "type": "number", "minimum": -5, "maximum": 20, "default": 0 },
+                                      "invertColors": { "type": "boolean", "default": false },
+                                      "verticalAlignment": { "type": "string", "enum": ["Top", "Center", "Bottom"], "default": "Top" },
+                                      "autoFitMode": { "type": "string", "enum": ["None", "ShrinkFontSize", "ShrinkScaleX", "ShrinkFontSizeThenScaleX"], "default": "None" },
+                                      "autoFitMinFontSizePt": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+                                      "autoFitMinScaleXPercent": { "type": ["number", "null"], "minimum": 25, "maximum": 100 },
+                                      "borderEnabled": { "type": "boolean", "default": false },
+                                      "borderWidthMm": { "type": "number", "minimum": 0, "default": 0 },
+                                      "borderDashStyle": { "type": "string", "enum": ["Solid", "Dash", "Dot", "DashDot"], "default": "Solid" },
+                                      "borderCornerRadiusMm": { "type": "number", "minimum": 0, "default": 0 },
+                                      "borderPaddingMm": { "type": "number", "minimum": 0, "default": 0 },
+                                      "segments": {
+                                        "type": "array",
+                                        "description": "子字符串列表：固定文本 {isFieldReference:false, value:'...'}、字段引用 {isFieldReference:true, value:'fieldId'}、对象引用 {isObjectReference:true, value:'elementId'}、全局数据源 {isGlobalDataSourceReference:true, value:'globalId'}，可选 transform / dataType / serialRule / hriVisible。",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "isFieldReference": { "type": "boolean" },
+                                            "isObjectReference": { "type": "boolean" },
+                                            "isGlobalDataSourceReference": { "type": "boolean" },
+                                            "globalDataSourceNameSnapshot": { "type": ["string", "null"] },
+                                            "value": { "type": "string" },
+                                            "hriVisible": { "type": ["boolean", "null"] },
+                                            "transform": { "type": ["object", "null"] },
+                                            "dataType": { "type": ["object", "null"] },
+                                            "serialRule": { "type": ["object", "null"] }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": "object",
+                                    "description": "条码/二维码元素（type=barcode）。",
+                                    "required": ["type", "xMm", "yMm", "widthMm", "heightMm", "symbology", "segments"],
+                                    "properties": {
+                                      "type": { "const": "barcode" },
+                                      "id": { "type": "string" },
+                                      "name": { "type": "string" },
+                                      "xMm": { "type": "number" },
+                                      "yMm": { "type": "number" },
+                                      "widthMm": { "type": "number", "exclusiveMinimum": 0 },
+                                      "heightMm": { "type": "number", "exclusiveMinimum": 0 },
+                                      "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
+                                      "zIndex": { "type": "integer" },
+                                      "symbology": { "type": "string", "enum": ["Code128", "Code39", "Ean13", "Ean8", "UpcA", "UpcE", "Itf14", "Gs1_128", "QrCode", "DataMatrix", "Gs1DataMatrix", "Pdf417"] },
+                                      "segments": { "type": "array", "items": { "type": "object" }, "description": "条码数据子字符串列表（同 text.segments，支持 hriVisible）。" },
+                                      "showHumanReadableText": { "type": "boolean", "default": true },
+                                      "hriPosition": { "type": "string", "enum": ["Bottom", "Top"] },
+                                      "hriFontSizePt": { "type": "number", "default": 8.0 },
+                                      "hriFontFamily": { "type": "string", "default": "Arial" },
+                                      "hriAlignment": { "type": "string", "enum": ["Center", "Left", "Right"] },
+                                      "hriOffsetXMm": { "type": "number" },
+                                      "hriOffsetYMm": { "type": "number" },
+                                      "hriIsBold": { "type": "boolean" },
+                                      "hriIsItalic": { "type": "boolean" },
+                                      "hriHideCheckDigit": { "type": "boolean" },
+                                      "hriShowStartStop": { "type": "boolean" },
+                                      "hriGs1Parentheses": { "type": "boolean" },
+                                      "xDimensionMm": { "type": ["number", "null"] },
+                                      "wideToNarrowRatio": { "type": ["number", "null"] },
+                                      "code128CodeSet": { "type": "string", "enum": ["Auto", "CodeSetA", "CodeSetB", "CodeSetC"] },
+                                      "code39FullAscii": { "type": "boolean" },
+                                      "code39IncludeCheckDigit": { "type": "boolean" },
+                                      "itf14BearerBar": { "type": "string", "enum": ["None", "TopBottom", "Rectangle"] },
+                                      "eanUpcExtendGuardBars": { "type": "boolean" },
+                                      "qrVersion": { "type": ["integer", "null"] },
+                                      "qrModel": { "type": ["integer", "null"] },
+                                      "qrMaskPattern": { "type": ["integer", "null"] },
+                                      "qrStartMode": { "type": "string", "enum": ["Auto", "Numeric", "Alphanumeric", "Binary", "Kanji"] },
+                                      "qrErrorCorrection": { "type": "string", "enum": ["M", "L", "Q", "H"] },
+                                      "textEncoding": { "type": "string", "enum": ["Utf8", "Gb2312", "ShiftJis", "Iso8859_1"] },
+                                      "dataMatrixShape": { "type": "string", "enum": ["AutoSquare", "AutoRectangle", "FixedSize"] },
+                                      "dataMatrixFixedWidth": { "type": ["integer", "null"] },
+                                      "dataMatrixFixedHeight": { "type": ["integer", "null"] },
+                                      "dataMatrixPrefix": { "type": "string", "enum": ["None", "Macro05", "Macro06", "Gs1Fnc1", "ReaderProgramming"] },
+                                      "pdf417ErrorCorrectionLevel": { "type": ["integer", "null"] },
+                                      "pdf417Columns": { "type": ["integer", "null"] },
+                                      "pdf417Rows": { "type": ["integer", "null"] },
+                                      "pdf417RowHeightMultiplier": { "type": ["integer", "null"] },
+                                      "pdf417Compact": { "type": "boolean" },
+                                      "invertColors": { "type": "boolean" },
+                                      "barWidthReductionDots": { "type": "integer" },
+                                      "borderEnabled": { "type": "boolean" },
+                                      "borderWidthMm": { "type": "number" },
+                                      "borderDashStyle": { "type": "string", "enum": ["Solid", "Dash", "Dot", "DashDot"] },
+                                      "borderCornerRadiusMm": { "type": "number" },
+                                      "borderPaddingMm": { "type": "number" },
+                                      "printMethod": { "type": "string", "enum": ["Raster1Bpp", "Native"] }
+                                    }
+                                  },
+                                  {
+                                    "type": "object",
+                                    "description": "线条/分隔线元素（type=line）。线宽属性名为 strokeThicknessMm（不是 strokeWidthMm）。",
+                                    "required": ["type", "xMm", "yMm", "widthMm", "heightMm"],
+                                    "properties": {
+                                      "type": { "const": "line" },
+                                      "id": { "type": "string" },
+                                      "name": { "type": "string" },
+                                      "xMm": { "type": "number" },
+                                      "yMm": { "type": "number" },
+                                      "widthMm": { "type": "number", "exclusiveMinimum": 0 },
+                                      "heightMm": { "type": "number", "exclusiveMinimum": 0 },
+                                      "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
+                                      "zIndex": { "type": "integer" },
+                                      "strokeThicknessMm": { "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
+                                      "isHorizontal": { "type": "boolean", "default": true }
+                                    }
+                                  },
+                                  {
+                                    "type": "object",
+                                    "description": "矩形与扩展形状元素（type=rect）。线宽属性名为 strokeThicknessMm，圆角为 cornerRadiusMm，多边形/星形边数为 sides。",
+                                    "required": ["type", "xMm", "yMm", "widthMm", "heightMm"],
+                                    "properties": {
+                                      "type": { "const": "rect" },
+                                      "id": { "type": "string" },
+                                      "name": { "type": "string" },
+                                      "xMm": { "type": "number" },
+                                      "yMm": { "type": "number" },
+                                      "widthMm": { "type": "number", "exclusiveMinimum": 0 },
+                                      "heightMm": { "type": "number", "exclusiveMinimum": 0 },
+                                      "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
+                                      "zIndex": { "type": "integer" },
+                                      "strokeThicknessMm": { "type": "number", "exclusiveMinimum": 0, "default": 0.2 },
+                                      "cornerRadiusMm": { "type": "number", "minimum": 0, "default": 0.0 },
+                                      "shapeKind": { "type": "string", "enum": ["Rectangle", "RoundedRectangle", "ChamferedRectangle", "Ellipse", "Ring", "IsoscelesTriangle", "RightTriangle", "Trapezoid", "Parallelogram", "Cross", "Prohibition", "CornerBrackets", "LineArrow", "BlockArrow", "Arc", "Diamond", "RegularPolygon", "Star"] },
+                                      "dashStyle": { "type": "string", "enum": ["Solid", "Dash", "Dot", "DashDot"] },
+                                      "isFilled": { "type": "boolean" },
+                                      "innerRatio": { "type": ["number", "null"] },
+                                      "adjustRatio1": { "type": ["number", "null"] },
+                                      "adjustRatio2": { "type": ["number", "null"] },
+                                      "sides": { "type": ["integer", "null"], "description": "RegularPolygon/Star 的边数或顶点数。" },
+                                      "arcStartAngleDeg": { "type": ["number", "null"] },
+                                      "arcSweepAngleDeg": { "type": ["number", "null"] },
+                                      "arcClosure": { "type": "string", "enum": ["Chord", "Pie", "Open"] },
+                                      "isDoubleArrow": { "type": "boolean" }
+                                    }
+                                  },
+                                  {
+                                    "type": "object",
+                                    "description": "图片元素（type=image）。",
+                                    "required": ["type", "xMm", "yMm", "widthMm", "heightMm", "assetFileName"],
+                                    "properties": {
+                                      "type": { "const": "image" },
+                                      "id": { "type": "string" },
+                                      "name": { "type": "string" },
+                                      "xMm": { "type": "number" },
+                                      "yMm": { "type": "number" },
+                                      "widthMm": { "type": "number", "exclusiveMinimum": 0 },
+                                      "heightMm": { "type": "number", "exclusiveMinimum": 0 },
+                                      "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
+                                      "zIndex": { "type": "integer" },
+                                      "assetFileName": { "type": "string", "description": "模板内已登记的图片资源文件名（如 logo.png），必须在顶层 assets（或 overwrite=true 时的既有资源）中提供对应图片。" },
+                                      "keepAspectRatio": { "type": "boolean", "default": true }
+                                    }
+                                  }
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "assets": {
+                          "type": "object",
+                          "description": "可选：要内嵌到 .albl 的图片资源映射表（键为安全文件名，如 logo.png，支持 .png/.jpg/.jpeg/.bmp/.gif/.webp，单张上限 10 MB）。每个值支持三种格式：① 纯 Base64 或 data:image/...;base64,<data> 字符串；② {\"base64\": \"...\"}；③ {\"filePath\": \"logos/rohs.png\"}（仅允许工作区允许目录内只读文件，禁止越界、重解析点或硬链接）。模板含 image 元素时，其引用的 assetFileName 必须存在。",
+                          "additionalProperties": {
+                            "oneOf": [
+                              { "type": "string", "description": "纯 Base64 字符串或 data:image/...;base64,<data>。" },
+                              {
+                                "type": "object",
+                                "required": ["base64"],
+                                "properties": {
+                                  "base64": { "type": "string", "description": "纯 Base64 字符串或 data:image/...;base64,<data>。" }
+                                },
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "required": ["filePath"],
+                                "properties": {
+                                  "filePath": { "type": "string", "description": "工作区允许目录内的图片文件相对路径（如 logos/rohs.png），以句柄绑定只读方式加载。" }
+                                },
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
                         },
                         "overwrite": { "type": "boolean", "default": false, "description": "是否允许覆盖已有文件，默认 false。" },
                         "previewDpi": { "type": "integer", "default": 203, "minimum": 1, "description": "返回预览图的渲染 DPI，默认 203。" },
@@ -80,12 +356,66 @@ namespace AutoLabel.Mcp.Services
                     {
                       "type": "object",
                       "properties": {
-                        "templatePath": { "type": "string", "description": "工作区内的目标 .albl 路径。" },
+                        "templatePath": {
+                          "type": "string",
+                          "description": "工作区内的目标 .albl 路径。直接传相对文件名（如 demo.albl 或 sub/demo.albl）即可自动读写已配置的允许目录，无需探测本机绝对路径，严禁手工在外部临时目录打包 .albl。"
+                        },
                         "expectedDesignFingerprint": { "type": "string", "description": "必填：来自 inspect_label/create_label/update_label 的设计态指纹；若缺失或与磁盘不一致则拒绝覆盖。" },
                         "expectedTemplateId": { "type": "string", "description": "可选：期望的 TemplateId（GUID）。" },
                         "patch": {
                           "type": "object",
-                          "description": "增量修改补丁：支持 name、page、calibrationOffset、upsertFields、removeFieldIds、upsertElements、patchElements、removeElementIds。"
+                          "description": "增量修改补丁：支持 name、page、calibrationOffset、upsertFields、removeFieldIds、upsertElements、patchElements、removeElementIds、upsertAssets、removeAssetNames。",
+                          "properties": {
+                            "name": { "type": "string", "description": "更新模板名称。" },
+                            "page": {
+                              "type": "object",
+                              "description": "局部更新页面尺寸（labelWidthMm、labelHeightMm、columns、columnGapMm、rowGapMm；totalRowWidthMm 自动忽略）。"
+                            },
+                            "calibrationOffset": {
+                              "type": "object",
+                              "description": "局部更新打印偏移（offsetXMm、offsetYMm）。"
+                            },
+                            "upsertFields": { "type": "array", "items": { "type": "object" }, "description": "按 id 新增或替换数据源字段定义。" },
+                            "removeFieldIds": { "type": "array", "items": { "type": "string" }, "description": "按字段 id 删除数据源字段。" },
+                            "upsertElements": { "type": "array", "items": { "type": "object" }, "description": "按 id 新增或整项替换画布元素（须含 type）。" },
+                            "patchElements": {
+                              "type": "array",
+                              "items": { "type": "object", "required": ["id"] },
+                              "description": "按元素 id 局部修改目标元素的任意合法属性（包括 text/barcode/line/rect/image 的全部属性，如 hriIsBold、code128CodeSet、shapeKind、dashStyle、isFilled、lineSpacing、segments 等；禁止修改 type，文字/条码亦支持 text 快捷属性）。"
+                            },
+                            "removeElementIds": { "type": "array", "items": { "type": "string" }, "description": "按元素 id 删除画布元素。" },
+                            "upsertAssets": {
+                              "type": "object",
+                              "description": "新增或替换模板内嵌图片资源（格式同 create_label.assets：键为安全文件名如 logo.png，值为纯 Base64 / data URI 字符串、{\"base64\": \"...\"} 或工作区只读 {\"filePath\": \"logos/rohs.png\"}，单张上限 10 MB）。",
+                              "additionalProperties": {
+                                "oneOf": [
+                                  { "type": "string", "description": "纯 Base64 字符串或 data:image/...;base64,<data>。" },
+                                  {
+                                    "type": "object",
+                                    "required": ["base64"],
+                                    "properties": {
+                                      "base64": { "type": "string", "description": "纯 Base64 字符串或 data:image/...;base64,<data>。" }
+                                    },
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "required": ["filePath"],
+                                    "properties": {
+                                      "filePath": { "type": "string", "description": "工作区允许目录内的图片文件相对路径（如 logos/rohs.png），以句柄绑定只读方式加载。" }
+                                    },
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "removeAssetNames": {
+                              "type": "array",
+                              "items": { "type": "string" },
+                              "description": "删除不再使用的内嵌图片资源文件名列表；若资源仍被模板内任意 image 元素的 assetFileName 引用，将拒绝删除。"
+                            }
+                          },
+                          "additionalProperties": false
                         },
                         "previewDpi": { "type": "integer", "default": 203, "minimum": 1, "description": "返回预览图的渲染 DPI，默认 203。" },
                         "previewFieldValues": {
@@ -107,7 +437,10 @@ namespace AutoLabel.Mcp.Services
                     {
                       "type": "object",
                       "properties": {
-                        "templatePath": { "type": "string", "description": "工作区内的模板路径。" },
+                        "templatePath": {
+                          "type": "string",
+                          "description": "工作区内的模板路径。直接传相对文件名（如 demo.albl 或 sub/demo.albl）即可自动读写已配置的允许目录，无需探测本机绝对路径，严禁手工在外部临时目录打包 .albl。"
+                        },
                         "fieldValues": {
                           "type": "object",
                           "additionalProperties": { "type": "string" },
@@ -144,7 +477,10 @@ namespace AutoLabel.Mcp.Services
                     {
                       "type": "object",
                       "properties": {
-                        "templatePath": { "type": "string", "description": "工作区内的模板路径。" },
+                        "templatePath": {
+                          "type": "string",
+                          "description": "工作区内的模板路径。直接传相对文件名（如 demo.albl 或 sub/demo.albl）即可自动读写已配置的允许目录，无需探测本机绝对路径，严禁手工在外部临时目录打包 .albl。"
+                        },
                         "printerName": { "type": "string", "description": "目标本机打印机名称。" },
                         "mode": {
                           "type": "string",
@@ -190,7 +526,7 @@ namespace AutoLabel.Mcp.Services
                       "properties": {
                         "sourcePath": {
                           "type": "string",
-                          "description": "工作区内的 BarTender 源文件副本路径（.btw 或 BTXML .xml）。"
+                          "description": "工作区内的 BarTender 源文件副本路径（.btw 或 BTXML .xml）。直接传相对文件名（如 sample.btw 或 sub/sample.xml）即可自动读取已配置的允许目录，无需探测本机绝对路径，严禁手工在外部临时目录打包 .albl。"
                         }
                       },
                       "required": ["sourcePath"],
@@ -208,11 +544,11 @@ namespace AutoLabel.Mcp.Services
                       "properties": {
                         "sourcePath": {
                           "type": "string",
-                          "description": "工作区内的 BarTender 源文件副本路径（.btw 或 BTXML .xml，只读访问）。"
+                          "description": "工作区内的 BarTender 源文件副本路径（.btw 或 BTXML .xml，只读访问）。直接传相对文件名（如 sample.btw 或 sub/sample.xml）即可自动读取已配置的允许目录，无需探测本机绝对路径，严禁手工在外部临时目录打包 .albl。"
                         },
                         "outputPath": {
                           "type": "string",
-                          "description": "工作区内的目标 .albl 输出路径（严禁与 sourcePath 相同）。"
+                          "description": "工作区内的目标 .albl 输出路径（严禁与 sourcePath 相同）。直接传相对文件名（如 demo.albl 或 sub/demo.albl）即可自动读写已配置的允许目录，无需探测本机绝对路径，严禁手工在外部临时目录打包 .albl。"
                         },
                         "templateName": {
                           "type": "string",
@@ -275,8 +611,343 @@ namespace AutoLabel.Mcp.Services
             };
         }
 
-        public static object BuildLabelSchemaDocument() =>
-            AutoLabel.Core.Editing.LabelSchemaBuilder.BuildLabelSchemaDocument();
+        public static object BuildLabelSchemaDocument()
+        {
+            return new
+            {
+                maxSupportedSchemaVersion = TemplateManifest.MaxSupportedSchemaVersion,
+                pathUsageGuidance = RelativePathGuidance,
+                elementTypeDiscriminator = "type",
+                elementTypes = new[] { "text", "barcode", "image", "line", "rect" },
+                constraints = new
+                {
+                    page = new
+                    {
+                        labelWidthMm = "> 0 (finite double)",
+                        labelHeightMm = "> 0 (finite double)",
+                        columns = ">= 1 (integer)",
+                        columnGapMm = ">= 0 (finite double)",
+                        rowGapMm = ">= 0 (finite double)",
+                        totalRowWidthMm = "read-only computed property (automatically stripped/ignored if passed in input)"
+                    },
+                    calibrationOffset = new
+                    {
+                        offsetXMm = "finite double",
+                        offsetYMm = "finite double"
+                    },
+                    elements = new
+                    {
+                        widthMm = "> 0 (finite double)",
+                        heightMm = "> 0 (finite double)",
+                        text = "requires segments (list of DataSegment), fontFamily (installed Windows font), fontSizePt > 0; optional T2.22 P0 (schemaVersion=10): isUnderline, isStrikethrough, fontScaleXPercent (25..400, default 100), letterSpacingMm (-5..20, default 0), invertColors, verticalAlignment (Top/Center/Bottom), autoFitMode (None/ShrinkFontSize/ShrinkScaleX/ShrinkFontSizeThenScaleX), autoFitMinFontSizePt (>0 and <=fontSizePt), autoFitMinScaleXPercent (25..100 and <=fontScaleXPercent), borderEnabled, borderWidthMm, borderDashStyle, borderCornerRadiusMm, borderPaddingMm",
+                        barcode = "requires symbology, segments (list of DataSegment); 1D default xDimensionMm=0.30, 2D default xDimensionMm=0.40",
+                        line = "uses strokeThicknessMm (> 0), isHorizontal (bool), and optional orientation (Horizontal | Vertical | DiagonalTopLeftToBottomRight | DiagonalBottomLeftToTopRight; diagonal triggers schemaVersion=7)",
+                        rect = "uses strokeThicknessMm (> 0), cornerRadiusMm (>= 0), supports 18 ShapeKind geometries, 4 ShapeDashStyle, isFilled (1bpp solid black), sides (for RegularPolygon/Star)",
+                        image = "uses assetFileName (safe file name embedded via create_label.assets or update_label.patch.upsertAssets; supports Base64/data URI or workspace-relative filePath; max 10 MB; missing referenced asset is rejected fail-closed) and keepAspectRatio (bool)"
+                    }
+                },
+                editableProperties = new
+                {
+                    page = new[] { "labelWidthMm", "labelHeightMm", "columns", "columnGapMm", "rowGapMm" },
+                    calibrationOffset = new[] { "offsetXMm", "offsetYMm" },
+                    fields = new
+                    {
+                        properties = new[] { "id", "displayName", "sourceType", "sdkFieldName", "isRequired", "fixedLength", "defaultValue", "dateTimeFormat", "serialRule" },
+                        serialRule = new[] { "prefix", "suffix", "digitLength", "initialStart", "step", "disableZeroPadding", "resetPolicy", "direction", "radix", "resetAt", "copiesPerNumber" }
+                    },
+                    segments = new
+                    {
+                        properties = new[] { "isFieldReference", "isObjectReference", "isGlobalDataSourceReference", "globalDataSourceNameSnapshot", "value", "transform", "dataType", "serialRule", "hriVisible" },
+                        transform = new[] { "defaultValue", "searchReplace", "caseMode", "truncateMode", "truncateLength", "prefix", "suffix", "suppressionMode", "dateTimeOffsetAmount", "dateTimeOffsetUnit", "characterFilter", "trimLeft", "trimRight", "discardLeftCount", "discardRightCount", "minLength", "maxLength", "paddingDirection", "paddingChar", "conditionalSuppression", "dateTimeOffsetFieldId", "positionEdits" },
+                        dataType = new[] { "valueType", "characterFilter", "decimalPlaces", "useThousandsSeparator", "suppressLeadingZero", "negativeFormat", "dateTimeSource", "dateTimeFormat", "timeZone", "characterTemplate", "customCharacterSet", "inputMask" }
+                    },
+                    elements = new
+                    {
+                        common = new[] { "type", "id", "name", "xMm", "yMm", "widthMm", "heightMm", "rotation", "zIndex" },
+                        text = new[]
+                        {
+                            "segments", "fontFamily", "fontSizePt", "isBold", "isItalic", "alignment", "lineSpacing", "wordWrap",
+                            "isUnderline", "isStrikethrough", "fontScaleXPercent", "letterSpacingMm", "invertColors",
+                            "verticalAlignment", "autoFitMode", "autoFitMinFontSizePt", "autoFitMinScaleXPercent",
+                            "borderEnabled", "borderWidthMm", "borderDashStyle", "borderCornerRadiusMm", "borderPaddingMm"
+                        },
+                        barcode = new[]
+                        {
+                            "symbology", "segments", "showHumanReadableText", "hriPosition", "hriFontSizePt", "hriFontFamily",
+                            "xDimensionMm", "wideToNarrowRatio",
+                            "qrVersion", "qrModel", "qrMaskPattern", "qrStartMode", "qrErrorCorrection", "textEncoding",
+                            "dataMatrixShape", "dataMatrixFixedWidth", "dataMatrixFixedHeight", "dataMatrixPrefix",
+                            "pdf417ErrorCorrectionLevel", "pdf417Columns", "pdf417Rows", "pdf417RowHeightMultiplier", "pdf417Compact",
+                            "code128CodeSet", "code39FullAscii", "code39IncludeCheckDigit", "itf14BearerBar", "eanUpcExtendGuardBars",
+                            "hriAlignment", "hriOffsetXMm", "hriOffsetYMm", "hriIsBold", "hriIsItalic", "hriHideCheckDigit", "hriShowStartStop", "hriGs1Parentheses",
+                            "invertColors", "barWidthReductionDots", "borderEnabled", "borderWidthMm", "borderDashStyle", "borderCornerRadiusMm", "borderPaddingMm", "printMethod"
+                        },
+                        line = new[] { "strokeThicknessMm", "isHorizontal", "orientation" },
+                        rect = new[] { "strokeThicknessMm", "cornerRadiusMm", "shapeKind", "dashStyle", "isFilled", "innerRatio", "adjustRatio1", "adjustRatio2", "sides", "arcStartAngleDeg", "arcSweepAngleDeg", "arcClosure", "isDoubleArrow" },
+                        image = new[] { "assetFileName", "keepAspectRatio" },
+                        patchElementsNotes = "patchElements supports patching ANY real property of the target element type (no restricted whitelist); include 'id' plus fields to update. Changing 'type' is forbidden. For text/barcode elements, 'text' is also accepted as a shorthand to set a single fixed-text segment."
+                    }
+                },
+                enums = new
+                {
+                    fieldSourceType = Enum.GetNames(typeof(FieldSourceType)),
+                    rotationDegrees = Enum.GetNames(typeof(RotationDegrees)),
+                    textAlignment = Enum.GetNames(typeof(TextAlignment)),
+                    textVerticalAlignment = Enum.GetNames(typeof(TextVerticalAlignment)),
+                    textAutoFitMode = Enum.GetNames(typeof(TextAutoFitMode)),
+                    barcodeSymbology = Enum.GetNames(typeof(BarcodeSymbology)),
+                    hriPosition = Enum.GetNames(typeof(HriPosition)),
+                    barcodeHriAlignment = Enum.GetNames(typeof(BarcodeHriAlignment)),
+                    barcodePrintMethod = Enum.GetNames(typeof(BarcodePrintMethod)),
+                    qrStartMode = Enum.GetNames(typeof(QrStartMode)),
+                    qrErrorCorrectionLevel = Enum.GetNames(typeof(QrErrorCorrectionLevel)),
+                    barcodeTextEncoding = Enum.GetNames(typeof(BarcodeTextEncoding)),
+                    dataMatrixShapeMode = Enum.GetNames(typeof(DataMatrixShapeMode)),
+                    dataMatrixPrefixMode = Enum.GetNames(typeof(DataMatrixPrefixMode)),
+                    code128CodeSetMode = Enum.GetNames(typeof(Code128CodeSetMode)),
+                    itf14BearerBarMode = Enum.GetNames(typeof(Itf14BearerBarMode)),
+                    shapeKind = Enum.GetNames(typeof(ShapeKind)),
+                    shapeDashStyle = Enum.GetNames(typeof(ShapeDashStyle)),
+                    shapeArcClosure = Enum.GetNames(typeof(ShapeArcClosure)),
+                    lineOrientation = Enum.GetNames(typeof(LineOrientation)),
+                    segmentSourceKind = Enum.GetNames(typeof(SegmentSourceKind)),
+                    segmentValueType = Enum.GetNames(typeof(SegmentValueType)),
+                    segmentCharacterFilter = Enum.GetNames(typeof(SegmentCharacterFilter)),
+                    textCaseMode = Enum.GetNames(typeof(TextCaseMode)),
+                    truncateMode = Enum.GetNames(typeof(TruncateMode)),
+                    suppressionMode = Enum.GetNames(typeof(SuppressionMode)),
+                    paddingDirection = Enum.GetNames(typeof(PaddingDirection)),
+                    dateTimeSourceMode = Enum.GetNames(typeof(DateTimeSourceMode)),
+                    dateTimeTimeZoneMode = Enum.GetNames(typeof(DateTimeTimeZoneMode)),
+                    dateTimeOffsetUnit = Enum.GetNames(typeof(DateTimeOffsetUnit)),
+                    negativeNumberFormat = Enum.GetNames(typeof(NegativeNumberFormat)),
+                    conditionalSuppressionOperator = Enum.GetNames(typeof(ConditionalSuppressionOperator)),
+                    positionEditKind = Enum.GetNames(typeof(PositionEditKind)),
+                    serialResetPolicy = Enum.GetNames(typeof(SerialResetPolicy)),
+                    serialDirection = Enum.GetNames(typeof(SerialDirection)),
+                    printMode = Enum.GetNames(typeof(PrintMode))
+                },
+                updatePatchFields = new[]
+                {
+                    "name",
+                    "page",
+                    "calibrationOffset",
+                    "upsertFields",
+                    "removeFieldIds",
+                    "upsertElements",
+                    "patchElements",
+                    "removeElementIds",
+                    "upsertAssets",
+                    "removeAssetNames"
+                },
+                imageAssets = new
+                {
+                    createParameter = "assets",
+                    updatePatchParameters = new[] { "upsertAssets", "removeAssetNames" },
+                    allowedExtensions = new[] { ".png", ".jpg", ".jpeg", ".bmp", ".gif", ".webp" },
+                    maxAssetSizeBytes = 10 * 1024 * 1024,
+                    supportedValueFormats = new[]
+                    {
+                        "string: pure Base64 or data:image/<type>;base64,<data>",
+                        "object { \"base64\": \"...\" }",
+                        "object { \"filePath\": \"logos/rohs.png\" } (read-only inside configured workspace root; symlinks/reparse points/hard links/outside paths rejected)"
+                    },
+                    examples = new
+                    {
+                        createWithBase64AndFilePath = new
+                        {
+                            assets = new Dictionary<string, object>
+                            {
+                                ["logo.png"] = new { base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" },
+                                ["rohs.png"] = new { filePath = "logos/rohs.png" },
+                                ["ce.png"] = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+                            }
+                        },
+                        updatePatchAssets = new
+                        {
+                            patch = new
+                            {
+                                upsertAssets = new Dictionary<string, object>
+                                {
+                                    ["logo.png"] = new { filePath = "logos/new_logo.png" }
+                                },
+                                removeAssetNames = new[] { "unused_old.png" }
+                            }
+                        }
+                    }
+                },
+                bartenderMigration = new
+                {
+                    tools = new[] { "analyze_bartender_template", "convert_bartender_template" },
+                    supportedSourceExtensions = new[] { ".btw", ".xml" },
+                    parseModes = new[] { "btxml", "bartender_sdk", "fallback_unparsed" },
+                    requiresConfirmationParameter = false,
+                    forbidsSameSourceAndOutputPath = true,
+                    defaultOverwrite = false,
+                    defaultPreviewDpi = 203,
+                    defaultDraftPageMm = new { labelWidthMm = 80.0, labelHeightMm = 50.0 },
+                    convertOptionalParameters = new[]
+                    {
+                        "templateName",
+                        "labelWidthMm",
+                        "labelHeightMm",
+                        "includeSerialField",
+                        "serialFieldName",
+                        "serialPrefix",
+                        "serialSuffix",
+                        "serialDigitLength",
+                        "initialSerialStart",
+                        "overwrite",
+                        "previewDpi"
+                    }
+                },
+                errorCodes = Enum.GetValues(typeof(AutoLabelErrorCode))
+                    .Cast<AutoLabelErrorCode>()
+                    .Where(c => c != AutoLabelErrorCode.None)
+                    .Select(c => new
+                    {
+                        code = McpErrorSanitizer.ToErrorCodeString(c),
+                        name = c.ToString()
+                    })
+                    .ToArray(),
+                elementExamples = new
+                {
+                    text = new
+                    {
+                        type = "text",
+                        id = "el_title",
+                        name = "文本 1",
+                        xMm = 4.0,
+                        yMm = 4.0,
+                        widthMm = 72.0,
+                        heightMm = 10.0,
+                        fontFamily = "Arial",
+                        fontSizePt = 11.0,
+                        isBold = true,
+                        alignment = "Left",
+                        lineSpacing = 1.15,
+                        wordWrap = true,
+                        segments = new object[]
+                        {
+                            new { isFieldReference = false, value = "PN: " },
+                            new { isFieldReference = true, value = "f_pn" }
+                        }
+                    },
+                    barcode = new
+                    {
+                        type = "barcode",
+                        id = "el_bc",
+                        name = "条码 1",
+                        xMm = 4.0,
+                        yMm = 16.0,
+                        widthMm = 72.0,
+                        heightMm = 20.0,
+                        symbology = "Code128",
+                        xDimensionMm = 0.30,
+                        code128CodeSet = "Auto",
+                        showHumanReadableText = true,
+                        hriPosition = "Bottom",
+                        hriFontFamily = "Arial",
+                        hriFontSizePt = 8.0,
+                        hriIsBold = true,
+                        segments = new object[]
+                        {
+                            new { isFieldReference = true, value = "f_pn" }
+                        }
+                    },
+                    line = new
+                    {
+                        type = "line",
+                        id = "el_line",
+                        name = "分隔线 1",
+                        xMm = 4.0,
+                        yMm = 14.5,
+                        widthMm = 72.0,
+                        heightMm = 0.5,
+                        strokeThicknessMm = 0.2,
+                        isHorizontal = true
+                    },
+                    rect = new
+                    {
+                        type = "rect",
+                        id = "el_rect",
+                        name = "形状 1",
+                        xMm = 2.0,
+                        yMm = 2.0,
+                        widthMm = 76.0,
+                        heightMm = 46.0,
+                        strokeThicknessMm = 0.2,
+                        cornerRadiusMm = 1.5,
+                        shapeKind = "RoundedRectangle",
+                        dashStyle = "Solid",
+                        isFilled = false
+                    },
+                    image = new
+                    {
+                        type = "image",
+                        id = "el_img",
+                        name = "图片 1",
+                        xMm = 60.0,
+                        yMm = 4.0,
+                        widthMm = 14.0,
+                        heightMm = 10.0,
+                        assetFileName = "logo.png",
+                        keepAspectRatio = true
+                    }
+                },
+                minimalCreateExample = new
+                {
+                    templatePath = "demo.albl",
+                    template = new
+                    {
+                        name = "Demo Label",
+                        page = new { labelWidthMm = 80.0, labelHeightMm = 50.0, columns = 1, columnGapMm = 0.0, rowGapMm = 0.0 },
+                        calibrationOffset = new { offsetXMm = 0.0, offsetYMm = 0.0 },
+                        fields = new object[]
+                        {
+                            new { id = "f_pn", displayName = "PN", sourceType = "ManualInput", sdkFieldName = "PN", isRequired = true, defaultValue = "P12345" }
+                        },
+                        elements = new object[]
+                        {
+                            new
+                            {
+                                type = "text",
+                                id = "el_title",
+                                name = "文本 1",
+                                xMm = 4.0,
+                                yMm = 4.0,
+                                widthMm = 72.0,
+                                heightMm = 10.0,
+                                fontFamily = "Arial",
+                                fontSizePt = 11.0,
+                                isBold = true,
+                                segments = new object[]
+                                {
+                                    new { isFieldReference = false, value = "PN: " },
+                                    new { isFieldReference = true, value = "f_pn" }
+                                }
+                            },
+                            new
+                            {
+                                type = "barcode",
+                                id = "el_bc",
+                                name = "条码 1",
+                                xMm = 4.0,
+                                yMm = 18.0,
+                                widthMm = 72.0,
+                                heightMm = 20.0,
+                                symbology = "Code128",
+                                showHumanReadableText = true,
+                                segments = new object[]
+                                {
+                                    new { isFieldReference = true, value = "f_pn" }
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+        }
 
         private static JsonElement ParseSchema(string json)
         {

@@ -196,6 +196,7 @@ public interface IPrintBackend
 }
 ```
 - **锁内流水号规则确认契约**：`PrintExecutionPlan.ManualSerialStarts` 仅表示调用方传入的起始号，不得视为对规则变更的人工确认；当锁内重载的模板与进度需要人工核实（前缀/后缀变更、位数缩短或待确认标记）时，须同时提供与锁内当前规则（`Prefix`/`Suffix`/`DigitLength`）及进度状态（`LastUsedNumber`、规则快照与待确认标记）完全匹配的 `PrintExecutionPlan.SerialRuleConfirmations`；在途进度或规则变动后旧确认自动失效并触发 `SERIAL_CONFIRMATION_REQUIRED`（失败前不写进度、不提交队列）。`SdkFixedSerial` 仍按 `REQ-SDK-03` 沿用当前值、不递增不写回。
+- **共享页面几何与设备不可打印区评估层（`PageLayoutGeometry`，T2.5-P2 P2/P3）**：在 `AutoLabel.Core.Models` 提供无 UI 依赖的 `PageLayoutGeometry`，统一封装毫米到设备像素转换、旋转后有效四边距（`0°` 与顺时针 `90°`）、含末行/末列防 1px 裁切兜底的整页纸张与有效标签网格尺寸、8 种打印顺序槽位在整页纸张中的毫米矩形及基于 `PrinterMediaInfo` 的可靠不可打印区风险评估；由 `SkiaLabelRenderer`、Windows GDI、Zebra ZPL、TSC TSPL、`AutoLabel.Sdk` 与桌面预览（`UI-03`/`UI-05`）共同复用，各打印后端仅叠加自身设备原点与指令语义，杜绝重复旋转或边距叠加。
 
 ---
 
@@ -243,6 +244,7 @@ public interface IAutoLabelClient : IDisposable
 | `SPOOLER_SUBMIT_FAILED` | Windows 打印队列拒绝接收（已落盘流水号不回退） |
 | `OBJECT_REFERENCE_INVALID` | 子字符串对象值引用不存在、非文字/条码、自引用或循环引用（2026-12-12 新增） |
 | `DATA_TYPE_MISMATCH` | 子字符串值不符合字符过滤或无法解析为数值（2026-12-12 新增） |
+| `GLOBAL_DATA_SOURCE_NOT_FOUND` | 模板引用的全局数据源在当前全局数据源库中不存在（2026-12-17 T2.13 新增） |
 
 ---
 
@@ -291,3 +293,25 @@ Core 的分段 HRI、条码反白、点数削减、边框和打印方式以 [ADR
 - Desktop UI-02 集成 UI-10 停靠面板及开关，布局与只读边界遵循 REQ-AI-01；具体 Stitch 设计和页面覆盖由主线同步，未完成前不得视为设计验收通过。
 - 客户端构造模板、选中项、字体和可选画布图上下文，区分视觉参考和本地 `ImageAsset`；样本提取受限。BarTender 走 `BarTenderTemplateMigrationService` 的本地只读确定性解析、隔离副本与风险报告，再将报告、草稿、风险及预览交 AI 精修，不伪造解析。候选 Patch 在副本合并、`LabelValidator` 校验并显示摘要；失败只回传脱敏错误，最多两轮修正。明确点击且通过校验后才将候选写入内存并生成单步撤销快照；保存、打印和流水号继续走既有路径，AI 本身不操作它们。
 - 未配置、网络异常及不可解析输入均需安全降级；历史 `.albl`、损坏/高版本拒绝、SDK 双目标与架构、MCP 双入口及打印保真按原契约回归。设计取舍和验收见 [ADR-0007](adr/ADR-0007-ai-label-editor.md)。
+
+### T2.13 全局数据源管理、导入导出与 4 码版本联动（2026-12-17，已确认）
+
+详见 [ADR-0008](adr/ADR-0008-global-data-sources-and-versioning.md)：
+- **全局数据源仓储（`AutoLabel.Core/Storage`）**：默认存储于 `%LocalAppData%\AutoLabel\global-data-sources.json`（支持配置与 SDK 覆写路径），独立 `schemaVersion=1`（高版本/损坏 fail-closed），沿用进程内锁 + 命名 `Mutex` + `.lock` 独占文件锁 + 临时文件原子替换。提供标准 JSON 导入/导出服务（默认不含运行态进度与上次输入，导入先全量校验再锁内合并，冲突支持跳过/覆盖且覆盖默认保护本机流水进度）。
+- **`.albl` 按需升版至 `v6` 与跨机缺失处理**：`DataSegment` 支持 `IsGlobalDataSourceReference` 与只读 `GlobalDataSourceNameSnapshot`；仅当模板实际引用全局数据源时按需写入 `schemaVersion=6`（`v7+` fail-closed），未引用时保持 `v1`~`v5`。打印与严格预览遇缺失引用返回 `GLOBAL_DATA_SOURCE_NOT_FOUND` 拦截；设计器允许打开并提供导入、保留 ID 本地补建与转本地三种恢复方式。
+- **锁序、打印、SDK 与 MCP**：同时访问模板与全局库的路径固定按「模板锁 → 全局库锁」加锁防止死锁；打印前按规则原子落盘进度再入队，队列失败不回退；SDK 扩展 `TemplateFieldInfo.IsGlobal` 与路径覆写，传值不写回全局状态、不推进全局流水号；MCP 复用核心解析与全局库。
+- **4 码版本号联动**：`Directory.Build.props` 升级为 `1.6.0.0`（`Major.Schema.Patch1.Patch2`，第 2 码绑定 `TemplateManifest.MaxSupportedSchemaVersion`，后 2 码用作 Patch），同步 `AppVersionInfo` 与自动化测试守卫；主窗体保持无版本显示。
+
+### T2.16 形状与任意方向分隔线拖拽绘制、Schema v7 与全链路渲染打印（2026-12-17，已确认）
+
+- **任意方向分隔线模型（`AutoLabel.Core`）**：`LineElement` 沿用包围盒 `(XMm, YMm, WidthMm, HeightMm)` 与 `IsHorizontal`，新增可选 `LineOrientation`（`Horizontal` / `Vertical` / `DiagonalTopLeftToBottomRight` / `DiagonalBottomLeftToTopRight`，默认 `null` 时严格回退 `IsHorizontal`），由包围盒与四向枚举唯一确定起终点，天然兼容平移、多选、对齐分布、90° 旋转、边界校验与撤销重做。
+- **`.albl` 按需升版 `v7` 与 4 码版本号 `1.7.0.0`**：`TemplateManifest.MaxSupportedSchemaVersion` 升至 `7`（`DiagonalLineSchemaVersion = 7`）；仅当模板存在斜向分隔线（`DiagonalTopLeftToBottomRight` 或 `DiagonalBottomLeftToTopRight`）时按需写入 `schemaVersion=7`，历史 `v1`~`v6` 及纯水平/垂直线不升版，高于 `v7` fail-closed 拒绝。同步将 `Directory.Build.props` 4 码版本号联动升级为 `1.7.0.0`（`Minor == 7`）并更新版本守卫。
+- **全链路渲染、打印与 SDK（`AutoLabel.Rendering` / `AutoLabel.Printing` / `AutoLabel.Sdk`）**：`SkiaLabelRenderer.DrawLine` 完整支持四向绘制与 1bpp 像素对齐；新增轻量单形状轮廓绘制入口（覆盖全部 20 种 `ShapeKind`）供桌面端拖拽实时预览。Windows 驱动（GDI 1bpp）、TSPL/TSPL2（1bpp `BITMAP`）与 ZPL 全保真（`^GFA`）通过 `SkiaLabelRenderer` 自动一致；`ZplCommandGenerator` 原生路径对水平/垂直线输出 `^GB`，对斜向线输出原生 `^GD`（`L`/`R` 对应 `↘`/`↗`）。`AutoLabel.Sdk` 在 `net472`（x86/x64）与 `net10.0` 无 UI 预览/缩略图保持几何一致。
+- **桌面端交互与 AI/MCP 契约**：`DesignerCanvasInteractionController` 与 `MainWindow` 实现形状/分隔线拖拽绘制（`< 4 px` 单击回退、`Shift` / `Alt`、分隔线 `<= 3°` 轻吸、`Esc`/右键/失焦取消、单次 Undo）及选中分隔线时的 2 端点手柄编辑；`TemplateEditingHelper`、`McpToolSchemas` 与 `AiLabelAssistantService` 同步支持 `orientation` 读写与非法值校验。
+
+### T2.22 文本属性 P0 对标 BarTender、Schema v10 与 1bpp 渲染架构（2026-12-18，已确认）
+
+- **领域模型与按需升版 `v10`（`AutoLabel.Core`）**：`TextElement` 新增 14 项 P0 属性（`IsUnderline`、`IsStrikethrough`、`FontScaleXPercent` 默认 `100%`、`LetterSpacingMm`、`InvertColors`、`VerticalAlignment`、`AutoFitMode`、`AutoFitMinFontSizePt`、`AutoFitMinScaleXPercent`、`BorderEnabled`、`BorderWidthMm`、`BorderDashStyle`、`BorderCornerRadiusMm`、`BorderPaddingMm`），默认值在 JSON 中全部省略以保证旧模板零漂移；仅当 `UsesTextFormattingP0Features == true` 时在 `TemplateManifest.ComputeRequiredSchemaVersion` 中按需升版至 `TextFormattingP0SchemaVersion = 10`（`MaxSupportedSchemaVersion = 10`），同步 `Directory.Build.props` 4 码版本号为 `0.10.0.0`，`v11+` 与损坏包 fail-closed 拒绝。
+- **纯净校验与可选溢出评估解耦（`AutoLabel.Core.Validation` / `AutoLabel.Rendering.Layout`）**：`AutoLabel.Core`（`netstandard2.0`）保持零 `SkiaSharp` 依赖；新增 `ITextOverflowEvaluator` 接口并在 `LabelValidator` 提供可选构造注入，由 `AutoLabel.Rendering` 的 `SkiaTextOverflowEvaluator` 实现并接入 `PrintPipeline`、`AutoLabelClient`、`McpLabelToolDispatcher` 与 `AiLabelAssistantService`，确保 `AutoFitMode` 触及下限仍溢出或边框+内边距导致内容区坍缩时统一在流水号落盘与入队前返回 `AutoLabelErrorCode.TextOverflow`。
+- **1:1 DPI 排版与固定绘制顺序（`AutoLabel.Rendering` / `AutoLabel.Printing`）**：`TextLayoutEngine` 按 Unicode 文本元素安全切分支持 `FontScaleXPercent`、`LetterSpacingMm` 与四模式 `TextAutoFitMode` 二分收敛；`SkiaLabelRenderer.DrawText` 严格执行「① 1bpp 边框外框 → ② 内边距纯白隔离 → ③ 反白黑底填充（圆角内缩防外溢） → ④ 1bpp 文本与整数像素下划线/删除线（含垂直对齐）」。`ZplCommandGenerator.GenerateJob` 检测到含 P0 文本特性时自动委托全保真 1bpp `^GFA` 光栅，确保 GDI / TSPL / ZPL 三通道与 `AutoLabel.Sdk`（`net472` x86/x64 与 `net10.0`）完全一致。
+- **桌面端与 MCP/AI 契约**：`ElementPropertiesDialog`（`UI-08`）按已归档 Stitch 原图将文本左导航拆分为「字体」「文本格式」「边框」「位置与旋转」「数据源（N）」五页并新增 1bpp 实时预览，同步主界面右侧快速检查器常用项；`LabelSchemaBuilder`、`TemplateEditingHelper`、`McpToolSchemas` 同步全部 14 项字段与新枚举。

@@ -54,6 +54,8 @@ namespace AutoLabel.Printing.Backends
 
             if (!media.IsAvailable)
             {
+                media.PhysicalOffsetXDots = 0;
+                media.PhysicalOffsetYDots = 0;
                 return;
             }
 
@@ -71,6 +73,13 @@ namespace AutoLabel.Printing.Backends
                 var inferred = hasExplicitNameDpi ? namedDpi : 203;
                 media.DpiX = inferred;
                 media.DpiY = inferred;
+                media.PhysicalOffsetXDots = 0;
+                media.PhysicalOffsetYDots = 0;
+            }
+            else if (!media.IsHardwareDpiMeasured)
+            {
+                media.PhysicalOffsetXDots = 0;
+                media.PhysicalOffsetYDots = 0;
             }
         }
 
