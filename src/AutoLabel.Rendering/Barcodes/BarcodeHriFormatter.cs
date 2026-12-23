@@ -33,8 +33,7 @@ namespace AutoLabel.Rendering.Barcodes
             var defaultHri = string.IsNullOrEmpty(encoded.DisplayHriText) ? (fullRawData ?? string.Empty) : encoded.DisplayHriText;
 
             var segments = element.Segments;
-            if (segments == null || segments.Count == 0 ||
-                resolvedSegmentValues == null || resolvedSegmentValues.Count != segments.Count)
+            if (segments == null || segments.Count == 0)
             {
                 return defaultHri;
             }
@@ -57,6 +56,12 @@ namespace AutoLabel.Rendering.Barcodes
 
             // None selected -> empty
             if (!anyVisible)
+            {
+                return string.Empty;
+            }
+
+            // Fail-closed: hidden segments exist, so never fall back to full defaultHri when segment values are missing or mismatched.
+            if (resolvedSegmentValues == null || resolvedSegmentValues.Count != segments.Count)
             {
                 return string.Empty;
             }
@@ -134,7 +139,28 @@ namespace AutoLabel.Rendering.Barcodes
 
                 case BarcodeSymbology.Gs1_128:
                 case BarcodeSymbology.Gs1DataMatrix:
+                case BarcodeSymbology.Gs1QrCode:
                     return FormatGs1SegmentedHri(fullPayload, charVisible, element.HriGs1Parentheses);
+
+                case BarcodeSymbology.Interleaved2Of5:
+                    if (element.ItfIncludeCheckDigit &&
+                        lastNonEmptyVisible &&
+                        !element.HriHideCheckDigit &&
+                        !string.IsNullOrEmpty(encoded.EncodedPayload) &&
+                        encoded.EncodedPayload.Length == fullPayload.Length + 1)
+                    {
+                        return visibleConcat + encoded.EncodedPayload[encoded.EncodedPayload.Length - 1];
+                    }
+                    return visibleConcat;
+
+                case BarcodeSymbology.Codabar:
+                    if (element.HriShowStartStop &&
+                        !string.IsNullOrEmpty(encoded.EncodedPayload) &&
+                        encoded.EncodedPayload.Length >= 2)
+                    {
+                        return encoded.EncodedPayload[0] + visibleConcat + encoded.EncodedPayload[encoded.EncodedPayload.Length - 1];
+                    }
+                    return visibleConcat;
 
                 case BarcodeSymbology.DataMatrix:
                     if (element.DataMatrixPrefix == DataMatrixPrefixMode.Gs1Fnc1)

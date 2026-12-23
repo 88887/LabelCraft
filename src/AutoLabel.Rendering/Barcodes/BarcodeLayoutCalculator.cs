@@ -39,16 +39,25 @@ namespace AutoLabel.Rendering.Barcodes
                 case BarcodeSymbology.Itf14: return "10012345678902";
                 case BarcodeSymbology.Gs1_128: return "(01)09501101530003";
                 case BarcodeSymbology.Gs1DataMatrix: return "(01)09501101530003";
+                case BarcodeSymbology.Gs1QrCode: return "(01)09501101530003";
                 case BarcodeSymbology.Code39: return "CODE39";
                 case BarcodeSymbology.QrCode: return "AUTOLABEL";
+                case BarcodeSymbology.Aztec: return "AZTEC-001";
                 case BarcodeSymbology.DataMatrix: return "DM-0001";
                 case BarcodeSymbology.Pdf417: return "PDF417-001";
+                case BarcodeSymbology.Interleaved2Of5: return "12345678";
+                case BarcodeSymbology.Code93: return "CODE93";
+                case BarcodeSymbology.Codabar: return "123456";
+                case BarcodeSymbology.Msi: return "12345678";
+                case BarcodeSymbology.Plessey: return "1234AB";
                 default: return "12345678";
             }
         }
 
         public static bool SupportsWideToNarrowRatio(BarcodeSymbology symbology) =>
-            symbology == BarcodeSymbology.Code39 || symbology == BarcodeSymbology.Itf14;
+            symbology == BarcodeSymbology.Code39 ||
+            symbology == BarcodeSymbology.Itf14 ||
+            symbology == BarcodeSymbology.Interleaved2Of5;
 
         public static bool IsRotated90(RotationDegrees rotation) =>
             rotation == RotationDegrees.Deg90 || rotation == RotationDegrees.Deg270;

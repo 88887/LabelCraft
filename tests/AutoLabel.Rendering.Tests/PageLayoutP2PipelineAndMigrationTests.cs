@@ -73,7 +73,7 @@ namespace AutoLabel.Rendering.Tests
         {
             // Software version matches latest schema version (0.11.0.0)
             var snap = AppVersionInfo.GetSnapshot();
-            Assert.Equal(TemplateManifest.LayersSchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
+            Assert.Equal(TemplateManifest.TypographyV14SchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
             Assert.True(TemplateManifest.MaxSupportedSchemaVersion >= TemplateManifest.PageLayoutP2SchemaVersion);
             Assert.Equal(TemplateManifest.MaxSupportedSchemaVersion, snap.TemplateSchemaVersion);
             Assert.StartsWith($"0.{TemplateManifest.MaxSupportedSchemaVersion}.", snap.FileVersion);

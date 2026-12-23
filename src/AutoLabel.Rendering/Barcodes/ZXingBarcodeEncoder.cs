@@ -5,6 +5,7 @@ using System.Text;
 using AutoLabel.Core.Errors;
 using AutoLabel.Core.Models;
 using ZXing;
+using ZXing.Aztec;
 using ZXing.Common;
 using ZXing.Datamatrix;
 using ZXing.Datamatrix.Encoder;
@@ -319,6 +320,69 @@ namespace AutoLabel.Rendering.Barcodes
                         break;
                     }
 
+                    case BarcodeSymbology.Gs1QrCode:
+                    {
+                        is2D = true;
+                        var normalized = NormalizeGs1Payload(data);
+                        encodedPayload = normalized;
+                        hints[EncodeHintType.GS1_FORMAT] = true;
+                        matrix = EncodeQrCode(element, normalized, hints, elementId);
+                        displayHri = FormatGs1Hri(data, normalized, element.HriGs1Parentheses);
+                        break;
+                    }
+
+                    case BarcodeSymbology.Aztec:
+                    {
+                        is2D = true;
+                        matrix = EncodeAztec(element, data, hints, elementId);
+                        break;
+                    }
+
+                    case BarcodeSymbology.Interleaved2Of5:
+                    {
+                        var payloadWithCheck = NormalizeAndVerifyInterleaved2Of5(data, element.ItfIncludeCheckDigit, elementId);
+                        encodedPayload = payloadWithCheck;
+                        dualWidthRuns = BuildItf14Runs(payloadWithCheck);
+                        matrix = BuildBitMatrixFromDualWidthRuns(dualWidthRuns, wideUnits: 2);
+                        displayHri = (element.ItfIncludeCheckDigit && !element.HriHideCheckDigit)
+                            ? payloadWithCheck
+                            : data;
+                        break;
+                    }
+
+                    case BarcodeSymbology.Code93:
+                    {
+                        ValidateCode93(data, elementId);
+                        matrix = new Code93Writer().encode(data, BarcodeFormat.CODE_93, 0, 1, hints);
+                        break;
+                    }
+
+                    case BarcodeSymbology.Codabar:
+                    {
+                        var fullCodabar = NormalizeAndValidateCodabar(data, element.CodabarStartChar, element.CodabarStopChar, elementId, out var body);
+                        encodedPayload = fullCodabar;
+                        matrix = new CodaBarWriter().encode(fullCodabar, BarcodeFormat.CODABAR, 0, 1, hints);
+                        displayHri = element.HriShowStartStop ? fullCodabar : body;
+                        break;
+                    }
+
+                    case BarcodeSymbology.Msi:
+                    {
+                        ValidateDigitsOnly(data, "MSI Plessey", elementId);
+                        matrix = new MSIWriter().encode(data, BarcodeFormat.MSI, 0, 1, hints);
+                        break;
+                    }
+
+                    case BarcodeSymbology.Plessey:
+                    {
+                        var upper = ValidateAndNormalizePlessey(data, elementId);
+                        encodedPayload = upper;
+                        var rawMatrix = new PlesseyWriter().encode(upper, BarcodeFormat.PLESSEY, 0, 1, hints);
+                        matrix = TrimAndNormalizePlesseyMatrix(rawMatrix);
+                        displayHri = upper;
+                        break;
+                    }
+
                     case BarcodeSymbology.DataMatrix:
                     case BarcodeSymbology.Gs1DataMatrix:
                     {
@@ -413,6 +477,239 @@ namespace AutoLabel.Rendering.Barcodes
         // ------------------------------------------------------------------
         // QR Code
         // ------------------------------------------------------------------
+
+        private static BitMatrix EncodeAztec(
+            BarcodeElement element,
+            string data,
+            Dictionary<EncodeHintType, object> hints,
+            string? elementId)
+        {
+            if (element.AztecErrorCorrectionPercent < 5 || element.AztecErrorCorrectionPercent > 95)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.BarcodeDataInvalid,
+                    $"Aztec 纠错百分比 {element.AztecErrorCorrectionPercent} 超出有效范围（5~95）。",
+                    elementId: elementId);
+            }
+
+            if (element.AztecLayers.HasValue)
+            {
+                var layers = element.AztecLayers.Value;
+                if (layers == 0 || layers < -4 || layers > 32)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.BarcodeDataInvalid,
+                        $"Aztec 层数 {layers} 无效（仅支持自动、紧凑层 -4~-1 或标准层 1~32）。",
+                        elementId: elementId);
+                }
+                hints[EncodeHintType.AZTEC_LAYERS] = layers;
+            }
+
+            ValidateTextEncodingLossless(data, element.TextEncoding, elementId);
+            ApplyCharacterSetHintIfNeeded(hints, element.TextEncoding, data);
+            hints[EncodeHintType.ERROR_CORRECTION] = element.AztecErrorCorrectionPercent;
+
+            return new AztecWriter().encode(data, BarcodeFormat.AZTEC, 0, 0, hints);
+        }
+
+        private static string NormalizeAndVerifyInterleaved2Of5(string data, bool includeCheckDigit, string? elementId)
+        {
+            ValidateDigitsOnly(data, "Interleaved 2-of-5", elementId);
+            if (includeCheckDigit)
+            {
+                if (data.Length % 2 == 0)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.BarcodeDataInvalid,
+                        "启用 Mod 10 校验位时，Interleaved 2-of-5 输入数据长度必须为奇数位（附加校验位后凑成偶数位）。",
+                        elementId: elementId);
+                }
+
+                var sum = 0;
+                for (var i = 0; i < data.Length; i++)
+                {
+                    var d = data[data.Length - 1 - i] - '0';
+                    sum += (i % 2 == 0) ? d * 3 : d;
+                }
+                var checkDigit = (10 - (sum % 10)) % 10;
+                return data + (char)('0' + checkDigit);
+            }
+
+            if (data.Length < 2 || data.Length % 2 != 0)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.BarcodeDataInvalid,
+                    "Interleaved 2-of-5 数据必须为至少 2 位的偶数位纯数字。",
+                    elementId: elementId);
+            }
+
+            return data;
+        }
+
+        private static void ValidateCode93(string data, string? elementId)
+        {
+            foreach (var c in data)
+            {
+                if (Code39Alphabet.IndexOf(c) < 0)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.BarcodeDataInvalid,
+                        $"Code 93 包含非法字符 '{c}'（仅支持 0-9、大写 A-Z、空格及 - . $ / + %）。",
+                        elementId: elementId);
+                }
+            }
+        }
+
+        private static bool IsCodabarGuard(char c)
+        {
+            var u = char.ToUpperInvariant(c);
+            return u == 'A' || u == 'B' || u == 'C' || u == 'D';
+        }
+
+        private static string NormalizeAndValidateCodabar(
+            string data,
+            char startChar,
+            char stopChar,
+            string? elementId,
+            out string body)
+        {
+            var start = char.ToUpperInvariant(startChar);
+            var stop = char.ToUpperInvariant(stopChar);
+            if (!IsCodabarGuard(start) || !IsCodabarGuard(stop))
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.BarcodeDataInvalid,
+                    "Codabar 起始符与终止符仅支持 A、B、C、D。",
+                    elementId: elementId);
+            }
+
+            string effectiveBody;
+            char effectiveStart;
+            char effectiveStop;
+
+            if (data.Length >= 3 && IsCodabarGuard(data[0]) && IsCodabarGuard(data[data.Length - 1]))
+            {
+                effectiveStart = char.ToUpperInvariant(data[0]);
+                effectiveStop = char.ToUpperInvariant(data[data.Length - 1]);
+                effectiveBody = data.Substring(1, data.Length - 2);
+            }
+            else
+            {
+                effectiveStart = start;
+                effectiveStop = stop;
+                effectiveBody = data;
+            }
+
+            if (effectiveBody.Length == 0)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.BarcodeDataInvalid,
+                    "Codabar 数据内容不能为空。",
+                    elementId: elementId);
+            }
+
+            const string codabarBodyChars = "0123456789-$:/.+";
+            foreach (var c in effectiveBody)
+            {
+                if (codabarBodyChars.IndexOf(c) < 0)
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.BarcodeDataInvalid,
+                        $"Codabar 包含非法字符 '{c}'（仅支持 0-9 及 - $ : / . +）。",
+                        elementId: elementId);
+                }
+            }
+
+            body = effectiveBody;
+            return effectiveStart + effectiveBody + effectiveStop;
+        }
+
+        private static void ValidateDigitsOnly(string data, string symbologyName, string? elementId)
+        {
+            foreach (var c in data)
+            {
+                if (c < '0' || c > '9')
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.BarcodeDataInvalid,
+                        $"{symbologyName} 仅允许纯数字 0~9，发现非法字符 '{c}'。",
+                        elementId: elementId);
+                }
+            }
+        }
+
+        private static string ValidateAndNormalizePlessey(string data, string? elementId)
+        {
+            var upper = data.ToUpperInvariant();
+            foreach (var c in upper)
+            {
+                if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')))
+                {
+                    throw new AutoLabelException(
+                        AutoLabelErrorCode.BarcodeDataInvalid,
+                        $"UK Plessey 仅允许十六进制字符 0~9 与 A~F，发现非法字符 '{c}'。",
+                        elementId: elementId);
+                }
+            }
+            return upper;
+        }
+
+        private static BitMatrix TrimAndNormalizePlesseyMatrix(BitMatrix raw)
+        {
+            var left = 0;
+            while (left < raw.Width && !raw[left, 0]) left++;
+            var right = raw.Width - 1;
+            while (right >= left && !raw[right, 0]) right--;
+
+            if (left > right)
+            {
+                return raw;
+            }
+
+            // ZXing PlesseyWriter encodes modules on a 5x grid (B5/W20, B14/W11, B25) with 100-unit margins.
+            // Normalize each run by dividing by 5 (rounded) so X-dimension corresponds to 1X narrow bar.
+            var runs = new List<(bool isBar, int units)>();
+            var cur = raw[left, 0];
+            var len = 0;
+            var totalUnits = 0;
+            for (var x = left; x <= right; x++)
+            {
+                var bit = raw[x, 0];
+                if (bit == cur)
+                {
+                    len++;
+                }
+                else
+                {
+                    var u = Math.Max(1, (int)Math.Round(len / 5.0, MidpointRounding.AwayFromZero));
+                    runs.Add((cur, u));
+                    totalUnits += u;
+                    cur = bit;
+                    len = 1;
+                }
+            }
+            if (len > 0)
+            {
+                var u = Math.Max(1, (int)Math.Round(len / 5.0, MidpointRounding.AwayFromZero));
+                runs.Add((cur, u));
+                totalUnits += u;
+            }
+
+            var normalized = new BitMatrix(totalUnits, 1);
+            var pos = 0;
+            foreach (var (isBar, units) in runs)
+            {
+                if (isBar)
+                {
+                    for (var i = 0; i < units; i++)
+                    {
+                        normalized[pos + i, 0] = true;
+                    }
+                }
+                pos += units;
+            }
+            return normalized;
+        }
 
         private static BitMatrix EncodeQrCode(
             BarcodeElement element,

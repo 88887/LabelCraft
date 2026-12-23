@@ -555,8 +555,11 @@ namespace AutoLabel.Rendering.Tests
             try
             {
                 var repo = new AlblTemplateRepository();
+                var isolatedLockDir = Path.Combine(dir, "isolated-locks");
+                var lockProvider = new CrossProcessTemplateLockProvider(isolatedLockDir);
                 using var client = new AutoLabelClient(
                     repository: repo,
+                    lockProvider: lockProvider,
                     clock: new FixedClock(new DateTime(2026, 12, 15, 10, 30, 0)));
 
                 // 1) Missing nested directory -> must NOT create directory or .lock, must fail fast with TemplateNotFound
@@ -571,13 +574,25 @@ namespace AutoLabel.Rendering.Tests
                 sw.Stop();
                 AssertHardFailure(rMissing, AutoLabelErrorCode.TemplateNotFound);
                 Assert.False(Directory.Exists(missingSubDir), "Read-only preview must not create missing parent directories.");
-                Assert.False(File.Exists(missingPath + ".lock"), "Read-only preview must not create .lock file for missing template.");
+                Assert.False(File.Exists(missingPath + ".lock"), "Read-only preview must not create sidecar .lock file.");
+                Assert.False(Directory.Exists(isolatedLockDir), "Read-only preview must not create lock directory for missing template.");
                 Assert.True(sw.Elapsed < TimeSpan.FromSeconds(5), $"Missing path should fail fast, took {sw.Elapsed}.");
 
-                // 2) Existing template with read-only .lock file -> read-only preview must still succeed
+                // 2) Existing template + existing lock directory but missing .lock file -> read-only preview must NOT create .lock
                 var roPath = Path.Combine(dir, "readonly-lock.albl");
                 await repo.SaveTemplateAsync(roPath, CreatePreviewTemplate());
-                var lockPath = roPath + ".lock";
+                Directory.CreateDirectory(isolatedLockDir);
+                var lockPath = lockProvider.GetLockFilePath(roPath);
+                var rNoLockFile = await client.RenderPreviewAsync(new SdkPreviewRequest
+                {
+                    TemplatePath = roPath
+                });
+                Assert.True(rNoLockFile.Succeeded, rNoLockFile.ErrorMessage);
+                AssertDecodedSizeMatches(rNoLockFile);
+                Assert.False(File.Exists(lockPath), "Read-only preview must not create .lock file even when lock directory exists.");
+                Assert.False(File.Exists(roPath + ".lock"), "Template directory must not contain sidecar .lock file.");
+
+                // 3) Existing template with read-only .lock file in lock directory -> read-only preview must still succeed
                 File.WriteAllText(lockPath, string.Empty);
                 File.SetAttributes(lockPath, FileAttributes.ReadOnly);
                 try
@@ -588,6 +603,7 @@ namespace AutoLabel.Rendering.Tests
                     });
                     Assert.True(rRo.Succeeded, rRo.ErrorMessage);
                     AssertDecodedSizeMatches(rRo);
+                    Assert.False(File.Exists(roPath + ".lock"), "Template directory must not contain sidecar .lock file.");
                 }
                 finally
                 {

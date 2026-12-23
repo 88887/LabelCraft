@@ -369,6 +369,23 @@ namespace AutoLabel.Rendering.Tests
             var gs1ExplicitLeadingHiddenSegs = new[] { "(10)AB", "(21)XYZ" };
             var gs1ExplicitLeadingHiddenEnc = _encoder.Encode(gs1ExplicitLeadingHidden, string.Concat(gs1ExplicitLeadingHiddenSegs));
             Assert.Equal("(21)XYZ", BarcodeHriFormatter.FormatDisplayHri(gs1ExplicitLeadingHidden, gs1ExplicitLeadingHiddenEnc, string.Concat(gs1ExplicitLeadingHiddenSegs), gs1ExplicitLeadingHiddenSegs));
+
+            // Fail-closed: when hidden segments exist and resolvedSegmentValues is null or count-mismatched, never leak defaultHri
+            var secretBc = new BarcodeElement
+            {
+                Id = "bc_hidden_failclosed",
+                Symbology = BarcodeSymbology.Code128,
+                ShowHumanReadableText = true,
+                Segments = new List<DataSegment>
+                {
+                    new DataSegment { Value = "PUB-", HriVisible = true },
+                    new DataSegment { Value = "SECRET99", HriVisible = false }
+                }
+            };
+            var secretEnc = _encoder.Encode(secretBc, "PUB-SECRET99");
+            Assert.Equal(string.Empty, BarcodeHriFormatter.FormatDisplayHri(secretBc, secretEnc, "PUB-SECRET99", null));
+            Assert.Equal(string.Empty, BarcodeHriFormatter.FormatDisplayHri(secretBc, secretEnc, "PUB-SECRET99", new[] { "PUB-" }));
+            Assert.Equal(string.Empty, BarcodeHriFormatter.FormatDisplayHri(secretBc, secretEnc, "PUB-SECRET99", new[] { "PUB-", "SECRET99", "EXTRA" }));
         }
 
         [Fact]

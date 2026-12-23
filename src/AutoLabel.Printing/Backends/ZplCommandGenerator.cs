@@ -35,6 +35,18 @@ namespace AutoLabel.Printing.Backends
         {
             if (bcEl == null) throw new ArgumentNullException(nameof(bcEl));
 
+            if (CanvasGeometryHelper.IsArbitraryNonOrthogonalRotation(bcEl))
+            {
+                fallbackReason = "ZPL 原生条码指令仅支持 0°/90°/180°/270° 正交旋转，任意角度旋转已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
+            if (bcEl.AnchorPoint != ElementAnchorPoint.TopLeft)
+            {
+                fallbackReason = "ZPL 原生条码指令不支持 9 宫格动态锚点定位，已自动整对象回退 1bpp 光栅（^GFA）。";
+                return false;
+            }
+
             if (bcEl.InvertColors)
             {
                 fallbackReason = "ZPL 原生反白（^FR）难以保证完整保护区与边框隔离顺序，已自动整对象回退 1bpp 光栅（^GFA）。";
@@ -185,6 +197,97 @@ namespace AutoLabel.Printing.Backends
             return false;
         }
 
+        private static bool HasCanvasInteractionV13Elements(LabelTemplate? template)
+        {
+            if (template?.Elements == null)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < template.Elements.Count; i++)
+            {
+                var el = template.Elements[i];
+                if (el != null && (CanvasGeometryHelper.IsArbitraryNonOrthogonalRotation(el) || el.AnchorPoint != ElementAnchorPoint.TopLeft))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool HasTypographyV14Elements(LabelTemplate? template)
+        {
+            if (template?.Elements == null)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < template.Elements.Count; i++)
+            {
+                var el = template.Elements[i];
+                if (el is TableElement)
+                {
+                    return true;
+                }
+                if (el is TextElement txt && txt.UsesTypographyV14Features)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsElementOutOfLabelSlotMm(PageSetup page, LabelElement el, double offsetXMm, double offsetYMm)
+        {
+            var pageW = page.LabelWidthMm;
+            var pageH = page.LabelHeightMm;
+
+            if (el is LineElement line && line.UsesDiagonalLineFeatures)
+            {
+                var (sx, sy, ex, ey) = line.GetVisualEndpointsMm();
+                sx += offsetXMm;
+                sy += offsetYMm;
+                ex += offsetXMm;
+                ey += offsetYMm;
+                return sx < -1e-6 || sy < -1e-6 || ex < -1e-6 || ey < -1e-6 ||
+                       sx > pageW + 1e-6 || ex > pageW + 1e-6 || sy > pageH + 1e-6 || ey > pageH + 1e-6;
+            }
+
+            var left = el.XMm + offsetXMm;
+            var top = el.YMm + offsetYMm;
+            var right = left + Math.Max(0, el.WidthMm);
+            var bottom = top + Math.Max(0, el.HeightMm);
+
+            // 非边框条码开启 HRI 时，按正交旋转方向（与 SkiaLabelRenderer 严格同向）扩展外悬 HRI 边纳入越界检查
+            if (el is BarcodeElement bc && bc.ShowHumanReadableText && !bc.BorderEnabled)
+            {
+                SkiaLabelRenderer.ExpandOrthogonalBarcodeHriOverhangMm(bc, ref left, ref top, ref right, ref bottom);
+            }
+
+            return left < -1e-6 ||
+                   top < -1e-6 ||
+                   right > pageW + 1e-6 ||
+                   bottom > pageH + 1e-6;
+        }
+
+        private static bool HasOutOfCanvasElements(LabelTemplate template)
+        {
+            var ox = template.CalibrationOffset?.OffsetXMm ?? 0.0;
+            var oy = template.CalibrationOffset?.OffsetYMm ?? 0.0;
+            foreach (var el in template.Elements)
+            {
+                if (el == null) continue;
+                if (IsElementOutOfLabelSlotMm(template.Page, el, ox, oy))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public byte[] GenerateJob(PrintJobContext job, PrinterCapability capability)
         {
             if (job == null) throw new ArgumentNullException(nameof(job));
@@ -199,7 +302,10 @@ namespace AutoLabel.Printing.Backends
             if (job.Template.Page.Orientation == PageOrientation.Landscape ||
                 totalOffsetXDots < 0 ||
                 totalOffsetYDots < 0 ||
-                HasTextFormattingP0Elements(job.Template))
+                HasTextFormattingP0Elements(job.Template) ||
+                HasCanvasInteractionV13Elements(job.Template) ||
+                HasTypographyV14Elements(job.Template) ||
+                HasOutOfCanvasElements(job.Template))
             {
                 // ^LH cannot express negative coordinates, and ZPL ^A0 cannot express T2.22 P0 text formatting
                 // (font scale X, letter spacing, underline/strikethrough, vertical alignment, auto-fit, border, invert);
@@ -340,7 +446,14 @@ namespace AutoLabel.Printing.Backends
                     if (el is BarcodeElement bcEl &&
                         bcEl.PrintMethod == BarcodePrintMethod.Native &&
                         CanUseNativeBarcodeCommand(bcEl, out _) &&
-                        HasNonNegativeOriginAcrossAllSlots(job.Template.Page, bcEl, totalOffsetX, totalOffsetY, effectiveDpi))
+                        HasNonNegativeOriginAcrossAllSlots(
+                            job.Template.Page,
+                            bcEl,
+                            job.Template.CalibrationOffset?.OffsetXMm ?? 0.0,
+                            job.Template.CalibrationOffset?.OffsetYMm ?? 0.0,
+                            totalOffsetX,
+                            totalOffsetY,
+                            effectiveDpi))
                     {
                         var owningLayer = TemplateLayerResolver.ResolveElementLayer(job.Template, bcEl);
                         if (owningLayer == null || owningLayer.PrintMode == LayerPrintMode.Never)
@@ -492,8 +605,21 @@ namespace AutoLabel.Printing.Backends
             }
         }
 
-        private static bool HasNonNegativeOriginAcrossAllSlots(PageSetup page, BarcodeElement bcEl, int offsetX, int offsetY, int dpi)
+        private static bool HasNonNegativeOriginAcrossAllSlots(
+            PageSetup page,
+            BarcodeElement bcEl,
+            double calibrationOffsetXMm,
+            double calibrationOffsetYMm,
+            int offsetX,
+            int offsetY,
+            int dpi)
         {
+            // T2.31: 元素（含 CalibrationOffset 及非边框外悬 HRI）超出单格标签画布边界时退回 1bpp 光栅通道统一单格裁切
+            if (IsElementOutOfLabelSlotMm(page, bcEl, calibrationOffsetXMm, calibrationOffsetYMm))
+            {
+                return false;
+            }
+
             var minX = offsetX + SkiaLabelRenderer.MmToDots(bcEl.XMm, dpi);
             var minY = offsetY + SkiaLabelRenderer.MmToDots(bcEl.YMm, dpi);
             return minX >= 0 && minY >= 0;

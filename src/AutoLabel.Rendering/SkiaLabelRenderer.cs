@@ -51,6 +51,53 @@ namespace AutoLabel.Rendering
         public bool IsDesignCanvasPreview { get; set; }
     }
 
+    /// <summary>
+    /// T2.31: 设计器画布扩展视口渲染结果（支持画布外对象 100% 可见，且透明底不遮挡工作区背景与白纸阴影）。
+    /// 外扩边距以实际像素对应毫米返回，确保桌面端叠加层与标签纸 (0,0) 原点精确对齐。
+    /// </summary>
+    public sealed class DesignCanvasRenderResult : IDisposable
+    {
+        public DesignCanvasRenderResult(
+            SKBitmap bitmap,
+            int labelWidthPx,
+            int labelHeightPx,
+            int padLeftPx,
+            int padTopPx,
+            int padRightPx,
+            int padBottomPx,
+            int dpi)
+        {
+            Bitmap = bitmap ?? throw new ArgumentNullException(nameof(bitmap));
+            LabelWidthPx = labelWidthPx;
+            LabelHeightPx = labelHeightPx;
+            PadLeftPx = padLeftPx;
+            PadTopPx = padTopPx;
+            PadRightPx = padRightPx;
+            PadBottomPx = padBottomPx;
+            Dpi = dpi;
+        }
+
+        public SKBitmap Bitmap { get; }
+        public int LabelWidthPx { get; }
+        public int LabelHeightPx { get; }
+        public int PadLeftPx { get; }
+        public int PadTopPx { get; }
+        public int PadRightPx { get; }
+        public int PadBottomPx { get; }
+        public int Dpi { get; }
+
+        public double PadLeftMm => Dpi > 0 ? PadLeftPx * 25.4 / Dpi : 0;
+        public double PadTopMm => Dpi > 0 ? PadTopPx * 25.4 / Dpi : 0;
+        public double PadRightMm => Dpi > 0 ? PadRightPx * 25.4 / Dpi : 0;
+        public double PadBottomMm => Dpi > 0 ? PadBottomPx * 25.4 / Dpi : 0;
+        public bool HasOverflow => PadLeftPx > 0 || PadTopPx > 0 || PadRightPx > 0 || PadBottomPx > 0;
+
+        public void Dispose()
+        {
+            Bitmap.Dispose();
+        }
+    }
+
     public interface ILabelRenderer
     {
         SKBitmap RenderLabel(
@@ -66,7 +113,7 @@ namespace AutoLabel.Rendering
             RenderOptions options);
     }
 
-    public sealed class SkiaLabelRenderer : ILabelRenderer
+    public sealed partial class SkiaLabelRenderer : ILabelRenderer
     {
         private readonly IBatchDataExpander _expander;
         private readonly IBarcodeEncoder _barcodeEncoder;
@@ -137,6 +184,304 @@ namespace AutoLabel.Rendering
             {
                 bitmap.Dispose();
                 throw;
+            }
+        }
+
+        private const int MaxDesignCanvasSidePx = 8192;
+        private const long MaxDesignCanvasTotalPixels = 32_000_000;
+        private const double DesignOverflowSafetyMarginMm = 2.5;
+
+        /// <summary>
+        /// T2.31: 仅用于设计器画布显示的扩展视口渲染。当存在画布外对象时，按可见元素包围盒动态外扩透明底位图，
+        /// 让画布外内容完整显示；打印、日常预览、SDK 与 MCP 仍统一使用按标签尺寸裁切的 <see cref="RenderLabel"/> / <see cref="RenderRow"/>。
+        /// </summary>
+        public DesignCanvasRenderResult RenderDesignCanvas(
+            LabelTemplate template,
+            ExpandedLabelData labelData,
+            IReadOnlyDictionary<string, byte[]>? assets,
+            RenderOptions options)
+        {
+            if (template == null) throw new ArgumentNullException(nameof(template));
+            if (labelData == null) throw new ArgumentNullException(nameof(labelData));
+            if (options == null) throw new ArgumentNullException(nameof(options));
+            if (options.Dpi <= 0) throw new ArgumentOutOfRangeException(nameof(options.Dpi));
+
+            var labelWidthMm = template.Page.LabelWidthMm;
+            var labelHeightMm = template.Page.LabelHeightMm;
+            var labelWidthPx = Math.Max(1, MmToDots(labelWidthMm, options.Dpi));
+            var labelHeightPx = Math.Max(1, MmToDots(labelHeightMm, options.Dpi));
+
+            var visibleElements = TemplateLayerResolver.GetOrderedElementsForDesign(template, includeHidden: false);
+            var oxMm = template.CalibrationOffset?.OffsetXMm ?? 0.0;
+            var oyMm = template.CalibrationOffset?.OffsetYMm ?? 0.0;
+
+            double minXMm = 0;
+            double minYMm = 0;
+            double maxXMm = labelWidthMm;
+            double maxYMm = labelHeightMm;
+
+            foreach (var el in visibleElements)
+            {
+                if (el == null) continue;
+                if (options.ElementFilter != null && !options.ElementFilter(el)) continue;
+
+                ComputeElementDesignVisualBoundsMm(template, labelData, el, oxMm, oyMm, options.Dpi, out var ex1, out var ey1, out var ex2, out var ey2);
+                if (ex1 < 0) minXMm = Math.Min(minXMm, ex1 - DesignOverflowSafetyMarginMm);
+                if (ey1 < 0) minYMm = Math.Min(minYMm, ey1 - DesignOverflowSafetyMarginMm);
+                if (ex2 > labelWidthMm) maxXMm = Math.Max(maxXMm, ex2 + DesignOverflowSafetyMarginMm);
+                if (ey2 > labelHeightMm) maxYMm = Math.Max(maxYMm, ey2 + DesignOverflowSafetyMarginMm);
+            }
+
+            var padLeftPx = minXMm < 0 ? ClampPositiveDotsToInt(Math.Abs(minXMm) * options.Dpi / 25.4) : 0;
+            var padTopPx = minYMm < 0 ? ClampPositiveDotsToInt(Math.Abs(minYMm) * options.Dpi / 25.4) : 0;
+            var padRightPx = maxXMm > labelWidthMm ? ClampPositiveDotsToInt((maxXMm - labelWidthMm) * options.Dpi / 25.4) : 0;
+            var padBottomPx = maxYMm > labelHeightMm ? ClampPositiveDotsToInt((maxYMm - labelHeightMm) * options.Dpi / 25.4) : 0;
+
+            ClampDesignCanvasOverflowPadding(labelWidthPx, labelHeightPx, ref padLeftPx, ref padTopPx, ref padRightPx, ref padBottomPx);
+
+            var totalWidthPx = Math.Max(1, labelWidthPx + padLeftPx + padRightPx);
+            var totalHeightPx = Math.Max(1, labelHeightPx + padTopPx + padBottomPx);
+
+            var bitmap = new SKBitmap(totalWidthPx, totalHeightPx, SKColorType.Bgra8888, SKAlphaType.Premul);
+            try
+            {
+                using (var canvas = new SKCanvas(bitmap))
+                {
+                    canvas.Clear(SKColors.Transparent);
+                    var offsetX = MmToDots(oxMm, options.Dpi);
+                    var offsetY = MmToDots(oyMm, options.Dpi);
+                    DrawLabelElements(canvas, template, labelData, assets, options, padLeftPx + offsetX, padTopPx + offsetY);
+                }
+
+                return new DesignCanvasRenderResult(
+                    bitmap,
+                    labelWidthPx,
+                    labelHeightPx,
+                    padLeftPx,
+                    padTopPx,
+                    padRightPx,
+                    padBottomPx,
+                    options.Dpi);
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
+        }
+
+        private static int ClampPositiveDotsToInt(double rawDots)
+        {
+            if (double.IsNaN(rawDots) || double.IsInfinity(rawDots) || rawDots <= 0)
+            {
+                return 0;
+            }
+            var clamped = Math.Min(MaxDesignCanvasSidePx, Math.Ceiling(rawDots));
+            return (int)clamped;
+        }
+
+        private void ComputeElementDesignVisualBoundsMm(
+            LabelTemplate template,
+            ExpandedLabelData labelData,
+            LabelElement element,
+            double offsetXMm,
+            double offsetYMm,
+            int dpi,
+            out double minX,
+            out double minY,
+            out double maxX,
+            out double maxY)
+        {
+            if (element is LineElement line && line.UsesDiagonalLineFeatures)
+            {
+                var (sx, sy, ex, ey) = line.GetVisualEndpointsMm();
+                var pad = Math.Max(0.5, line.StrokeThicknessMm);
+                minX = Math.Min(sx, ex) + offsetXMm - pad;
+                minY = Math.Min(sy, ey) + offsetYMm - pad;
+                maxX = Math.Max(sx, ex) + offsetXMm + pad;
+                maxY = Math.Max(sy, ey) + offsetYMm + pad;
+                return;
+            }
+
+            var xMm = element.XMm;
+            var yMm = element.YMm;
+            var wMm = Math.Max(0, element.WidthMm);
+            var hMm = Math.Max(0, element.HeightMm);
+
+            // 复用 DrawSingleElement 同款动态锚点条码重定位逻辑，精确获得运行期自然宽高与左上角
+            if (element.AnchorPoint != ElementAnchorPoint.TopLeft &&
+                element is BarcodeElement anchorBc &&
+                anchorBc.XDimensionMm.HasValue &&
+                anchorBc.XDimensionMm.Value > 0)
+            {
+                var bcData = _expander.ResolveElementContent(template, anchorBc, labelData);
+                if (!string.IsNullOrEmpty(bcData))
+                {
+                    try
+                    {
+                        var metrics = BarcodeLayoutCalculator.CalculateLayout(anchorBc, bcData, dpi);
+                        if (metrics.NaturalWidthMm > 0 && metrics.NaturalHeightMm > 0)
+                        {
+                            var (anchorX, anchorY) = CanvasGeometryHelper.ComputeAnchorPointMm(xMm, yMm, wMm, hMm, element.AnchorPoint);
+                            var (pinnedX, pinnedY) = CanvasGeometryHelper.ComputeTopLeftForAnchor(anchorX, anchorY, metrics.NaturalWidthMm, metrics.NaturalHeightMm, element.AnchorPoint);
+                            xMm = pinnedX;
+                            yMm = pinnedY;
+                            wMm = metrics.NaturalWidthMm;
+                            hMm = metrics.NaturalHeightMm;
+                        }
+                    }
+                    catch
+                    {
+                        // 非法条码内容保留名义框，由校验或占位渲染处理
+                    }
+                }
+            }
+
+            var x = xMm + offsetXMm;
+            var y = yMm + offsetYMm;
+
+            // 仅任意非正交旋转会旋出 [x, x+w]×[y, y+h]（并按 AnchorPoint 锚点旋转）；
+            // 正交旋转 Deg90/180/270 由 ApplyElementRotation 严格绘制在 [x, x+w]×[y, y+h] 内，避免画布内元素误触溢出。
+            if (CanvasGeometryHelper.IsArbitraryNonOrthogonalRotation(element))
+            {
+                var angleDeg = CanvasGeometryHelper.GetEffectiveRotationAngleDeg(element);
+                var (rx, ry, rw, rh) = CanvasGeometryHelper.ComputeRotatedAabbMm(x, y, wMm, hMm, angleDeg, element.AnchorPoint);
+                minX = rx;
+                minY = ry;
+                maxX = rx + rw;
+                maxY = ry + rh;
+
+                // 非边框条码在任意旋转下将外悬 HRI 高度叠加到旋转后 AABB
+                if (element is BarcodeElement arbBc && !arbBc.BorderEnabled && arbBc.ShowHumanReadableText)
+                {
+                    var hriOverhang = ComputeNonBorderedBarcodeHriPadMm(arbBc);
+                    var offsetExtra = Math.Sqrt((arbBc.HriOffsetXMm * arbBc.HriOffsetXMm) + (arbBc.HriOffsetYMm * arbBc.HriOffsetYMm));
+                    var totalPad = hriOverhang + offsetExtra;
+                    minX -= totalPad;
+                    minY -= totalPad;
+                    maxX += totalPad;
+                    maxY += totalPad;
+                }
+            }
+            else
+            {
+                minX = x;
+                minY = y;
+                maxX = x + wMm;
+                maxY = y + hMm;
+
+                // 正交旋转非边框条码：仅向实际外悬单侧（含旋转后的 HriOffset）扩展，不向反侧盲扩
+                if (element is BarcodeElement bc && !bc.BorderEnabled && bc.ShowHumanReadableText)
+                {
+                    ExpandOrthogonalBarcodeHriOverhangMm(bc, ref minX, ref minY, ref maxX, ref maxY);
+                }
+            }
+        }
+
+        public static double ComputeNonBorderedBarcodeHriPadMm(BarcodeElement bc)
+        {
+            var fontPt = bc.HriFontSizePt > 0 ? bc.HriFontSizePt : 10.0;
+            return Math.Max(2.5, (fontPt * 25.4 / 72.0 * 1.6) + 0.8);
+        }
+
+        public static void ExpandOrthogonalBarcodeHriOverhangMm(
+            BarcodeElement bc,
+            ref double minX,
+            ref double minY,
+            ref double maxX,
+            ref double maxY)
+        {
+            if (bc.BorderEnabled || !bc.ShowHumanReadableText)
+            {
+                return;
+            }
+
+            var hriPad = ComputeNonBorderedBarcodeHriPadMm(bc);
+            double rotOffX;
+            double rotOffY;
+            switch (bc.Rotation)
+            {
+                case RotationDegrees.Deg90:
+                    if (bc.HriPosition == HriPosition.Top) maxX += hriPad;
+                    else minX -= hriPad;
+                    rotOffX = -bc.HriOffsetYMm;
+                    rotOffY = bc.HriOffsetXMm;
+                    break;
+                case RotationDegrees.Deg180:
+                    if (bc.HriPosition == HriPosition.Top) maxY += hriPad;
+                    else minY -= hriPad;
+                    rotOffX = -bc.HriOffsetXMm;
+                    rotOffY = -bc.HriOffsetYMm;
+                    break;
+                case RotationDegrees.Deg270:
+                    if (bc.HriPosition == HriPosition.Top) minX -= hriPad;
+                    else maxX += hriPad;
+                    rotOffX = bc.HriOffsetYMm;
+                    rotOffY = -bc.HriOffsetXMm;
+                    break;
+                default:
+                    if (bc.HriPosition == HriPosition.Top) minY -= hriPad;
+                    else maxY += hriPad;
+                    rotOffX = bc.HriOffsetXMm;
+                    rotOffY = bc.HriOffsetYMm;
+                    break;
+            }
+
+            if (rotOffX < 0) minX += rotOffX;
+            else if (rotOffX > 0) maxX += rotOffX;
+            if (rotOffY < 0) minY += rotOffY;
+            else if (rotOffY > 0) maxY += rotOffY;
+        }
+
+        private static void ClampDesignCanvasOverflowPadding(
+            int labelWidthPx,
+            int labelHeightPx,
+            ref int padLeftPx,
+            ref int padTopPx,
+            ref int padRightPx,
+            ref int padBottomPx)
+        {
+            var maxExtraW = Math.Max(0, MaxDesignCanvasSidePx - labelWidthPx);
+            var extraW = (long)padLeftPx + padRightPx;
+            if (extraW > maxExtraW && extraW > 0)
+            {
+                var ratio = (double)maxExtraW / extraW;
+                padLeftPx = (int)Math.Floor(padLeftPx * ratio);
+                padRightPx = (int)Math.Floor(padRightPx * ratio);
+            }
+
+            var maxExtraH = Math.Max(0, MaxDesignCanvasSidePx - labelHeightPx);
+            var extraH = (long)padTopPx + padBottomPx;
+            if (extraH > maxExtraH && extraH > 0)
+            {
+                var ratio = (double)maxExtraH / extraH;
+                padTopPx = (int)Math.Floor(padTopPx * ratio);
+                padBottomPx = (int)Math.Floor(padBottomPx * ratio);
+            }
+
+            var totalW = (long)labelWidthPx + padLeftPx + padRightPx;
+            var totalH = (long)labelHeightPx + padTopPx + padBottomPx;
+            if (totalW * totalH > MaxDesignCanvasTotalPixels && totalW > 0 && totalH > 0)
+            {
+                var scale = Math.Sqrt((double)MaxDesignCanvasTotalPixels / (totalW * totalH));
+                var targetExtraW = Math.Max(0, (int)Math.Floor(totalW * scale) - labelWidthPx);
+                var targetExtraH = Math.Max(0, (int)Math.Floor(totalH * scale) - labelHeightPx);
+
+                var curExtraW = (long)padLeftPx + padRightPx;
+                if (curExtraW > targetExtraW && curExtraW > 0)
+                {
+                    var r = (double)targetExtraW / curExtraW;
+                    padLeftPx = (int)Math.Floor(padLeftPx * r);
+                    padRightPx = (int)Math.Floor(padRightPx * r);
+                }
+
+                var curExtraH = (long)padTopPx + padBottomPx;
+                if (curExtraH > targetExtraH && curExtraH > 0)
+                {
+                    var r = (double)targetExtraH / curExtraH;
+                    padTopPx = (int)Math.Floor(padTopPx * r);
+                    padBottomPx = (int)Math.Floor(padBottomPx * r);
+                }
             }
         }
 
@@ -236,14 +581,22 @@ namespace AutoLabel.Rendering
                         var rowOriginMm = gridRow * (template.Page.LabelHeightMm + template.Page.RowGapMm);
                         var colOriginPx = MmToDots(colOriginMm, options.Dpi);
                         var rowOriginPx = MmToDots(rowOriginMm, options.Dpi);
+                        var slotLeftPx = marginLeftPx + colOriginPx + preRotatePostOffsetX;
+                        var slotTopPx = marginTopPx + rowOriginPx + preRotatePostOffsetY;
+                        var slotWidthPx = Math.Max(1, MmToDots(template.Page.LabelWidthMm, options.Dpi));
+                        var slotHeightPx = Math.Max(1, MmToDots(template.Page.LabelHeightMm, options.Dpi));
+
+                        canvas.Save();
+                        canvas.ClipRect(SKRect.Create(slotLeftPx, slotTopPx, slotWidthPx, slotHeightPx));
                         DrawLabelElements(
                             canvas,
                             template,
                             slotData,
                             assets,
                             options,
-                            marginLeftPx + colOriginPx + offsetX + preRotatePostOffsetX,
-                            marginTopPx + rowOriginPx + offsetY + preRotatePostOffsetY);
+                            slotLeftPx + offsetX,
+                            slotTopPx + offsetY);
+                        canvas.Restore();
                     }
                 }
 
@@ -403,17 +756,94 @@ namespace AutoLabel.Rendering
             int originOffsetX,
             int originOffsetY)
         {
-            var x = originOffsetX + MmToDots(element.XMm, options.Dpi);
-            var y = originOffsetY + MmToDots(element.YMm, options.Dpi);
-            var w = Math.Max(1, MmToDots(element.WidthMm, options.Dpi));
-            var h = Math.Max(1, MmToDots(element.HeightMm, options.Dpi));
+            var xMm = element.XMm;
+            var yMm = element.YMm;
+            var wMm = element.WidthMm;
+            var hMm = element.HeightMm;
+
+            // REQ-DES-14 (T2.28): 9-point anchor dynamic pinning for fixed X-dimension barcodes whose runtime width/height varies with content
+            if (element.AnchorPoint != ElementAnchorPoint.TopLeft &&
+                element is BarcodeElement anchorBc &&
+                anchorBc.XDimensionMm.HasValue &&
+                anchorBc.XDimensionMm.Value > 0)
+            {
+                var bcData = _expander.ResolveElementContent(template, anchorBc, labelData);
+                if (!string.IsNullOrEmpty(bcData))
+                {
+                    try
+                    {
+                        var metrics = BarcodeLayoutCalculator.CalculateLayout(anchorBc, bcData, options.Dpi);
+                        if (metrics.NaturalWidthMm > 0 && metrics.NaturalHeightMm > 0)
+                        {
+                            var (anchorX, anchorY) = CanvasGeometryHelper.ComputeAnchorPointMm(xMm, yMm, wMm, hMm, element.AnchorPoint);
+                            var (pinnedX, pinnedY) = CanvasGeometryHelper.ComputeTopLeftForAnchor(anchorX, anchorY, metrics.NaturalWidthMm, metrics.NaturalHeightMm, element.AnchorPoint);
+                            xMm = pinnedX;
+                            yMm = pinnedY;
+                            wMm = metrics.NaturalWidthMm;
+                            hMm = metrics.NaturalHeightMm;
+                        }
+                    }
+                    catch
+                    {
+                        // Validation or DrawBarcode will handle invalid barcode payload; keep nominal box here.
+                    }
+                }
+            }
+
+            var x = originOffsetX + MmToDots(xMm, options.Dpi);
+            var y = originOffsetY + MmToDots(yMm, options.Dpi);
+            var w = Math.Max(1, MmToDots(wMm, options.Dpi));
+            var h = Math.Max(1, MmToDots(hMm, options.Dpi));
 
             canvas.Save();
-            ApplyElementRotation(canvas, x, y, w, h, element.Rotation, out var drawW, out var drawH);
+            if (CanvasGeometryHelper.IsArbitraryNonOrthogonalRotation(element))
+            {
+                var angleDeg = (float)CanvasGeometryHelper.GetEffectiveRotationAngleDeg(element);
+                var (ax, ay) = element.AnchorPoint == ElementAnchorPoint.TopLeft
+                    ? (0.5, 0.5)
+                    : CanvasGeometryHelper.GetAnchorNormalizedOffset(element.AnchorPoint);
+                var pivotX = (float)(x + w * ax);
+                var pivotY = (float)(y + h * ay);
+                canvas.Translate(pivotX, pivotY);
+                canvas.RotateDegrees(angleDeg);
+                canvas.Translate(x - pivotX, y - pivotY);
+                var drawW = w;
+                var drawH = h;
+                DrawElementContent(canvas, template, element, labelData, assets, drawW, drawH, options);
+            }
+            else
+            {
+                ApplyElementRotation(canvas, x, y, w, h, element.Rotation, out var drawW, out var drawH);
+                DrawElementContent(canvas, template, element, labelData, assets, drawW, drawH, options);
+            }
 
+            canvas.Restore();
+        }
+
+        private void DrawElementContent(
+            SKCanvas canvas,
+            LabelTemplate template,
+            LabelElement element,
+            ExpandedLabelData labelData,
+            IReadOnlyDictionary<string, byte[]>? assets,
+            int drawW,
+            int drawH,
+            RenderOptions options)
+        {
             if (element is TextElement textEl)
             {
-                DrawText(canvas, textEl, _expander.ResolveElementContent(template, textEl, labelData), drawW, drawH, options);
+                if (textEl.UsesTypographyV14Features)
+                {
+                    DrawTextV14(canvas, template, textEl, labelData, drawW, drawH, options);
+                }
+                else
+                {
+                    DrawText(canvas, textEl, _expander.ResolveElementContent(template, textEl, labelData), drawW, drawH, options);
+                }
+            }
+            else if (element is TableElement tableEl)
+            {
+                DrawTable(canvas, template, tableEl, labelData, drawW, drawH, options);
             }
             else if (element is BarcodeElement barcodeEl)
             {
@@ -433,8 +863,6 @@ namespace AutoLabel.Rendering
             {
                 DrawRect(canvas, rectEl, drawW, drawH, options);
             }
-
-            canvas.Restore();
         }
 
         private static void ApplyElementRotation(
@@ -1571,7 +1999,15 @@ namespace AutoLabel.Rendering
 
                 using (var paint = new SKPaint { IsAntialias = options.Mode != RenderMode.Print1bpp, FilterQuality = SKFilterQuality.None })
                 {
-                    canvas.DrawBitmap(decoded, dest, paint);
+                    if (options.Mode == RenderMode.Print1bpp)
+                    {
+                        using var dithered = Images.ImageDitheringProcessor.ConvertTo1Bpp(decoded);
+                        canvas.DrawBitmap(dithered, dest, paint);
+                    }
+                    else
+                    {
+                        canvas.DrawBitmap(decoded, dest, paint);
+                    }
                 }
             }
         }
