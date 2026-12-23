@@ -263,12 +263,13 @@ namespace AutoLabel.Rendering.Tests
             }
 
             // TSPL multi-row (Plan A): SIZE uses effective swapped label-grid dimensions (42 x 40 mm, excluding backing margins)
-            // and GAP is 0 mm (intra-page RowGapMm not leaked to inter-page GAP)
+            // and omits GAP without explicit override (intra-page RowGapMm not leaked, printer sensor preserved) while enabling SET TEAR ON
             var tsplGen = new TsplCommandGenerator(new BatchDataExpander(), renderer);
             var job = new PrintJobContext { PrinterName = "TSC", Template = tpl, Rows = new[] { row }, TargetDpi = 203 };
             var tsplText = Encoding.ASCII.GetString(tsplGen.GenerateFullFidelityJob(job, 203));
             Assert.Contains("SIZE 42 mm, 40 mm", tsplText);
-            Assert.Contains("GAP 0 mm, 0 mm", tsplText);
+            Assert.DoesNotContain("GAP ", tsplText);
+            Assert.Contains("SET TEAR ON\r\n", tsplText);
 
             // ZPL Landscape (Plan A): ^PW matches rotated label-grid width (excluding backing margins)
             var (zplPw, _) = SkiaLabelRenderer.ComputeRowPixelSize(tpl.Page, 203, includePageMargins: false);
@@ -429,9 +430,10 @@ namespace AutoLabel.Rendering.Tests
             var tsplAscii = Encoding.ASCII.GetString(tsplBytes);
 
             // TSPL uses swapped effective label grid (43.5 x 95 mm, excluding backing margins)
-            // and GAP 0 mm, 0 mm (intra-page RowGapMm=3.5 must NOT leak into inter-page GAP)
+            // and omits GAP without explicit override (intra-page RowGapMm=3.5 must NOT leak into inter-page GAP, preserving printer sensor)
             Assert.Contains("SIZE 43.5 mm, 95 mm\r\n", tsplAscii);
-            Assert.Contains("GAP 0 mm, 0 mm\r\n", tsplAscii);
+            Assert.DoesNotContain("GAP ", tsplAscii);
+            Assert.Contains("SET TEAR ON\r\n", tsplAscii);
 
             var bitmaps = ParseTsplBitmaps(tsplBytes);
             Assert.Equal(2, bitmaps.Count);

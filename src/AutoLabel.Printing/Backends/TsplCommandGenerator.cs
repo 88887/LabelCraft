@@ -64,12 +64,14 @@ namespace AutoLabel.Printing.Backends
             var effectiveDims = Core.Models.PageLayoutGeometry.GetEffectiveDimensionsMm(job.Template.Page);
             var widthMm = effectiveDims.GridWidthMm;
             var heightMm = effectiveDims.GridHeightMm;
-            // For single-row roll media, RowGapMm represents inter-label feed gap.
+            // For single-row roll media, positive RowGapMm represents inter-label feed gap.
             // For multi-row sheet layouts (Rows > 1), RowGapMm is intra-page vertical spacing already included in TotalColumnHeightMm;
-            // inter-page gap defaults to 0 unless explicitly overridden by printer profile.
-            var effectiveGapMm = gapMmOverride.HasValue && gapMmOverride.Value >= 0.0
+            // inter-page gap is NOT inferred from RowGapMm.
+            // Align with Zebra ZPL (which preserves printer's calibrated media sensor instead of forcing continuous mode):
+            // only emit GAP when explicitly specified via gapMmOverride (including 0 for explicit continuous media) or single-row RowGapMm > 0.
+            double? effectiveGapMm = gapMmOverride.HasValue && gapMmOverride.Value >= 0.0
                 ? gapMmOverride.Value
-                : (job.Template.Page.Rows <= 1 && job.Template.Page.RowGapMm > 0.0 ? job.Template.Page.RowGapMm : 0.0);
+                : (job.Template.Page.Rows <= 1 && job.Template.Page.RowGapMm > 0.0 ? job.Template.Page.RowGapMm : (double?)null);
 
             var renderOptions = new RenderOptions
             {
@@ -90,14 +92,17 @@ namespace AutoLabel.Printing.Backends
                     widthMm,
                     heightMm));
 
-                // Explicit GAP 0 mm, 0 mm for continuous media; never guess positive gap when <= 0
-                WriteAsciiLine(ms, string.Format(
-                    CultureInfo.InvariantCulture,
-                    "GAP {0:0.##} mm, 0 mm",
-                    effectiveGapMm));
+                if (effectiveGapMm.HasValue)
+                {
+                    WriteAsciiLine(ms, string.Format(
+                        CultureInfo.InvariantCulture,
+                        "GAP {0:0.##} mm, 0 mm",
+                        effectiveGapMm.Value));
+                }
 
                 WriteAsciiLine(ms, "DIRECTION 1,0");
                 WriteAsciiLine(ms, "REFERENCE 0,0");
+                WriteAsciiLine(ms, "SET TEAR ON");
 
                 for (var r = 0; r < runs.Count; r++)
                 {

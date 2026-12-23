@@ -178,7 +178,7 @@ namespace AutoLabel.Rendering.Tests
                 Assert.Equal(0x80, specialChunk.RawBytes[0]);
             }
 
-            // 3) Gap media vs continuous media (RowGapMm <= 0 -> GAP 0 mm, 0 mm) vs GapMmOverride, plus PRINT n,1 run coalescing
+            // 3) Gap media vs default RowGapMm <= 0 (omit GAP to preserve printer sensor, align with Zebra) vs explicit GapMmOverride (0 or > 0), SET TEAR ON, plus PRINT n,1 run coalescing
             var expander = new BatchDataExpander();
             var gen = new TsplCommandGenerator(expander);
 
@@ -193,17 +193,24 @@ namespace AutoLabel.Rendering.Tests
             Assert.Contains("GAP 2.5 mm, 0 mm\r\n", asciiGap);
             Assert.Contains("DIRECTION 1,0\r\n", asciiGap);
             Assert.Contains("REFERENCE 0,0\r\n", asciiGap);
+            Assert.Contains("SET TEAR ON\r\n", asciiGap);
             Assert.Contains("CLS\r\n", asciiGap);
             Assert.Contains("BITMAP ", asciiGap);
             Assert.Contains("\r\nPRINT 5,1\r\n", asciiGap);
 
-            // Continuous paper (RowGapMm == 0) must emit GAP 0 mm, 0 mm (never guess positive gap)
-            var tplContinuous = CreateSampleTemplate(rowGapMm: 0);
-            var payloadCont = gen.GenerateFullFidelityJob(new PrintJobContext { Template = tplContinuous, Rows = rowsFixed5.Take(1).ToList(), TargetDpi = 203 }, 203, gapMmOverride: null);
-            Assert.Contains("GAP 0 mm, 0 mm\r\n", Encoding.ASCII.GetString(payloadCont));
+            // Default RowGapMm == 0 without GapMmOverride must NOT emit GAP (preserve printer's calibrated gap/mark sensor instead of forcing continuous mode)
+            var tplDefaultGap = CreateSampleTemplate(rowGapMm: 0);
+            var payloadDefault = gen.GenerateFullFidelityJob(new PrintJobContext { Template = tplDefaultGap, Rows = rowsFixed5.Take(1).ToList(), TargetDpi = 203 }, 203, gapMmOverride: null);
+            var asciiDefault = Encoding.ASCII.GetString(payloadDefault);
+            Assert.DoesNotContain("GAP ", asciiDefault);
+            Assert.Contains("SET TEAR ON\r\n", asciiDefault);
 
-            // Gap override takes precedence over template RowGapMm
-            var payloadOverride = gen.GenerateFullFidelityJob(new PrintJobContext { Template = tplContinuous, Rows = rowsFixed5.Take(1).ToList(), TargetDpi = 203 }, 203, gapMmOverride: 3.0);
+            // Explicit GapMmOverride == 0 emits GAP 0 mm, 0 mm for explicit continuous media
+            var payloadExplicitContinuous = gen.GenerateFullFidelityJob(new PrintJobContext { Template = tplDefaultGap, Rows = rowsFixed5.Take(1).ToList(), TargetDpi = 203 }, 203, gapMmOverride: 0.0);
+            Assert.Contains("GAP 0 mm, 0 mm\r\n", Encoding.ASCII.GetString(payloadExplicitContinuous));
+
+            // Positive Gap override takes precedence over template RowGapMm
+            var payloadOverride = gen.GenerateFullFidelityJob(new PrintJobContext { Template = tplDefaultGap, Rows = rowsFixed5.Take(1).ToList(), TargetDpi = 203 }, 203, gapMmOverride: 3.0);
             Assert.Contains("GAP 3 mm, 0 mm\r\n", Encoding.ASCII.GetString(payloadOverride));
 
             // Dynamic serial rows MUST break runs: 2 serials x 3 copies -> two CLS/PRINT 3,1 blocks
