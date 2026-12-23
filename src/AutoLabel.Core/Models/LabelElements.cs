@@ -17,7 +17,8 @@ namespace AutoLabel.Core.Models
     {
         Left = 0,
         Center = 1,
-        Right = 2
+        Right = 2,
+        Justify = 3
     }
 
     public enum TextVerticalAlignment
@@ -54,7 +55,14 @@ namespace AutoLabel.Core.Models
         QrCode = 8,
         DataMatrix = 9,
         Gs1DataMatrix = 10,
-        Pdf417 = 11
+        Pdf417 = 11,
+        Gs1QrCode = 12,
+        Aztec = 13,
+        Interleaved2Of5 = 14,
+        Code93 = 15,
+        Codabar = 16,
+        Msi = 17,
+        Plessey = 18
     }
 
     public enum QrStartMode
@@ -561,6 +569,9 @@ namespace AutoLabel.Core.Models
             GlobalDataSourceNameSnapshot = string.IsNullOrWhiteSpace(nameSnapshot) ? null : nameSnapshot
         };
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public SegmentStyleOverride? StyleOverride { get; set; }
+
         public DataSegment Clone() => new DataSegment
         {
             IsFieldReference = IsFieldReference,
@@ -571,7 +582,8 @@ namespace AutoLabel.Core.Models
             Transform = Transform?.Clone(),
             DataType = DataType?.Clone(),
             SerialRule = SerialRule?.Clone(),
-            HriVisible = HriVisible
+            HriVisible = HriVisible,
+            StyleOverride = StyleOverride?.Clone()
         };
     }
 
@@ -581,6 +593,7 @@ namespace AutoLabel.Core.Models
     [JsonDerivedType(typeof(ImageElement), "image")]
     [JsonDerivedType(typeof(LineElement), "line")]
     [JsonDerivedType(typeof(RectElement), "rect")]
+    [JsonDerivedType(typeof(TableElement), "table")]
     public abstract class LabelElement
     {
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
@@ -599,6 +612,19 @@ namespace AutoLabel.Core.Models
         /// <summary>REQ-DES-12 / ADR-0009: Optional owning layer ID. Null maps to the bottommost/default layer for v1-v10 compatibility.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? LayerId { get; set; }
+
+        /// <summary>REQ-DES-14 (T2.28): 9-point layout anchor on unrotated box. Default TopLeft omitted in JSON.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public ElementAnchorPoint AnchorPoint { get; set; } = ElementAnchorPoint.TopLeft;
+
+        /// <summary>REQ-DES-16 (T2.28): Optional arbitrary clockwise rotation angle in [0, 360). Omitted for orthogonal 0/90/180/270.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public double? RotationAngleDeg { get; set; }
+
+        [JsonIgnore]
+        public bool UsesCanvasInteractionV13Features =>
+            AnchorPoint != ElementAnchorPoint.TopLeft ||
+            RotationAngleDeg.HasValue;
     }
 
     public sealed class TextElement : LabelElement
@@ -700,6 +726,45 @@ namespace AutoLabel.Core.Models
             BorderDashStyle != ShapeDashStyle.Solid ||
             double.IsNaN(BorderCornerRadiusMm) || double.IsInfinity(BorderCornerRadiusMm) || Math.Abs(BorderCornerRadiusMm) > 1e-9 ||
             double.IsNaN(BorderPaddingMm) || double.IsInfinity(BorderPaddingMm) || Math.Abs(BorderPaddingMm) > 1e-9;
+
+        // T2.29 Typography v14 enhancements (REQ-DES-17/19/20, default omitted in JSON)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double FirstLineIndentMm { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double LeftIndentMm { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double RightIndentMm { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public double ParagraphSpacingMm { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public TextOverflowStrategy OverflowStrategy { get; set; } = TextOverflowStrategy.Error;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool IsVerticalText { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool RichTextEnabled { get; set; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ArcTextOptions? ArcText { get; set; }
+
+        /// <summary>True when this text element uses any T2.29 v14 capability (triggers schema v14).</summary>
+        [JsonIgnore]
+        public bool UsesTypographyV14Features =>
+            Alignment == TextAlignment.Justify ||
+            double.IsNaN(FirstLineIndentMm) || double.IsInfinity(FirstLineIndentMm) || Math.Abs(FirstLineIndentMm) > 1e-9 ||
+            double.IsNaN(LeftIndentMm) || double.IsInfinity(LeftIndentMm) || Math.Abs(LeftIndentMm) > 1e-9 ||
+            double.IsNaN(RightIndentMm) || double.IsInfinity(RightIndentMm) || Math.Abs(RightIndentMm) > 1e-9 ||
+            double.IsNaN(ParagraphSpacingMm) || double.IsInfinity(ParagraphSpacingMm) || Math.Abs(ParagraphSpacingMm) > 1e-9 ||
+            OverflowStrategy != TextOverflowStrategy.Error ||
+            IsVerticalText ||
+            RichTextEnabled ||
+            ArcText != null ||
+            (Segments != null && Segments.Exists(s => s?.StyleOverride != null && s.StyleOverride.HasAnyOverride));
     }
 
     public sealed class BarcodeElement : LabelElement
@@ -810,6 +875,98 @@ namespace AutoLabel.Core.Models
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public bool EanUpcExtendGuardBars { get; set; }
 
+        // T2.27 extended barcode options (ADR-0004; default values omitted from JSON so v1-v11 payloads stay unchanged)
+        private int? _aztecErrorCorrectionPercent;
+
+        [JsonIgnore]
+        public int AztecErrorCorrectionPercent
+        {
+            get => _aztecErrorCorrectionPercent ?? 23;
+            set => _aztecErrorCorrectionPercent = value == 23 ? (int?)null : value;
+        }
+
+        [JsonPropertyName("aztecErrorCorrectionPercent")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? AztecErrorCorrectionPercentSerialized
+        {
+            get => _aztecErrorCorrectionPercent;
+            set => _aztecErrorCorrectionPercent = value == 23 ? (int?)null : value;
+        }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public int? AztecLayers { get; set; }
+
+        private string? _codabarStartChar;
+
+        [JsonIgnore]
+        public char CodabarStartChar
+        {
+            get => string.IsNullOrEmpty(_codabarStartChar) ? 'A' : _codabarStartChar![0];
+            set
+            {
+                var upper = char.ToUpperInvariant(value);
+                _codabarStartChar = upper == 'A' ? null : upper.ToString();
+            }
+        }
+
+        [JsonPropertyName("codabarStartChar")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CodabarStartCharSerialized
+        {
+            get => _codabarStartChar;
+            set
+            {
+                if (string.IsNullOrEmpty(value))
+                {
+                    _codabarStartChar = null;
+                }
+                else
+                {
+                    var normalized = value!.Trim();
+                    _codabarStartChar = normalized.Length == 1 && char.ToUpperInvariant(normalized[0]) == 'A'
+                        ? null
+                        : normalized.ToUpperInvariant();
+                }
+            }
+        }
+
+        private string? _codabarStopChar;
+
+        [JsonIgnore]
+        public char CodabarStopChar
+        {
+            get => string.IsNullOrEmpty(_codabarStopChar) ? 'A' : _codabarStopChar![0];
+            set
+            {
+                var upper = char.ToUpperInvariant(value);
+                _codabarStopChar = upper == 'A' ? null : upper.ToString();
+            }
+        }
+
+        [JsonPropertyName("codabarStopChar")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CodabarStopCharSerialized
+        {
+            get => _codabarStopChar;
+            set
+            {
+                if (string.IsNullOrEmpty(value))
+                {
+                    _codabarStopChar = null;
+                }
+                else
+                {
+                    var normalized = value!.Trim();
+                    _codabarStopChar = normalized.Length == 1 && char.ToUpperInvariant(normalized[0]) == 'A'
+                        ? null
+                        : normalized.ToUpperInvariant();
+                }
+            }
+        }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool ItfIncludeCheckDigit { get; set; }
+
         // HRI extensions
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
         public BarcodeHriAlignment HriAlignment { get; set; } = BarcodeHriAlignment.Center;
@@ -869,9 +1026,20 @@ namespace AutoLabel.Core.Models
 
         public static bool Is2DSymbology(BarcodeSymbology symbology) =>
             symbology == BarcodeSymbology.QrCode ||
+            symbology == BarcodeSymbology.Gs1QrCode ||
+            symbology == BarcodeSymbology.Aztec ||
             symbology == BarcodeSymbology.DataMatrix ||
             symbology == BarcodeSymbology.Gs1DataMatrix ||
             symbology == BarcodeSymbology.Pdf417;
+
+        public static bool IsExtendedBarcodeSymbology(BarcodeSymbology symbology) =>
+            symbology == BarcodeSymbology.Gs1QrCode ||
+            symbology == BarcodeSymbology.Aztec ||
+            symbology == BarcodeSymbology.Interleaved2Of5 ||
+            symbology == BarcodeSymbology.Code93 ||
+            symbology == BarcodeSymbology.Codabar ||
+            symbology == BarcodeSymbology.Msi ||
+            symbology == BarcodeSymbology.Plessey;
 
         public static BarcodeTextEncoding GetDefaultNewTextEncoding(BarcodeSymbology symbology) =>
             Is2DSymbology(symbology) ? BarcodeTextEncoding.Iso8859_1 : BarcodeTextEncoding.Utf8;
@@ -887,7 +1055,9 @@ namespace AutoLabel.Core.Models
                 DataMatrixPrefix = symbology == BarcodeSymbology.Gs1DataMatrix
                     ? DataMatrixPrefixMode.Gs1Fnc1
                     : DataMatrixPrefixMode.None,
-                HriGs1Parentheses = symbology == BarcodeSymbology.Gs1_128 || symbology == BarcodeSymbology.Gs1DataMatrix
+                HriGs1Parentheses = symbology == BarcodeSymbology.Gs1_128 ||
+                    symbology == BarcodeSymbology.Gs1DataMatrix ||
+                    symbology == BarcodeSymbology.Gs1QrCode
             };
         }
 
@@ -936,6 +1106,16 @@ namespace AutoLabel.Core.Models
             double.IsNaN(BorderPaddingMm) || Math.Abs(BorderPaddingMm) > 1e-9 ||
             PrintMethod != BarcodePrintMethod.Raster1Bpp ||
             (Segments != null && Segments.Any(s => s != null && !s.HriVisible));
+
+        /// <summary>True when this barcode uses any T2.27 extended symbology or option (triggers schema v12 per ADR-0004).</summary>
+        [JsonIgnore]
+        public bool UsesExtendedBarcodeFeatures =>
+            IsExtendedBarcodeSymbology(Symbology) ||
+            AztecErrorCorrectionPercent != 23 ||
+            AztecLayers.HasValue ||
+            !string.IsNullOrEmpty(_codabarStartChar) ||
+            !string.IsNullOrEmpty(_codabarStopChar) ||
+            ItfIncludeCheckDigit;
     }
 
     public sealed class ImageElement : LabelElement

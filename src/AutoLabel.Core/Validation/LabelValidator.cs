@@ -371,6 +371,18 @@ namespace AutoLabel.Core.Validation
                 }
             }
 
+            // REQ-DES-13/14/15/16 (T2.28): groups, guides, anchors, and arbitrary rotation validation
+            foreach (var (elementId, message) in ElementGroupService.ValidateCanvasInteractionMetadata(template))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, message, elementId: elementId);
+            }
+
+            // REQ-DES-17/18/19/20 (T2.29): typography v14 and table validation
+            foreach (var (elementId, message) in TypographyV14Validator.ValidateTemplate(template))
+            {
+                result.Add(AutoLabelErrorCode.TemplateCorrupted, message, elementId: elementId);
+            }
+
             // REQ-DES-07: object-value references (missing / non-value target / self / cycles)
             foreach (var (elementId, message) in SegmentValueResolver.FindObjectReferenceIssues(template))
             {
@@ -658,6 +670,43 @@ namespace AutoLabel.Core.Validation
                     elementId: barcode.Id);
             }
 
+            // T2.27 extended barcode options validation (ADR-0004)
+            if (barcode.AztecErrorCorrectionPercent < 5 || barcode.AztecErrorCorrectionPercent > 95)
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"条码元素「{barcode.Id}」的 Aztec 纠错百分比必须在 5 到 95 之间。",
+                    elementId: barcode.Id);
+            }
+
+            if (barcode.AztecLayers.HasValue)
+            {
+                var layers = barcode.AztecLayers.Value;
+                if (layers == 0 || layers < -4 || layers > 32)
+                {
+                    result.Add(
+                        AutoLabelErrorCode.TemplateCorrupted,
+                        $"条码元素「{barcode.Id}」的 Aztec 层数必须为自动（null）、紧凑层（-4 到 -1）或标准层（1 到 32）。",
+                        elementId: barcode.Id);
+                }
+            }
+
+            if (!IsValidCodabarGuardChar(barcode.CodabarStartCharSerialized, barcode.CodabarStartChar))
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"条码元素「{barcode.Id}」的 Codabar 起始符仅支持 A、B、C、D。",
+                    elementId: barcode.Id);
+            }
+
+            if (!IsValidCodabarGuardChar(barcode.CodabarStopCharSerialized, barcode.CodabarStopChar))
+            {
+                result.Add(
+                    AutoLabelErrorCode.TemplateCorrupted,
+                    $"条码元素「{barcode.Id}」的 Codabar 终止符仅支持 A、B、C、D。",
+                    elementId: barcode.Id);
+            }
+
             if (barcode.Pdf417ErrorCorrectionLevel.HasValue && (barcode.Pdf417ErrorCorrectionLevel.Value < 0 || barcode.Pdf417ErrorCorrectionLevel.Value > 8))
             {
                 result.Add(
@@ -789,6 +838,16 @@ namespace AutoLabel.Core.Validation
                         elementId: barcode.Id);
                 }
             }
+        }
+
+        private static bool IsValidCodabarGuardChar(string? rawSerialized, char resolved)
+        {
+            if (rawSerialized != null && rawSerialized.Length != 1)
+            {
+                return false;
+            }
+            var c = char.ToUpperInvariant(resolved);
+            return c == 'A' || c == 'B' || c == 'C' || c == 'D';
         }
 
         private static void ValidateLineElementParameters(LineElement line, ValidationResult result)

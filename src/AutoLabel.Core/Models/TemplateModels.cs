@@ -39,8 +39,17 @@ namespace AutoLabel.Core.Models
         /// <summary>Schema version required by T2.23 label layers and conditional printing (ADR-0009).</summary>
         public const int LayersSchemaVersion = 11;
 
+        /// <summary>Schema version required by T2.27 extended ZXing.Net barcode symbologies and options (ADR-0004).</summary>
+        public const int ExtendedBarcodesSchemaVersion = 12;
+
+        /// <summary>Schema version required by T2.28 canvas interaction features (groups, 9-point anchor, guides, arbitrary rotation).</summary>
+        public const int CanvasInteractionSchemaVersion = 13;
+
+        /// <summary>Schema version required by T2.29 typography and table features (justify/indents/vertical text, TableElement, rich text, arc text).</summary>
+        public const int TypographyV14SchemaVersion = 14;
+
         /// <summary>Highest schema version this software can read; higher versions fail-closed.</summary>
-        public const int MaxSupportedSchemaVersion = LayersSchemaVersion;
+        public const int MaxSupportedSchemaVersion = TypographyV14SchemaVersion;
 
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
         public Guid TemplateId { get; set; } = Guid.NewGuid();
@@ -53,6 +62,10 @@ namespace AutoLabel.Core.Models
             if (template == null) return CurrentSchemaVersion;
 
             var requiredVersion = CurrentSchemaVersion;
+            if (ElementGroupService.UsesGroupOrGuideFeatures(template))
+            {
+                requiredVersion = Math.Max(requiredVersion, CanvasInteractionSchemaVersion);
+            }
             if (TemplateLayerResolver.UsesLayerFeatures(template))
             {
                 requiredVersion = Math.Max(requiredVersion, LayersSchemaVersion);
@@ -90,6 +103,12 @@ namespace AutoLabel.Core.Models
             {
                 foreach (var element in template.Elements)
                 {
+                    if (element == null) continue;
+                    if (element.UsesCanvasInteractionV13Features)
+                    {
+                        requiredVersion = Math.Max(requiredVersion, CanvasInteractionSchemaVersion);
+                    }
+
                     if (element is LineElement line && line.UsesDiagonalLineFeatures)
                     {
                         requiredVersion = Math.Max(requiredVersion, DiagonalLineSchemaVersion);
@@ -100,13 +119,29 @@ namespace AutoLabel.Core.Models
                         requiredVersion = Math.Max(requiredVersion, ShapeSchemaVersion);
                     }
 
-                    if (element is TextElement textEl && textEl.UsesTextFormattingP0Features)
+                    if (element is TableElement)
                     {
-                        requiredVersion = Math.Max(requiredVersion, TextFormattingP0SchemaVersion);
+                        requiredVersion = Math.Max(requiredVersion, TypographyV14SchemaVersion);
+                    }
+
+                    if (element is TextElement textEl)
+                    {
+                        if (textEl.UsesTypographyV14Features)
+                        {
+                            requiredVersion = Math.Max(requiredVersion, TypographyV14SchemaVersion);
+                        }
+                        if (textEl.UsesTextFormattingP0Features)
+                        {
+                            requiredVersion = Math.Max(requiredVersion, TextFormattingP0SchemaVersion);
+                        }
                     }
 
                     if (element is BarcodeElement bc)
                     {
+                        if (bc.UsesExtendedBarcodeFeatures)
+                        {
+                            requiredVersion = Math.Max(requiredVersion, ExtendedBarcodesSchemaVersion);
+                        }
                         if (bc.UsesBarcodeP2Features)
                         {
                             requiredVersion = Math.Max(requiredVersion, DataSourceP2SchemaVersion);
@@ -164,6 +199,14 @@ namespace AutoLabel.Core.Models
         /// <summary>REQ-DES-12 / ADR-0009: Ordered label layers (index 0 = bottommost). Omitted when null for v1-v10 compatibility.</summary>
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<LabelLayer>? Layers { get; set; }
+
+        /// <summary>REQ-DES-13 (T2.28): Optional element groups metadata. Omitted when null for v1-v12 compatibility.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<ElementGroup>? Groups { get; set; }
+
+        /// <summary>REQ-DES-15 (T2.28): Optional design-time canvas guides. Omitted when null for v1-v12 compatibility.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<CanvasGuide>? Guides { get; set; }
     }
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -328,9 +371,19 @@ namespace AutoLabel.Core.Models
 
     public sealed class TemplateField
     {
+        private string? _description;
+
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
         public string DisplayName { get; set; } = string.Empty;
         public FieldSourceType SourceType { get; set; } = FieldSourceType.ManualInput;
+
+        /// <summary>REQ-DES-04 / REQ-DES-06 (T2.26): optional data source description/remarks; whitespace-only values normalize to null.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? Description
+        {
+            get => _description;
+            set => _description = NormalizeDescription(value);
+        }
 
         // ManualInput (变量)
         public string? SdkFieldName { get; set; }
@@ -347,11 +400,17 @@ namespace AutoLabel.Core.Models
         // SerialNumber
         public SerialRule? SerialRule { get; set; }
 
+        public static string? NormalizeDescription(string? value)
+        {
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+
         public TemplateField Clone() => new TemplateField
         {
             Id = Id,
             DisplayName = DisplayName,
             SourceType = SourceType,
+            Description = Description,
             SdkFieldName = SdkFieldName,
             IsRequired = IsRequired,
             FixedLength = FixedLength,

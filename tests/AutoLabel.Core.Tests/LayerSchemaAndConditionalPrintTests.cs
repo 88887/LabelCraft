@@ -90,9 +90,9 @@ namespace AutoLabel.Core.Tests
         public async Task TC_LYR_02_EnablingAnyLayerFeature_BumpsToSchemaV11_AndMatchesVersion011()
         {
             Assert.Equal(11, TemplateManifest.LayersSchemaVersion);
-            Assert.Equal(11, TemplateManifest.MaxSupportedSchemaVersion);
+            Assert.Equal(TemplateManifest.TypographyV14SchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
             var versionSnap = AppVersionInfo.GetSnapshot();
-            Assert.StartsWith("0.11.", versionSnap.ShortTag, StringComparison.Ordinal);
+            Assert.StartsWith($"0.{TemplateManifest.MaxSupportedSchemaVersion}.", versionSnap.ShortTag, StringComparison.Ordinal);
 
             // 1. Multiple layers
             var multi = CreateBaseTemplate();
@@ -251,10 +251,11 @@ namespace AutoLabel.Core.Tests
                 using (var fs = new FileStream(tmpPath, FileMode.Create))
                 using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
                 {
+                    var futureVer = TemplateManifest.MaxSupportedSchemaVersion + 1;
                     using (var w = new StreamWriter(zip.CreateEntry("manifest.json").Open(), utf8NoBom))
-                        await w.WriteAsync("{\"schemaVersion\":12}");
+                        await w.WriteAsync($"{{\"schemaVersion\":{futureVer}}}");
                     using (var w = new StreamWriter(zip.CreateEntry("template.json").Open(), utf8NoBom))
-                        await w.WriteAsync("{\"schemaVersion\":12,\"name\":\"Future\",\"page\":{},\"calibrationOffset\":{},\"fields\":[],\"elements\":[]}");
+                        await w.WriteAsync($"{{\"schemaVersion\":{futureVer},\"name\":\"Future\",\"page\":{{}},\"calibrationOffset\":{{}},\"fields\":[],\"elements\":[]}}");
                 }
 
                 var repo = new AlblTemplateRepository();

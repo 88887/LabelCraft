@@ -19,12 +19,11 @@ namespace AutoLabel.Core.Tests
         [Fact]
         public async Task TC_TXT_01_OnDemandSchemaV10_ZeroDriftForLegacy_AndFourPartVersionGuard()
         {
-            // 1. Four-part version guard (REQ-VER-01: 0.11.0.0)
+            // 1. Four-part version guard (REQ-VER-01: 0.13.0.0)
             var snap = AppVersionInfo.GetSnapshot();
-            Assert.Equal(TemplateManifest.LayersSchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
-            Assert.Equal(11, TemplateManifest.MaxSupportedSchemaVersion);
-            Assert.Equal("0.11.0.0", snap.ShortTag);
-            Assert.Equal(11, snap.TemplateSchemaVersion);
+            Assert.Equal(TemplateManifest.TypographyV14SchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
+            Assert.Equal(TemplateManifest.MaxSupportedSchemaVersion, snap.TemplateSchemaVersion);
+            Assert.Equal($"0.{TemplateManifest.MaxSupportedSchemaVersion}.0.0", snap.ShortTag);
 
             var tempDir = Path.Combine(Path.GetTempPath(), "AutoLabel_TXT01_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempDir);

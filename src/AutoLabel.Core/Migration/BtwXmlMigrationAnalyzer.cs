@@ -1086,17 +1086,28 @@ namespace AutoLabel.Core.Migration
                 s.IndexOf("GS1 Data Matrix", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Gs1DataMatrix;
             if (s.IndexOf("Data Matrix", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 s.IndexOf("DataMatrix", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.DataMatrix;
+            if (s.IndexOf("GS1 QR", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                s.IndexOf("GS1-QR", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Gs1QrCode;
             if (s.IndexOf("QR", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.QrCode;
+            if (s.IndexOf("Aztec", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Aztec;
             if (s.IndexOf("PDF417", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Pdf417;
             if (s.IndexOf("GS1-128", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 s.IndexOf("EAN-128", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Gs1_128;
+            if (s.IndexOf("Code 93", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                s.IndexOf("Code93", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Code93;
             if (s.IndexOf("Code 39", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 s.IndexOf("Code39", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Code39;
+            if (s.IndexOf("Codabar", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Codabar;
+            if (s.IndexOf("MSI", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Msi;
+            if (s.IndexOf("Plessey", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Plessey;
             if (s.IndexOf("EAN-13", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Ean13;
             if (s.IndexOf("EAN-8", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Ean8;
             if (s.IndexOf("UPC-A", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.UpcA;
             if (s.IndexOf("UPC-E", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.UpcE;
             if (s.IndexOf("ITF-14", StringComparison.OrdinalIgnoreCase) >= 0) return BarcodeSymbology.Itf14;
+            if (s.IndexOf("Interleaved 2-of-5", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                s.IndexOf("Interleaved 2 of 5", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                string.Equals(s, "ITF", StringComparison.OrdinalIgnoreCase)) return BarcodeSymbology.Interleaved2Of5;
             return BarcodeSymbology.Code128;
         }
 

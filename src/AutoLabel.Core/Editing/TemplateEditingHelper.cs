@@ -54,7 +54,7 @@ namespace AutoLabel.Core.Editing
         };
 
         private static readonly HashSet<string> PatchAllowedProperties = new HashSet<string>(
-            new[] { "name", "page", "calibrationOffset", "layers", "upsertLayers", "removeLayerIds", "upsertFields", "removeFieldIds", "upsertElements", "patchElements", "removeElementIds" },
+            new[] { "name", "page", "calibrationOffset", "layers", "upsertLayers", "removeLayerIds", "groups", "guides", "upsertFields", "removeFieldIds", "upsertElements", "patchElements", "removeElementIds" },
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> PatchPageAllowedProperties = new HashSet<string>(
@@ -66,7 +66,7 @@ namespace AutoLabel.Core.Editing
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> CommonElementPatchProperties = new HashSet<string>(
-            new[] { "id", "name", "xMm", "yMm", "widthMm", "heightMm", "zIndex", "rotation", "layerId" },
+            new[] { "id", "name", "xMm", "yMm", "widthMm", "heightMm", "zIndex", "rotation", "rotationAngleDeg", "anchorPoint", "layerId" },
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> TextElementPatchProperties = new HashSet<string>(
@@ -75,12 +75,14 @@ namespace AutoLabel.Core.Editing
                 "fontFamily", "fontSizePt", "isBold", "isItalic", "alignment", "lineSpacing", "wordWrap", "text", "segments",
                 "isUnderline", "isStrikethrough", "fontScaleXPercent", "letterSpacingMm", "invertColors",
                 "verticalAlignment", "autoFitMode", "autoFitMinFontSizePt", "autoFitMinScaleXPercent",
-                "borderEnabled", "borderWidthMm", "borderDashStyle", "borderCornerRadiusMm", "borderPaddingMm"
+                "borderEnabled", "borderWidthMm", "borderDashStyle", "borderCornerRadiusMm", "borderPaddingMm",
+                "firstLineIndentMm", "leftIndentMm", "rightIndentMm", "paragraphSpacingMm", "overflowStrategy",
+                "isVerticalText", "richTextEnabled", "arcText"
             }),
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> BarcodeElementPatchProperties = new HashSet<string>(
-            CommonElementPatchProperties.Concat(new[] { "symbology", "showHumanReadableText", "hriPosition", "hriFontSizePt", "hriFontFamily", "xDimensionMm", "wideToNarrowRatio", "qrErrorCorrection", "textEncoding", "text", "segments" }),
+            CommonElementPatchProperties.Concat(new[] { "symbology", "showHumanReadableText", "hriPosition", "hriFontSizePt", "hriFontFamily", "xDimensionMm", "wideToNarrowRatio", "qrErrorCorrection", "textEncoding", "aztecErrorCorrectionPercent", "aztecLayers", "codabarStartChar", "codabarStopChar", "itfIncludeCheckDigit", "text", "segments" }),
             StringComparer.Ordinal);
 
         private static readonly HashSet<string> LineElementPatchProperties = new HashSet<string>(
@@ -416,6 +418,58 @@ namespace AutoLabel.Core.Editing
                 touched = true;
             }
 
+            if (TryGetPropertyCaseInsensitive(patch, "groups", out var groupsProp))
+            {
+                if (groupsProp.ValueKind == JsonValueKind.Null)
+                {
+                    target.Groups = null;
+                }
+                else if (groupsProp.ValueKind == JsonValueKind.Array)
+                {
+                    List<ElementGroup>? parsedGroups;
+                    try
+                    {
+                        parsedGroups = JsonSerializer.Deserialize<List<ElementGroup>>(groupsProp.GetRawText(), jsonOpts);
+                    }
+                    catch (JsonException ex)
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"patch.groups 包含未知属性或非法字段类型（{ex.Path}）。");
+                    }
+                    target.Groups = parsedGroups != null && parsedGroups.Count > 0 ? parsedGroups : null;
+                }
+                else
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.groups 必须为数组或 null。");
+                }
+                touched = true;
+            }
+
+            if (TryGetPropertyCaseInsensitive(patch, "guides", out var guidesProp))
+            {
+                if (guidesProp.ValueKind == JsonValueKind.Null)
+                {
+                    target.Guides = null;
+                }
+                else if (guidesProp.ValueKind == JsonValueKind.Array)
+                {
+                    List<CanvasGuide>? parsedGuides;
+                    try
+                    {
+                        parsedGuides = JsonSerializer.Deserialize<List<CanvasGuide>>(guidesProp.GetRawText(), jsonOpts);
+                    }
+                    catch (JsonException ex)
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"patch.guides 包含未知属性或非法字段类型（{ex.Path}）。");
+                    }
+                    target.Guides = parsedGuides != null && parsedGuides.Count > 0 ? parsedGuides : null;
+                }
+                else
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, "patch.guides 必须为数组或 null。");
+                }
+                touched = true;
+            }
+
             if (TryGetPropertyCaseInsensitive(patch, "removeFieldIds", out var remFieldsProp))
             {
                 var ids = DeserializeStringList(remFieldsProp, "patch.removeFieldIds");
@@ -703,7 +757,34 @@ namespace AutoLabel.Core.Editing
             if (TryGetDouble(patch, "widthMm", out var w)) el.WidthMm = w;
             if (TryGetDouble(patch, "heightMm", out var h)) el.HeightMm = h;
             if (TryGetInt(patch, "zIndex", out var z)) el.ZIndex = z;
-            if (TryGetEnum<RotationDegrees>(patch, "rotation", out var rot)) el.Rotation = rot;
+            if (TryGetEnum<RotationDegrees>(patch, "rotation", out var rot))
+            {
+                el.Rotation = rot;
+                el.RotationAngleDeg = null;
+            }
+            if (TryGetPropertyCaseInsensitive(patch, "rotationAngleDeg", out var rotDegProp))
+            {
+                if (rotDegProp.ValueKind == JsonValueKind.Null)
+                {
+                    el.RotationAngleDeg = null;
+                }
+                else if (rotDegProp.ValueKind == JsonValueKind.Number && rotDegProp.TryGetDouble(out var deg))
+                {
+                    if (!CanvasGeometryHelper.IsFinite(deg) || deg < 0.0 || deg >= 360.0)
+                    {
+                        throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"元素 {el.Id} 的 rotationAngleDeg 必须在 [0, 360) 范围内。");
+                    }
+                    CanvasGeometryHelper.SetRotationAngle(el, deg);
+                }
+                else
+                {
+                    throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"元素 {el.Id} 的 rotationAngleDeg 必须为数字或 null。");
+                }
+            }
+            if (TryGetEnum<ElementAnchorPoint>(patch, "anchorPoint", out var anchor))
+            {
+                el.AnchorPoint = anchor;
+            }
             if (TryGetPropertyCaseInsensitive(patch, "layerId", out var layerIdProp))
             {
                 if (layerIdProp.ValueKind == JsonValueKind.Null)
@@ -764,6 +845,25 @@ namespace AutoLabel.Core.Editing
                     if (TryGetNullableDouble(patch, "wideToNarrowRatio", out var ratio)) bcEl.WideToNarrowRatio = ratio;
                     if (TryGetEnum<QrErrorCorrectionLevel>(patch, "qrErrorCorrection", out var qrEc)) bcEl.QrErrorCorrection = qrEc;
                     if (TryGetEnum<BarcodeTextEncoding>(patch, "textEncoding", out var enc)) bcEl.TextEncoding = enc;
+                    if (TryGetInt(patch, "aztecErrorCorrectionPercent", out var azEc)) bcEl.AztecErrorCorrectionPercent = azEc;
+                    if (TryGetPropertyCaseInsensitive(patch, "aztecLayers", out var azLayersProp))
+                    {
+                        if (azLayersProp.ValueKind == JsonValueKind.Null)
+                        {
+                            bcEl.AztecLayers = null;
+                        }
+                        else if (azLayersProp.ValueKind == JsonValueKind.Number && azLayersProp.TryGetInt32(out var azLayers))
+                        {
+                            bcEl.AztecLayers = azLayers;
+                        }
+                        else
+                        {
+                            throw new AutoLabelException(AutoLabelErrorCode.InvalidArgument, $"元素 {el.Id} 的 aztecLayers 必须为整数或 null。", elementId: el.Id);
+                        }
+                    }
+                    if (TryGetString(patch, "codabarStartChar", out var cbStart)) bcEl.CodabarStartCharSerialized = cbStart;
+                    if (TryGetString(patch, "codabarStopChar", out var cbStop)) bcEl.CodabarStopCharSerialized = cbStop;
+                    if (TryGetBool(patch, "itfIncludeCheckDigit", out var itfCheck)) bcEl.ItfIncludeCheckDigit = itfCheck;
                     if (TryGetString(patch, "text", out var bcLiteral))
                     {
                         bcEl.Segments = new List<DataSegment> { DataSegment.Fixed(bcLiteral) };
