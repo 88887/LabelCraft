@@ -9,7 +9,7 @@
 - 无 UI 进程内调用前提（本机须安装目标 Windows 打印机驱动及模板所用字体）。
 
 ## 2. 接口说明与调用示例
-- `GetTemplateFieldsAsync(templatePath)`：逐个列出模板全部字段的原名称（`DisplayName`）、`SdkFieldName`、来源类型（`SourceType`，底层兼容 `CurrentDate`/`CurrentTime`/`SerialNumber`/`ManualInput`）、必填、固定长度及配置默认值（`DefaultValue`，同名 SDK 字段亦逐个返回）。
+- `GetTemplateFieldsAsync(templatePath)`：逐个列出模板全部字段的原名称（`DisplayName`）、可选描述（`Description`，`T2.26` 新增，纯空白归一化为 `null`）、`SdkFieldName`、来源类型（`SourceType`，底层兼容 `CurrentDate`/`CurrentTime`/`SerialNumber`/`ManualInput`）、必填、固定长度、配置默认值（`DefaultValue`，同名 SDK 字段亦逐个返回）及 `IsGlobal`。
 - `PrintAsync(request, onLabelBatchResolved)`：传值打印、大批量（如 10 万张为待验证目标）分批回调读取每张实际字段值与跨午夜日期/时间。
 - `RenderPreviewAsync(request)`（`T3.5` / `REQ-SDK-05`）：无 UI、无目标打印机驱动依赖的单张 PNG 预览与缩略图生成接口；支持 `Dpi`（默认 203）、`MaxWidthPx`/`MaxHeightPx` 等比缩小（不放大）、`Use1bpp`（`false` 彩色预览 / `true` 纯黑白二值）、`StrictValidation`（默认 `true` 与打印口径一致；`false` 对缺失必填或文本/条码溢出等可渲染问题继续出图并记录 `ValidationErrors`，硬错误仍阻断）。只读加载，绝不写回模板、上次手工输入或流水号进度。
 
@@ -59,3 +59,9 @@
 
 - **零破坏双目标兼容**：`AutoLabel.Sdk`（`.NET Framework 4.7.2` x86/x64 与 `.NET 10`）无新增破坏性公共 API 变更。调用 `RenderPreviewAsync` 与 `PrintAsync` 时，自动遵循模板的层叠放顺序、`Never`（预印跳过）与 `Conditional`（按传入 `FieldValues` 逐张评估 `PrintWhen` 规则）语义；`IsVisible` 与 `DesignOpacity` 仅作用于桌面设计画布，不影响 SDK 预览与打印输出。
 - **校验与只读红线**：不打印层或条件为假层内的缺失字体与元素溢出不阻断 SDK 预览/打印；非法层定义或无效 `PrintWhen` 规则在加载与校验阶段 fail-closed 返回稳定脱敏 `AutoLabelErrorCode`（如 `TemplateCorrupted`），SDK 仍保持只读不写回模板运行态。
+
+## 8. 扩展条码码制与 Schema v12（`T2.27` 草稿，待实机扫码补验）
+
+- **19 种支持码制**：在原有 12 种基线码制基础上新增 7 种 `ZXing.Net` 开箱码制：`Gs1QrCode`、`Aztec`、`Interleaved2Of5`、`Code93`、`Codabar`、`Msi`、`Plessey`；SDK 无 UI 进程内在 `.NET Framework 4.7.2`（x86 与 x64）及 `.NET 10` 下均可直接渲染与预览。
+- **兼容与按需升版**：仅当模板使用上述 7 种新码制或新增专属属性（`AztecErrorCorrectionPercent` / `AztecLayers` / `CodabarStartChar` / `CodabarStopChar` / `ItfIncludeCheckDigit`）时，保存按需升至 **Schema v12**（软件版本 `0.12.0.0`）；既有 v1～v11 模板零漂移，v13+ 模板 fail-closed 返回 `TemplateVersionUnsupported`。
+- **待验证范围**：物理热敏打印机实打与实体扫码枪逐码实测待现场补验，正式交付前须完成实机验证。

@@ -23,7 +23,7 @@
    - 包含 `dataSources`（复用 `TemplateField` 规则字段，支持 `ManualInput` / `CurrentDate` / `CurrentTime` / `SerialNumber`）与 `runtimeState`（`lastManualValues`、`serialProgressMap`）。
 
 2. **跨进程锁与原子写入**：
-   - 复用 `CrossProcessTemplateLockProvider` 同款协议（进程内 FIFO 锁 + `Global\/Local\` 命名 Mutex + 同目录 `<store>.lock` 独占文件锁 + 同目录临时文件刷盘原子替换）。
+   - 复用 `CrossProcessTemplateLockProvider` 同款协议（进程内 FIFO 锁 + `Global\/Local\` 命名 Mutex + `%LocalAppData%\AutoLabel\locks\<路径SHA256>.lock` 独占文件锁 + 同目录临时文件刷盘原子替换）。
    - **固定锁序防死锁**：凡同时访问 `.albl` 模板与全局数据源库的路径（如 `PrintPipeline`、`AutoLabelClient`），必须严格遵循 **先模板锁 → 后全局库锁** 的顺序获取锁，按逆序释放。
    - **两文件落盘失败边界**：模板 `runtime-state.json` 与 `global-data-sources.json` 为两个独立文件的原子替换，不构成跨文件分布式事务。打印提交前若模板本地流水号落盘成功而全局库落盘失败，必须中止打印（不提交队列）并返回 `SERIAL_STATE_WRITE_FAILED`（已落盘进度按红线不自动回退），由操作员核对进度后重试；若仅涉及其中一侧进度，则只写对应一侧文件。
 

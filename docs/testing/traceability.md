@@ -11,8 +11,8 @@
 | **REQ-SHL-03** | 内嵌预览 | UI-02 | T2.23 | TC-SHL-01、TC-SHL-02 | 自动化通过 |
 | **REQ-SHL-04** | Shell 缩略图 | — | T2.23 | TC-SHL-05、TC-SHL-06、TC-SHL-07 | 自动化通过（MinGW x64）；Win10/11 Explorer 与 MSVC 待验 |
 | **REQ-SHL-05** | 扁平品牌图标 | UI-01、UI-02 | T2.23 | TC-SHL-08 | 资源自动化通过；Win10/11 多 DPI 实窗待验 |
-| **REQ-MIG-02** | 导出 BarTender 静态底图 | UI-02 | T4.4 | TC-MIG-01、TC-MIG-02、TC-MIG-03、TC-MIG-04、TC-MIG-05 | 未执行 |
-| **REQ-MCP-07** | MCP 导出 BarTender | — | T4.4 | TC-MCP-16、TC-MCP-17 | 未执行 |
+| **REQ-MIG-02** | 纯托管导出原生可编辑 BarTender `.btw`（T4.4-RC1） | UI-02 | T4.4-RC1 | TC-MIG-01～TC-MIG-10 | 未执行 |
+| **REQ-MCP-07** | MCP 导出原生 BarTender `.btw`（T4.4-RC1） | — | T4.4-RC1 | TC-MCP-16、TC-MCP-17 | 未执行 |
 | **REQ-BRAND-01** | 智能标签应用图标 | UI-01、UI-02 及共用窗口 | T2.10 | `TC-BRAND-01`、`TC-BRAND-02`、`TC-BRAND-03` | 资源通过，Win11 100% 已查，Win10 与其他缩放待验证 |
 | **REQ-AI-01** | 设计模式助手三栏与日常只读 | UI-02, UI-10 | T2.12 | TC-AI-01 | 未执行 |
 | **REQ-AI-02** | 候选校验、人工应用、撤销与修正 | UI-02, UI-10 | T2.12, T2.22 | TC-AI-02, TC-AI-03, `TC-TXT-08` | 未执行 |
@@ -542,8 +542,8 @@ T2.23-f 汇总全部案例与回归；各案例反向对应以上需求和任务
 
 | 需求 | 任务 | 案例（每项反查同一行需求） |
 | --- | --- | --- |
-| REQ-MIG-02 | T4.4-a、T4.4-b | TC-MIG-01、TC-MIG-02、TC-MIG-03、TC-MIG-04、TC-MIG-05 |
-| REQ-MCP-07 | T4.4-c | TC-MCP-16、TC-MCP-17 |
+| REQ-MIG-02 | T4.4-RC1-a/b/c/d/e | TC-MIG-01～TC-MIG-10 |
+| REQ-MCP-07 | T4.4-RC1-d/e | TC-MCP-16、TC-MCP-17 |
 
 ### T2.24 标签层双向追溯（未执行）
 
@@ -564,5 +564,35 @@ T2.23-f 汇总全部案例与回归；各案例反向对应以上需求和任务
 | `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-13` | 未执行：Win10/11 实窗待补验 |
 | `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-14` | 未执行：物理设备待补验 |
 | `REQ-DES-12` | [T2.24](../governance/task-plan.md#t2-24) | `TC-LYR-15` | 未执行：旧版二进制待补验 |
+| `REQ-DES-12` | [T2.24-RC1](../governance/task-plan.md#t2-24-rc1) | `TC-LYR-16` | 自动化通过（见 exec-2026-12-23-t2-24-rc1） |
+| `REQ-DES-12` | [T2.24-RC1](../governance/task-plan.md#t2-24-rc1) | `TC-LYR-17` | 自动化通过（见 exec-2026-12-23-t2-24-rc1） |
 
 关联需求：`REQ-FILE-01`、`REQ-FILE-04`、`REQ-VER-01`、`REQ-DES-03`、`REQ-DES-07`、`REQ-VAL-02`、`REQ-VAL-03`、`REQ-SDK-01`、`REQ-SDK-05`、`REQ-MCP-01`、`REQ-MCP-02`、`REQ-AI-02`、`REQ-MIG-01`、`REQ-ACC-01`；具体验收见上述案例及 ADR-0009。
+
+### T2.25 顶栏工具与帮助菜单追溯（自动化通过，实窗与整体测试待补验）
+
+| 需求与页面 | 任务 | 案例 |
+| --- | --- | --- |
+| REQ-AUTH-01/02、REQ-FILE-03、REQ-MIG-01、REQ-MCP-05、REQ-AI-01、REQ-SHL-01、REQ-VER-01；UI-02、UI-01、UI-11 | T2.25 | TC-UI-23、24、35、36、55、59、60、61；TC-E2E-01/02 回归 |
+
+
+### T2.26 双向追溯（待实现、待执行）
+
+| 需求 | 任务 | 测试案例 |
+| --- | --- | --- |
+| REQ-DES-04、REQ-DES-06：描述、兼容与名称 | T2.26-a、b | TC-DS-27～30、TC-GDS-11 |
+| REQ-SDK-03：字段描述查询 | T2.26-c | TC-GDS-12 |
+
+反向：TC-DS-27～30、TC-GDS-11 对应 REQ-DES-04/06；TC-GDS-12 对应 REQ-SDK-03。
+
+
+### T2.27 条码扩展追溯（待执行）
+
+| 案例 | 需求 | 任务 / 页面 |
+| --- | --- | --- |
+| TC-BC-21 | REQ-DES-02、REQ-VAL-02 | T2.27-b |
+| TC-BC-22 | REQ-DES-02、REQ-DES-04、REQ-VAL-02 | T2.27-b/c |
+| TC-BC-23 | REQ-VER-01、REQ-VAL-02 | T2.27-b |
+| TC-BC-24 | REQ-ACC-01、REQ-VAL-03、REQ-SDK-01 | T2.27-c |
+| TC-BC-25 | REQ-DES-02、REQ-DES-03、REQ-DES-04 | T2.27-d / UI-08 |
+| TC-BC-26 | REQ-MCP-01、REQ-SDK-01、REQ-SDK-03 | T2.27-d/e |

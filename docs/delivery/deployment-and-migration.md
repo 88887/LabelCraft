@@ -64,19 +64,21 @@
 - **部署产物与零外部依赖**：`AutoLabel.ShellExt.dll`（原生 C++ x64 COM DLL，仅依赖 Windows 系统 DLL，无 VC++/MinGW 运行时依赖）随 `AutoLabel.Desktop.exe` 放置于同一目录即可离线内网部署。
 - **免管理员注册与迁移路径修复**：支持在软件「文件」菜单点击「注册/修复 .albl 文件关联」或通过命令行 `AutoLabel.Desktop.exe --register-shell` 写入 `HKCU\Software\Classes`（仅当前用户，无需 UAC 提权）；卸载或移动目录前可执行 `--unregister-shell` 或在菜单点击「取消 .albl 文件关联」（若 `explorer.exe` 占用旧版 DLL，注销后重新登录或重启资源管理器即可释放）。
 - **待验证范围**：Windows 10/11 真实资源管理器双击唤起、大图标缩略图展示、刷新缓存、损坏/旧模板回退默认图标及 MSVC 工具链编译验证待实机补验。
-## 7. `.albl` 导出 BarTender `.btw` 部署与种子资产边界（T4.4 草稿，待冷机与 10.1 实机验证）
+## 7. `.albl` 导出 BarTender `.btw` 部署与兼容边界（T4.4-RC1 草稿，待 10.1 独立低版本与 Win10/11 实窗补验）
 
-- **运行依赖**：`.albl` → `.btw` 导出（桌面端「另存为」与 MCP `export_albl_to_bartender` 工具）依赖本机已安装并授权的 **BarTender 2016 Automation/Enterprise Automation**（通过独立子进程调用 ActiveX COM，在工作区外隔离临时目录执行并在结束后清理，严格遵循不干预用户既有 `bartend.exe` 进程边界）。
-- **单图种子模板（`BarTenderPictureSeed.btw`）部署**：
-  - 因 BarTender 官方 SDK/COM 不支持从零新建设计对象且项目严禁打包第三方版权 `.btw` 样本，现场启用 `.btw` 导出前需在 BarTender 2016 中新建一张空白标签、放置 **1 个图片对象**（仅此 1 个对象）并保存为 `BarTenderPictureSeed.btw`，放置于以下任一位置：
-    1. 程序运行目录下的 `Assets\BarTenderPictureSeed.btw`；
-    2. 当前用户配置目录 `%LocalAppData%\AutoLabel\BarTenderPictureSeed.btw`；
-    3. 或通过环境变量 `AUTOLABEL_BARTENDER_SEED_BTW` 显式指定绝对路径。
-  - 无 BarTender 2016 环境或缺少合法单图种子时，导出操作 fail-closed 返回脱敏错误码，不输出伪造 `.btw`，不影响常规 `.albl` 设计、打印与 SDK 运行。
-- **待验证范围**：未安装 BarTender 的干净冷机实测、BarTender 10.1 独立低版本环境实机打开及 Windows 10/11 交互实窗验证尚未执行。
+- **零外部运行依赖**：自 T4.4-RC1 起，`.albl` → `.btw` 导出（桌面端「另存为」与 MCP `export_albl_to_bartender` 工具）由 `AutoLabel.Core` 内置纯托管 MFC `CArchive` 序列化器离线完成，**不再依赖本机安装 BarTender 2016，也不再需要现场部署 `BarTenderPictureSeed.btw` 外部种子模板**。
+- **格式与兼容边界**：
+  - 统一输出 **BarTender 10.1 兼容格式（`ArchiveVersion = 88634`）**，支持在 BarTender 中直接打开并编辑原生文字、一维/二维码（Code 128、Code 39、EAN-13、QR、DataMatrix）、矩形、直线与图片图层；内置纯净原语资源（`NativeBtwPrimitives10_1.bin`）已剥离个人作者名与本地打印机路径，不引用任何第三方存量 `.btw` 样本。
+  - 保留 `targetVersion`（`2016R1` / `10.1`）输入兼容，但对外明确区分请求兼容目标与实际输出格式（`10.1`）；暂不支持的高级特性通过 `warnings` 按对象明确提示。
+- **待验证范围**：BarTender 10.1 独立低版本实机打开、其他 2016+ 版本实机打开、无 BarTender 纯净冷机实机与 Windows 10/11 交互实窗验证待补验。
 
 ## Schema v11（`0.11.0.0`）标签层升级与迁移兼容说明
 
 - **按需升版与向下兼容**：版本 `0.11.0.0` 将最大支持 `.albl` 格式版本提升至 **Schema `v11`**。打开并重新保存未启用多层、非默认层属性或显式 `layerId` 的 `v1`~`v10` 旧模板时，继续保持原有 `v1`~`v10` 版本且不强行写出 `layers` 字段；启用标签层或条件打印特性的模板将按需写入 `v11`，旧版软件（上限 `< 11`）打开 `v11` 时将 fail-closed 返回 `TemplateVersionUnsupported`。
 - **BarTender `.btw` XML 只读层迁移**：`BtwXmlMigrationAnalyzer` 支持从 BTXML 只读提取 `<Layers>/<Layer>` 结构、对象归属与顺序，遇不支持的条件脚本自动安全降级为「始终打印」并登记 `LayerPrintConditionUnsupported` 风险项供人工复核；原始 `.btw`/`.xml` 样本保持只读不变。
 - **待验证范围**：Windows 10/11 四档 DPI 实窗（`TC-LYR-13`）、物理 GDI/ZPL/TSPL 打印机实打（`TC-LYR-14`）及旧版二进制打开 `v11` 拒绝验证（`TC-LYR-15`）待补验。
+
+### T2.26 数据源描述（`TemplateField.Description`）兼容边界（草稿，待旧版二进制与实窗补验）
+
+- **不触发 `.albl` 升版与旧版混用边界**：数据源「描述」为可选纯备注元数据（纯空白归一化为 `null` 并省略 JSON 属性），填写描述**不提升 `.albl` `SchemaVersion`**，旧版软件默认忽略未知 `description` 字段可正常打开并打印；但若使用旧版软件重新保存该模板，新添加的 `description` 备注字段会被丢弃（不影响打印内容、校验与流水号进度）。
+- **待验证范围**：旧版真实二进制打开与重存实测（`TC-DS-28`）及 Windows 10/11 实窗悬停与输入大写观感（`TC-DS-29`/`TC-DS-30`）待补验。

@@ -2,6 +2,14 @@
 
 > 当前水位以 [status-now.md](status-now.md) 为准。本文件采用**追加记录原则**，不改写历史状态与证据；任务范围内适用案例未执行或未通过，不得标为已完成。
 
+## 2026-12-22 — 波次 0–3 对标 BarTender 补齐（T2.8-P2/T2.26/T2.8-RC1 收口 + T2.28/T2.29/T2.30，Schema v14 / `0.14.0.0`）：全量自动化与虚拟打印机验证通过、Terra 全部终审通过（实窗与物理机待验）
+
+- **波次 0**：外部编译阻塞解除，修复 `BarcodeHriFormatter.cs` 分段 HRI fail-closed 缺陷后，`T2.8-RC1`、`T2.26`（R4）、`T2.8-P2`（R5）全部获 Codex 6.1 Terra（Medium）终审通过；新增并跑通虚拟打印机全链路验证 `VirtualPrinterEndToEndVerificationTests`（真实 Windows 虚拟打印机驱动探测 + GDI `PreviewPrintController` 零弹窗 2 排渲染 + ZPL/TSPL 虚拟捕获 + 流水号先原子落盘队列失败不回退）。证据：[exec-2026-12-22-wave0-virtual-printer.md](../testing/executions/exec-2026-12-22-wave0-virtual-printer.md)。
+- **波次 1（`T2.28` · Schema v13）**：实现对象编组/取消编组、9 宫格动态锚点、设计态参考线与吸附、同类型格式刷、Z-Order 叠放顺序、右键菜单、任意角度旋转（非正交角自动 ZPL 光栅回退）；修复 Terra R1 指出的 `SetRotationAngle` 舍入边界缺陷并获 Terra R2 终审通过。
+- **波次 2（`T2.29` · Schema v14 / `0.14.0.0`）**：实现段落两端对齐/缩进/段距/`Error`/`Clip`/`Ellipsis` 溢出策略、真正东亚竖排、表格/布局网格对象（行列合并、边框/反白、单元格数据源绑定与重叠合并 fail-closed 校验）、富文本段级样式与上下标（两阶段动态行高布局）、圆弧路径文字及 ZPL 1bpp 光栅回退；修复 Terra R1/R2 指出的富文本溢出、动态行高与段间距省略号问题并获 Terra R3 终审通过。
+- **波次 3（`T2.30`）**：实现图片 1bpp 半色调抖动引擎（Threshold / Floyd-Steinberg / Ordered Bayer 4×4 + 真 1bpp 位打包 `PackTo1BppBytes` 并接入 `SkiaLabelRenderer.DrawImage`）、日期高级编码表与作业元数据、`Epl2PrintBackend` / `CpclPrintBackend`（含浓度/速度/切刀透传）；响应 Terra R1 三项意见整改后获 Terra R2 终审通过。
+- **全量验证**：`AutoLabel.sln` 0 错误；`Core.Tests` **152/152**、`Rendering.Tests` **137/137**、`Desktop.Tests` **262/262**、`Mcp.Tests` **37/37**、`Ai.Tests` **17/17**（合计 605/605）、`Sdk.Net472Tests` **x64 & x86 全部通过**。证据：[exec-2026-12-22-waves-1-to-3-bt-alignment.md](../testing/executions/exec-2026-12-22-waves-1-to-3-bt-alignment.md)。Windows 10/11 实窗与物理热敏机实打待补验。
+
 ## 2026-12-12 — T2.7 数据源子字符串灵活编排（对象值 / 转换 / 数据类型与 UI-08）：自动化验证通过，待实窗验证与独立复核（未结项）
 
 - 按用户确认的「方案 A + B」完成需求变更（`REQ-DES-06`~`09`、[ADR-0003](../design/adr/ADR-0003-data-source-substrings.md)）全链路实现：Core 扩展 `DataSegment` 与 `SegmentValueResolver`（严格/宽松双模式）、`ExpandedLabelData.ElementValues`、`LabelValidator` 对象引用/循环与参数校验、新增稳定错误码 `ObjectReferenceInvalid` / `DataTypeMismatch`、`.albl` 按需升版（最大 `schemaVersion=2`）；渲染器/ZPL/逐号预览/打印流水线与 SDK 统一读取解析结果；桌面端 `ElementPropertiesDialog` 重构为左侧子字符串树 + 底部工具栏（新建▾/删除/复制/粘贴/上移/下移）+ 右侧「数据源 / 数据类型 / 转换」三页签并支持新建字段自动创建与跨对象粘贴。
@@ -1025,3 +1033,85 @@ T2.5-P2 P1 由 Gemini 4 Neon Medium 开发 `t3-thread://v2/0869c7e8-7143-46f6-bd
 - **状态变化**：`待验证`（独立 worktree 完成全链路开发与 **Codex 6.1 Terra Medium** R1–R5 终审通过后，按用户指令将 `T4.4`（`90c28d5`）与本任务顺延重编为 `T2.24`（`aea7272`，与主线 Shell 集成 `T2.23` 编号隔离）依次无代码冲突合入 `main`，并同步修复 `McpToolSchemas.cs` 合并后 `export_albl_to_bartender` 声明同步；联合全量回归 100% 通过）。
 - **联合自动化验证结果（`main`）**：`Core.Tests` **134/134**、`Rendering.Tests` **109/109**、`Desktop.Tests` **255/255**、`Mcp.Tests` **35/35**、`Ai.Tests` **17/17**、`Sdk.Net472Tests` **x64 & x86 各 25/25 + `TC-LYR-08 PASSED`**（共 550 项 `net10.0` 用例 + 50 项 `net472` 双架构断言，0 失败 0 跳过）。
 - **交接四要素**：① 做到哪一步：`T2.23` + `T4.4` + `T2.24` 三项特性已全部合入 `main` 且联合全量回归通过；② 证据在哪：[exec-2026-12-22-t2-24.md](../testing/executions/exec-2026-12-22-t2-24.md)、[exec-2026-12-22-t4-4.md](../testing/executions/exec-2026-12-22-t4-4.md)；③ 下一步唯一动作：按各项执行记录在实窗、物理热敏机、BarTender 10.1/冷机及旧版二进制环境补验；④ 阻塞与恢复条件：需实机/实窗补验后方可标记已完成。
+
+## 2026-12-22 — T1.3-RC1 跨进程模板锁文件迁移至后台锁目录（方案 A，Terra R3 终审通过，转入待验证）
+
+- **日期与状态**：2026-12-22，`T1.3-RC1`，待开始 → 待验证（用户确认方案 A 并要求保留同时编辑冲突报错；实现、全量回归与 Terra R1–R3 独立复核闭环通过）。
+- **版本与指纹**：基线提交 `d1c90e0`（保护并行任务既有未提交改动）。
+- **影响范围**：`CrossProcessTemplateLockProvider.cs`、`AutoLabel.Core.csproj`、`CrossProcessLockAndValidationTests.cs`、`SdkPreviewTests.cs`、`McpHttpServerTests.cs`、`AutoLabel.Sdk.Net472Tests/Program.cs`；同步 `architecture.md`、`ADR-0008-global-data-sources-and-versioning.md`、`test-cases.md`、`task-plan.md`、`exec-2026-12-22-t1-3-rc1.md` 及治理三件套。
+- **验证与复核**：`Core.Tests` **138/138**、`Rendering.Tests` **109/109**、`Mcp.Tests` **35/35**（含 `TC_MCP_12` 真实子进程并发与指纹冲突报错 + 零 `.lock` 断言）、`Desktop.Tests` **255/255**、`Sdk.Net472Tests` **x64 & x86 各 25/25 + `TC-LYR-08`** 全通过；**Codex 6.1 Terra（Medium）** R1/R2 全部意见整改关闭，R3 终审通过并独立实跑 Core 138/138、Mcp 35/35。证据：[exec-2026-12-22-t1-3-rc1.md](../testing/executions/exec-2026-12-22-t1-3-rc1.md)。
+- **交接四要素**：① 做到哪一步：代码、全量自动化回归、文档同步与 Terra R3 终审通过；② 证据在哪：[exec-2026-12-22-t1-3-rc1.md](../testing/executions/exec-2026-12-22-t1-3-rc1.md)；③ 下一步唯一动作：在真实桌面端实窗核对 `Templates` 目录零 `.lock` 生成，并在跨会话/同用户提权实机环境与 `TC-E2E-01/02` 补验；④ 阻塞与恢复条件：单用户单会话自动化环境未覆盖跨会话实机并发，待实机补验后结项。
+
+## 2026-12-22 — T4.4-RC1 纯托管原生可编辑 `.btw` 导出（替代整图方案 A，Terra R4 终审通过，转入待验证）
+
+- **日期与状态**：2026-12-22，`T4.4-RC1`，待开始 → 待验证（用户拒绝整张静态图片导出并批准纯托管原生可编辑方案；实现、全量回归、本机 BarTender 2016 R3 实机打开/编辑重存/渲染及 Terra R1–R4 独立复核全部通过）。
+- **版本与指纹**：基线提交 `d1c90e0`（保护并行任务既有未提交改动）。
+- **影响范围**：新增 `src/AutoLabel.Core/Migration/Resources/NativeBtwPrimitives10_1.bin`（4,642 字节零 PII 纯净原语包）、`src/AutoLabel.Core/Migration/NativeBarTenderBtwWriter.cs`、`tests/AutoLabel.Core.Tests/NativeAlblToBtwExportTests.cs`；修改 `AutoLabel.Core.csproj`、`AlblToBtwExportService.cs`、`MainWindow.xaml.cs`、`McpLabelToolDispatcher.cs`、`McpToolSchemas.cs`、`McpAlblToBtwExportTests.cs`、`AutoLabel.Sdk.Net472Tests/Program.cs`；同步 `prd.md`、`ADR-0008-albl-to-btw-export.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`、`deployment-and-migration.md`、`exec-2026-12-22-t4-4-rc1.md` 及治理三件套。
+- **验证与复核**：`Core.Tests` **144/144**（含本机 BarTender 2016 R3 实机打开 10 合 1 含双图原生 `.btw`、属性回读、编辑 `X=20/FontSize=18` 重保存与重开、300 DPI 渲染及 0/60 对象实机打开）、`Mcp.Tests` **36/36**、`Desktop.Tests` **255/255**、`Rendering.Tests` **109/109**、`Sdk.Net472Tests` **x64 25/25 + TC-LYR-08 + TC-MIG-06** 全通过；**Codex 6.1 Terra（Medium）** 完成拆解与 R1–R4 独立复核，R4 终审 **通过**。证据：[exec-2026-12-22-t4-4-rc1.md](../testing/executions/exec-2026-12-22-t4-4-rc1.md)。
+- **交接四要素**：① 做到哪一步：纯托管原生导出代码、全量回归、本机 BarTender 2016 实机闭环、文档同步与 Terra R4 终审通过；② 证据在哪：[exec-2026-12-22-t4-4-rc1.md](../testing/executions/exec-2026-12-22-t4-4-rc1.md)；③ 下一步唯一动作：在 BarTender 10.1 独立低版本、无 BarTender 纯净冷机、net472 纯 32 位 x86、Win10/11 交互实窗与 `TC-E2E-01/02` 补验；④ 阻塞与恢复条件：本机仅安装 BarTender 2016 R3，低版本/冷机实机环境待补验后结项。
+
+
+### 2026-12-22｜T2.25 顶栏工具与帮助菜单重构（待开始 → 待验证）
+- **变化原因**：用户确认 L3 方案 A 并明确授权跳过 Stitch 出图；完成 Codex 6.1 Terra (Medium) 拆解、主线 Gemini 4 Neon (Medium) 实现、桌面端全量回归（基线 257/257）与最新指纹专项复验（14/14）及 Terra R1–R6 独立复核终审通过。
+- **版本与指纹**：基线 `HEAD = d1c90e0`（`shared` 主工作区，保护其他并行任务改动）；8 项源码/测试/手册最新 SHA256 详见 [exec-2026-12-22-t2-25.md](../testing/executions/exec-2026-12-22-t2-25.md)。
+- **影响范围**：`AutoLabel.Desktop` 顶栏菜单（`MainWindow.xaml`、`MainWindow.xaml.cs`、`MainWindow.AiAssistant.cs`）、新增 `ShortcutGuideDialog.xaml(.cs)`、`MergedTitleBarUiTests.cs`、`IndustrialCoolGrayThemeTests.cs`；同步 `prd.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）。
+- **案例与结果**：`TC-UI-23/24/35/36/37/38/59/60` 自动化 **14/14 通过**（基于最新指纹）；桌面端全量回归 **257/257 通过**（并行任务 T2.26 修改共享文件前基线）；文档检查 `T2.25` 0 报错。
+- **证据位置**：[exec-2026-12-22-t2-25.md](../testing/executions/exec-2026-12-22-t2-25.md)；拆解 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A282de291-783c-4b4e-975c-1bf172156ed2%3Adelegate-task%3At2-25-plan-terra-01`；终审 R6 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A282de291-783c-4b4e-975c-1bf172156ed2%3Adelegate-task%3At2-25-review-terra-r6`。
+- **复核结论与处置**：R1–R5 全部整改关闭（指纹一致、文档状态同步、日志目录异常脱敏断言补齐），R6 终审 **通过**。
+- **交接四要素**：① 做到哪一步：方案 A 实现、自动化测试、文档同步与 Terra R6 终审通过；② 证据在哪：[exec-2026-12-22-t2-25.md](../testing/executions/exec-2026-12-22-t2-25.md)；③ 下一步唯一动作：在 Windows 10/11 四档 DPI 实窗补验 `TC-UI-61` 及独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：本机未执行多系统/多 DPI 交互实窗，另保留跳过 Stitch 授权例外。
+
+
+### 2026-12-22｜T2.26 数据源描述、悬停提示及名称默认大写（待开始 → 已阻塞）
+- **变化原因**：用户确认 L3 推荐方案并授权跳过 Stitch 出图；完成 Codex 6.1 Terra (Medium) 拆解、主线 Gemini 4 Neon (Medium) 全链路实现（Core/Desktop/SDK/MCP）、全量自动化回归（Core 147/147、Rendering 110/110、AI 17/17、MCP 37/37、Desktop 259/259、net472 x64/x86 全部通过）及 Terra R1–R3 整改与独立复跑；R4 终审时因外部并行线程修改 `src/AutoLabel.Rendering/Barcodes/ZXingBarcodeEncoder.cs:509` 造成 `CS1503` 编译错误阻断 net472 重编译，按隔离原则暂停不触碰无关文件，转入已阻塞等待恢复。
+- **版本与指纹**：基线 `HEAD = d1c90e0`（`shared` 主工作区，保护其他并行任务改动）；16 项代码/测试文件 SHA-256 指纹详见 [exec-2026-12-22-t2-26.md](../testing/executions/exec-2026-12-22-t2-26.md)。
+- **影响范围**：`TemplateModels.cs`、`SdkModels.cs`、`AutoLabelClient.cs`、`McpToolSchemas.cs`、`FieldConfigurationService.cs`、`FieldManagementDialog.xaml(.cs)`、`ElementPropertiesDialog.xaml(.cs)`、`MainWindow.xaml(.cs)` 及 5 项测试文件；同步 `prd.md`、`architecture.md`、`ui-coverage.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`sdk-guide.md`、`user-manual.md`（草稿）、`deployment-and-migration.md`。
+- **案例与结果**：`TC-DS-27～30`、`TC-GDS-11～12` 自动化与全量回归全部通过；R1 意见 `R1-1`（补齐全局→本地描述保留断言）与 `R1-2`（修正 `SdkModels.cs` 指纹）均已整改关闭并复跑通过。
+- **证据位置**：[exec-2026-12-22-t2-26.md](../testing/executions/exec-2026-12-22-t2-26.md)；拆解 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ad1074ed3-d528-4439-9ee1-ed5163e47a27%3Adelegate-task%3At2-26-plan-terra-01`；复核 R4 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ad1074ed3-d528-4439-9ee1-ed5163e47a27%3Adelegate-task%3At2-26-review-terra-r4`。
+- **交接四要素**：① 做到哪一步：T2.26 实现、自动化全量回归、文档同步及 R1 整改全部完成，R2 核对 16 文件指纹一致，R3 独立跑通 Core/Rendering/MCP/Desktop 定向测试；② 证据在哪：[exec-2026-12-22-t2-26.md](../testing/executions/exec-2026-12-22-t2-26.md)；③ 下一步唯一动作：待并行线程修复 `ZXingBarcodeEncoder.cs:509` 编译错误后，重跑 net472 x64/x86 重编译并补跑 Codex 6.1 Terra (Medium) 终审独立复核；④ 阻塞与恢复条件：外部并行改动阻断 `AutoLabel.Rendering` 编译（非 T2.26 引入），另保留 Win10/11 实窗、旧版二进制与 `TC-E2E-01/02` 待补验边界。
+
+
+### 2026-12-22｜T2.27 补齐 ZXing.Net 7 种条码（Schema v12）（待开始 → 待验证）
+- **变化原因**：用户于 2026-12-22 明确回复「按建议」确认 L3 推荐方案（基于现有 `ZXing.Net 0.16.9` 补齐 7 种尚未接入的开箱编码器、按需升至 Schema v12 / `0.12.0.0`、授权跳过 Stitch 出新稿沿用 `UI-08` 增量扩展）；完成 Codex 6.1 Terra (Medium) 拆解、主线 Gemini 4 Neon (Medium) 全链路实现、自动化全量与双架构 SDK 回归及 Terra R1–R6 独立复核（R1-1、R2-1、R5B-1 全部整改关闭，R6 终审通过）。
+- **版本与指纹**：产品版本 `0.12.0.0` / `MaxSupportedSchemaVersion = 12`，基线提交 `d1c90e0`（保护工作区已有其他任务未提交改动）。
+- **影响范围**：`Directory.Build.props`、`LabelElements.cs`、`TemplateModels.cs`、`LabelValidator.cs`、`TemplateEditingHelper.cs`、`BtwXmlMigrationAnalyzer.cs`、`NativeBarTenderBtwWriter.cs`、`ZXingBarcodeEncoder.cs`、`BarcodeHriFormatter.cs`、`BarcodeLayoutCalculator.cs`、`ElementPropertyService.cs`、`ElementPropertiesDialog.xaml(.cs)`、`McpToolSchemas.cs`、`ReferenceImageBarcodeScanner.cs`、`ReferenceImagePixelAligner.cs`；新增 `ExtendedBarcodeSymbologiesTests.cs`、`ExtendedBarcodeUiTests.cs` 及 `AutoLabel.Sdk.Net472Tests/Program.cs` 扩展；同步 `prd.md`、`ADR-0004`、`architecture.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）、`sdk-guide.md`（草稿）与 `exec-2026-12-22-t2-27.md`。
+- **案例与结果**：`TC-BC-21～26` 自动化全通过（Core 147/147、Rendering 127/127 含全部 7 种码制 1bpp 渲染→解码闭环及 GS1 QR `]Q3`/`\u001D` 与 Plessey 8-bit CRC 校验、MCP 37/37、AI 17/17、Desktop 受影响 3 类 16/16、`Sdk.Net472Tests` x64 & x86 双架构全通过）。
+- **证据位置**：[exec-2026-12-22-t2-27.md](../testing/executions/exec-2026-12-22-t2-27.md)；拆解 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A3bccaf2b-c870-40fd-abe1-af6880489db4%3Adelegate-task%3At2-27-plan-terra-02`；终审 R6 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A3bccaf2b-c870-40fd-abe1-af6880489db4%3Adelegate-task%3At2-27-review-terra-r6`。
+- **复核结论与处置**：R1-1（补齐 Plessey 1bpp 扫描线 CRC 解码闭环）、R2-1（补齐 GS1 QR `]Q3` 与 `\u001D` 分隔符解码验证）、R5B-1（`ReferenceImageBarcodeScanner` 按 14 位合法 Mod 10 区分 `Itf14` 与 `Interleaved2Of5`）全部采纳整改并复验通过；R6 终审 **通过**。
+- **交接四要素**：① 做到哪一步：7 种新码制全链路实现、自动化与 net472 双架构回归、文档同步及 Terra R6 终审通过；② 证据在哪：[exec-2026-12-22-t2-27.md](../testing/executions/exec-2026-12-22-t2-27.md)；③ 下一步唯一动作：在物理热敏打印机（实打扫码）、Windows 10/11 四档 DPI 实窗（`TC-BC-25`）、旧版 v11 二进制打开 v12 与独立整体 `TC-E2E-01/02` 补验；④ 阻塞与恢复条件：无实机与多系统实窗环境，另保留跳过 Stitch 新稿授权例外。
+
+
+### 2026-12-23｜T2.24-RC1 图层复制快捷键、鼠标拖拽排序与层属性确定按钮样式（待开始 → 待验证）
+- **变化原因**：响应用户新增图层复制快捷入口与快捷键、层列表鼠标上下拖动排序及修复「层属性」确定按钮鼠标悬停变白底白字的需求（L2 标准，单模块 `AutoLabel.Desktop` 增量交互与样式修复，不改 Schema/SDK/打印引擎）。完成实现、R1 独立复核 5 项意见全量整改、31/31 桌面自动化回归与文档同步；因主模型 Codex 6.1 Terra 于 `08:45` 明确提示 `usage limit` 额度不足，按 `AGENTS.md` 授权降级由 Gemini 4 Carbon (Medium) 完成 R1/R2 独立复核并终审 **通过**。
+- **版本与指纹**：基线 `HEAD = d1c90e0`（`shared` 主工作区，保护其他并行任务改动）；7 项源码与测试文件 SHA-256 指纹详见 [exec-2026-12-23-t2-24-rc1.md](../testing/executions/exec-2026-12-23-t2-24-rc1.md)。
+- **影响范围**：`LayerManagementService.cs`、`MainWindow.xaml`、`MainWindow.Layers.cs`、`MainWindow.xaml.cs`、`ShortcutGuideDialog.xaml`、`LayerPropertiesDialog.xaml`、`LayerDesignerUiTests.cs`；同步 `prd.md`、`task-plan.md`、`test-cases.md`、`traceability.md`、`user-manual.md`（草稿）。
+- **案例与结果**：`TC-LYR-04/05/06/16/16b/17`、`TC-UI-16/23/24/25/35/36/54/55/59/60` 自动化 **31/31 通过**（`LayerDesignerUiTests` 8/8 + `MergedTitleBarUiTests` 12/12 + `CanvasSnapAndEditingTests` 11/11）；`check-docs.ps1` 对 `T2.24-RC1`/`TC-LYR-16`/`TC-LYR-17` 0 新增错误。
+- **证据位置**：[exec-2026-12-23-t2-24-rc1.md](../testing/executions/exec-2026-12-23-t2-24-rc1.md)；R2 终审 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A72053929-f5c3-47b7-a3fb-710a163d9c68%3Adelegate-task%3At2-24-rc1-review-carbon-r2`。
+- **复核结论与处置**：R1 发现的 `R1-01`（层列表 `Ctrl+C`/`Ctrl+V` 不穿透画布剪贴板 + `TabId` 稳定作用域）、`R1-02`（`SetDesignMode` 同步刷新层面板）、`R1-03`（删层清理孤立编组）、`R1-04`（补齐自动化断言）、`R1-05`（右键聚焦重建项/浮层隔离/连点按钮防误弹属性窗）全部采纳整改，Carbon R2 终审 **通过**。
+- **交接四要素**：① 做到哪一步：实现、R1 整改、31/31 自动化回归、文档同步与 Carbon R2 终审通过；② 证据在哪：[exec-2026-12-23-t2-24-rc1.md](../testing/executions/exec-2026-12-23-t2-24-rc1.md)；③ 下一步唯一动作：在 Windows 10/11 四档 DPI 实窗补验图层复制快捷键、鼠标上下拖拽排序、右键菜单、「层属性」确定按钮悬浮效果及独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：当前自动化环境未执行多系统多 DPI 交互实窗验证。
+
+
+### 2026-12-23｜T2.24-RC2 条件打印空比较值规则行自动删除（待开始 → 待验证）
+- **变化原因**：响应用户对「层属性 -> 打印选项 -> 条件打印」中空规则行的清理需求并确认触发时机与边界（L2 标准，单模块 `AutoLabel.Desktop` 交互与校验变更）：输入完或失焦离开规则行时，若需要比较值的规则行比较值为空（含纯空白）立即自动删除（「为空/不为空」保留不删，同行控件切换、右键菜单与窗口失活不误删）；点击「确定」时同步兜底清理空行，若删空后剩余 0 条则阻止保存并提示「条件打印模式至少需要一条有效规则。」。因主模型 Codex 6.1 Terra 于 `09:03` 明确返回 `usage limit` 额度不足（至 11:24 AM），按授权降级由 Gemini 4 Carbon (Medium) 完成 R1（3 项意见全量采纳整改）与 R2 独立复核并终审 **通过**。
+- **版本与指纹**：基线 `HEAD = d1c90e0`（`shared` 主工作区，保护其他并行任务改动）；4 项变更文件 SHA-256 指纹详见 [exec-2026-12-23-t2-24-rc2.md](../testing/executions/exec-2026-12-23-t2-24-rc2.md)。
+- **影响范围**：`LayerPropertiesDialog.xaml.cs`、`LayerDesignerUiTests.cs`；同步 `test-cases.md`（`TC-LYR-06`）、`user-manual.md`（草稿）。
+- **案例与结果**：`LayerDesignerUiTests` **9/9 通过**（含更新后的 `TC_LYR_06` 与新增 `TC_LYR_06b`）；Carbon 独立 Release 构建与原生 `TextEditorContextMenu` 树回溯探针验证均通过。
+- **证据位置**：[exec-2026-12-23-t2-24-rc2.md](../testing/executions/exec-2026-12-23-t2-24-rc2.md)；R2 终审 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Ab3710938-cf40-4df5-861c-0fb488f6355a%3Adelegate-task%3At2-24-rc1-review-carbon-r2`。
+- **复核结论与处置**：R1 发现的 `R1-P1-1`（右键菜单 `PlacementTarget` 回溯与 `ContextMenuClosing` 补查）、`R1-P1-2`（窗口失活双重守卫与 `border.LostKeyboardFocus` 冒泡监听）、`R1-P2-3`（`TC_LYR_06b` 补强测试）全部采纳整改，Carbon R2 终审 **通过**。
+- **交接四要素**：① 做到哪一步：实现、R1 整改、9/9 自动化回归、文档同步与 Carbon R2 终审通过；② 证据在哪：[exec-2026-12-23-t2-24-rc2.md](../testing/executions/exec-2026-12-23-t2-24-rc2.md)；③ 下一步唯一动作：关闭旧版进程重编译运行后，在 Windows 10/11 四档 DPI 实窗补验 `TC-LYR-13` 与独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：无自动化阻塞，实窗人工手测待补验。
+
+
+### 2026-12-23｜T2.4-RC6 补充：窗口缩小/还原时固定倍率超界自动切回「适应」（待验证 → 待验证，补齐缩小超界自适应行为）
+- **变化原因**：响应用户反馈「软件缩小后自适应没有调整到位」（截图处于 `400%` 固定倍率模式）并经用户选定方案（L2 标准，单模块 `AutoLabel.Desktop`）：当窗口/视口缩小或从最大化还原为 `Normal` 时，若当前处于手动固定倍率且画布（含 48 DIP 外边距）超出新视口，则自动切回「适应」模式完整居中显示；若未超界、窗口放大、固定窗口内手动放大或窗口最小化，则保持手动倍率不变。因主复核模型 Codex 6.1 Terra 于 `09:18` 返回 `usage limit` 额度不足，按 `AGENTS.md` 降级由 Gemini 4 Carbon (Medium) 完成 R1 独立复核并 **通过**（0 阻断，2 非阻断）。
+- **版本与指纹**：基线 `HEAD = d1c90e0`（`shared` 主工作区，保留存量/并行改动）；4 项变更文件 SHA-256 详见 [exec-2026-12-23-t2-4-rc6-rc1.md](../testing/executions/exec-2026-12-23-t2-4-rc6-rc1.md)。
+- **影响范围**：`src/AutoLabel.Desktop/MainWindow.xaml.cs`、`tests/AutoLabel.Desktop.Tests/CanvasSnapAndEditingTests.cs`；同步 `docs/testing/test-cases.md`（`TC-UI-16a`）与 `docs/delivery/user-manual.md`（第 36 行草稿说明）。
+- **案例与结果**：`AutoLabel.Desktop` Debug/Release 均 0 警告 0 错误；`TC-UI-16a` 自动化 **2/2 通过**（含新增缩小超界回退、未超界保留、手动放大与放大窗口保留、最小化保护正反例）；`check-docs.ps1` 本次变更 0 新增错误。
+- **证据位置**：[exec-2026-12-23-t2-4-rc6-rc1.md](../testing/executions/exec-2026-12-23-t2-4-rc6-rc1.md)；R1 复核 `t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A0ec3dc6c-7f52-42be-87e3-9d99a284abc4%3Adelegate-task%3At2-4-rc6-shrink-fit-review-carbon-r1`。
+- **交接四要素**：① 做到哪一步：实现、构建、`TC-UI-16a` 2/2 自动化、文档同步与 Carbon R1 独立复核通过；② 证据在哪：[exec-2026-12-23-t2-4-rc6-rc1.md](../testing/executions/exec-2026-12-23-t2-4-rc6-rc1.md)；③ 下一步唯一动作：在 Win10/11 四档 DPI 实窗补验拖拽缩小与最大化还原自适应，及并行测试文件收口后补跑标准路径全量 `AutoLabel.Desktop.Tests`；④ 阻塞与恢复条件：无自动化阻塞，实窗人工手测待补验。
+
+### 2026-12-23 T2.31 设计器画布外内容可见与全套交互（只显示不打印）
+
+- **状态**：待验证（自动化与独立复核全部通过；实窗 `TC-UI-65` 与 `TC-E2E-01/02` 待补验）
+- **基线与工作区**：`main` / `d1c90e0`（`D:\code\AutoLabel`，保护工作区既有未提交改动）
+- **方案与授权**：L3 复杂；用户于 `2026-12-23` 确认推荐方案并选定选项 **A**（100% 不透明原样显示画布外内容，仅靠白纸与阴影区分可打印区）；不新增或重构页面，跳过 Stitch。
+- **验证与复核**：`AutoLabel.Rendering.Tests`（Release）**139/139**、`AutoLabel.Desktop.Tests`（Release）**277/277** 全部通过；因 `2026-12-23 09:20` Codex 6.1 Terra 明确返回额度上限（`usage limit` 至 `11:24 AM`），按既定规则降级至 **Gemini 4 Carbon（Medium）** 执行 R1（4 阻断 3 建议全整改）、R2（2 阻断 1 建议全整改）与 R3 终审 **通过**（`t2-31-review-carbon-r3`）。
+- **交接四要素**：① 做到哪一步：渲染外扩与单格裁切、ZPL 越界回退、桌面画布外显示与全套鼠标交互、全量自动化回归、Carbon R3 终审通过及文档状态三件套回写完成；② 证据在哪：[exec-2026-12-23-t2-31.md](../testing/executions/exec-2026-12-23-t2-31.md)；③ 下一步唯一动作：关闭旧运行的 Debug 进程并重新启动编译后的 `AutoLabel.Desktop`，在 Win10/11 多档 DPI 实窗补验 `TC-UI-65` 与独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：无自动化阻塞，实窗手测待补验。

@@ -72,3 +72,15 @@ AutoLabel 早期条码实现（`T1.6` / `T2.4`）仅在 `BarcodeElement` 上提�
 **边框**：对象外框包含线条、内边距、完整静区、符号及 HRI；从外向内依次为边框线、内边距、静区与符号，边框线不得侵占静区。圆角及线宽按设备 DPI 整数对齐，线型复用 T2.9，半径不超过外框短边一半，线宽与内边距必须能容纳完整内容；不足时阻止打印，不裁切、不缩静区。反白黑色保护区与边框分开，边框始终黑色，必要时由内边距隔离。
 
 **通道**：驱动、预览和 SDK 始终使用相同 1bpp 光栅；`Native` 仅向支持的原生通道请求原生命令。ZPL 只有能精确表达码制、数据、HRI、静区、BWR 与边框全部配置时才使用原生命令；反白只有确认 `^FR` 作用域覆盖符号与完整保护区且顺序正确时可用，否则整对象 `^GFA` 1bpp 回退。原生无法等效时统一整对象回退，界面与手册说明实际通道和回退，不静默丢特性；其他原生通道亦遵守此规则。此设计尚需实机扫码、SDK 双架构及独立复核。
+
+
+<a id="t227-扩展-7-种码制与-schema-v12"></a>
+## T2.27 扩展 7 种码制与 Schema v12（2026-12-22）
+
+本节为已确认方案，待实现与验证。新增 `BarcodeSymbology`：`Gs1QrCode = 12`、`Aztec = 13`、`Interleaved2Of5 = 14`、`Code93 = 15`、`Codabar = 16`、`Msi = 17`、`Plessey = 18`；`Is2DSymbology` 新增 `Gs1QrCode` 与 `Aztec`。
+
+新增可选属性，默认值在 JSON 序列化时省略：`AztecErrorCorrectionPercent` 默认 23，范围 5..95；`AztecLayers` 为 null 时自动，-4..-1 为紧凑层、1..32 为标准层；`CodabarStartChar`、`CodabarStopChar` 默认 'A'，允许 A/B/C/D；`ItfIncludeCheckDigit` 默认 false，仅适用于 Interleaved2Of5。编码及校验须遵循各码制约束，非法数据和参数在打印前拦截；HRI 与实际编码、校验位及起止符保持一致。
+
+`ExtendedBarcodesSchemaVersion = 12`、`MaxSupportedSchemaVersion = 12`，`Directory.Build.props` 版本升为 `0.12.0.0`。仅使用新码制或新属性时按需升 v12；旧 v1～v11 零漂移，v13 及以上 fail-closed。
+
+渲染和打印保留设备 DPI 对齐、1bpp、静区及双宽规则；ZPL、TSPL 无法原生等效时对整个对象作 1bpp 回退，不拆分遗漏 HRI。原生 `.btw` 导出仅映射可等效的码制；不支持时明确降级或提示，不产出损坏文件。实机打印及迁移兼容须单独验证。

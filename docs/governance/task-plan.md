@@ -732,7 +732,41 @@ L3：跨进程、持久化和 Shell 集成。用户于 2026-12-22 确认完整�
 
 文档同步矩阵：PRD 需求、任务计划、测试案例、双向追溯、UI 覆盖清单、架构说明、用户手册草稿、部署手册草稿与执行记录已同步，并严格区分自动化已通过与实机待验范围；全局状态三件套在终审复核通过后由主线按序回写。
 <a id="t4-4"></a>
-## T4.4 `.albl` 导出 `.btw`（L3，方案 A 已确认）
+## T4.4 `.albl` 导出 `.btw`（L3，原方案 A 已被 T4.4-RC1 替代）
+
+2026-12-22 原方案 A 已由用户拒绝（不接受整张静态图片导出方式）；历史子项 T4.4-a/b/c 归档保留，正式接续见下方 **T4.4-RC1**。
+
+<a id="t4-4-rc1"></a>
+## T4.4-RC1 纯托管原生可编辑 `.btw` 导出（L3，2026-12-22 方案已确认）
+
+需求 `REQ-MIG-02`、`REQ-MCP-07`；架构决策 [ADR-0008](../design/adr/ADR-0008-albl-to-btw-export.md)。基线 `d1c90e0`；按方式 C 由 Codex 6.1 Terra (Medium) 拆解与独立复核、Gemini 4 Neon (Medium) 分阶段实现。
+
+| 子项 | 依赖与范围 | 验收 |
+| --- | --- | --- |
+| T4.4-RC1-a 基线与案例 | 同步 PRD、ADR-0008、任务计划、测试案例与双向追溯；明确统一 10.1 格式与 `targetVersion` 兼容契约 | 开发前文档与案例齐备 |
+| T4.4-RC1-b 原语与流写入 | 依赖 a 与用户新建纯净 10.1 原语参考模板；实现纯托管封装头、缩略图、zlib、MFC `CArchive` PID 分配器与 `CString` 写入（零第三方残留） | TC-MIG-06、TC-MIG-08、TC-MIG-09 |
+| T4.4-RC1-c 对象映射 | 依赖 b；实现页面、文本、五类条码（Code128/Code39/EAN13/QR/DataMatrix）、矩形、线条、图片映射及可定位 `Warnings` / fail-closed | TC-MIG-07、TC-MIG-10 |
+| T4.4-RC1-d 入口与安全 | 依赖 a、c；更新 `AlblToBtwExportService`、Desktop 另存为与只读守卫、MCP `export_albl_to_bartender`（返回请求版本与实际格式版本并透传 `warnings`） | TC-MIG-01～04、TC-MCP-16、TC-MCP-17 |
+| T4.4-RC1-e 独立验收与收口 | 依赖 d；全量自动化（含 net472 运行）、本机 BarTender 2016 R3 实机打开/回读/编辑保存/300 DPI 渲染验真、Terra 独立复核与手册/状态回写 | TC-MIG-05、独立复核通过 |
+
+### T4.4-RC1 文档同步评估
+
+| 项 | 状态与理由 |
+| --- | --- |
+| AGENTS / workflow | 无影响：未变更协作制度 |
+| `docs/reference/` | 只读核对：严禁修改存量样本；纯净原语来源与剥离说明记入 ADR 与执行记录 |
+| `docs/CONTEXT.md` | 实现后核对“原生可编辑”“目标版本”“实际格式”术语 |
+| PRD、ADR-0008、task-plan、test-cases、traceability | 已于 RC1-a 同步开发前基线；实现后核对 |
+| `docs/design/architecture.md` | RC1-d/e 同步纯托管 `.btw` 导出架构描述 |
+| UI 覆盖 / Stitch | 复用系统保存对话框；若版本提示文案或交互变更，核对页面覆盖与 Stitch 状态 |
+| `docs/testing/executions/` | RC1-e 新建 `exec-2026-12-22-t4-4-rc1.md` 记录环境、指纹、自动化与实机证据、未执行项与 Token |
+| `user-manual.md`、`deployment-and-migration.md` | RC1-e 同步移除 `BarTenderPictureSeed.btw` 部署要求并更新原生导出与兼容说明（未测环境留在草稿） |
+| `sdk-guide.md` | 无影响：不变更 SDK 公开契约 |
+| `status-now.md`、`task-status.md`、`changelog.md` | 终审复核通过后按固定顺序串行回写 |
+
+---
+
+### 原 T4.4 归档记录（方案 A，已替代）
 
 2026-12-22 用户确认方案 A，并要求系统另存为增加 2016 R1 和 10.1 两项。涉及迁移、跨模块和版本兼容，属 L3。需求 REQ-MIG-02、REQ-MCP-07；依赖渲染、BarTender 2016 R3、合法单图种子及既有 MCP 路径防护。版本映射和图片持久性先实测，未验证不得交付。
 
@@ -783,3 +817,92 @@ L3：跨进程、持久化和 Shell 集成。用户于 2026-12-22 确认完整�
 | 其他文档 | 目前无已确认影响 | 实施时复查，不作预先通过结论 |
 
 Win10/11 多 DPI 实窗、物理 GDI/ZPL/TSPL 打印、旧版二进制及独立整体测试均须分别留证，模拟不替代实机；未执行不得标记通过。
+
+<a id="t1-3-rc1"></a>
+### T1.3-RC1 跨进程模板锁文件迁移至后台锁目录（L3，方案 A 已确认，2026-12-22）
+
+- **背景与方案确认**：用户反馈 `Templates` 目录下存在 `.albl.lock` 文件并确认采用**方案 A**（将跨进程 `.lock` 迁至 `%LocalAppData%\AutoLabel\locks\<PathSha256>.lock`），同时明确要求**保留并验证同时编辑冲突报错**。确认依据：主线对话确认（2026-12-22）。基线提交：`d1c90e0`（保护已有未提交改动：`AGENTS.md`、`docs/design/prd.md`、`src/AutoLabel.Desktop/MainWindow.xaml`）。
+- **范围与交付**：
+  1. `src/AutoLabel.Core/Storage/CrossProcessTemplateLockProvider.cs`：生产环境固定锁目录为 `%LocalAppData%\AutoLabel\locks\`，锁文件名改为 `<PathSha256>.lock`；`internal` 构造参数 `string? lockDirectory` 与 `GetLockFilePath` 仅限测试隔离；补全锁路径全祖先链重解析点校验与 Windows 句柄级 `GetFinalPathNameByHandleW` 最终路径核验；`AcquireReadOnlyAsync` 改为 `FileMode.Open`，在缺失模板、锁目录或锁文件时均保持零磁盘副作用；在架构与文档中明确不支持新旧版本混跑与跨 Windows 账号并发写入。
+  2. 自动化测试：`tests/AutoLabel.Core.Tests/CrossProcessLockAndValidationTests.cs`、`tests/AutoLabel.Rendering.Tests/SdkPreviewTests.cs`、`tests/AutoLabel.Mcp.Tests/McpHttpServerTests.cs`（`TC_MCP_12` 真实子进程并发与设计态指纹冲突报错）、`tests/AutoLabel.Sdk.Net472Tests/Program.cs` 覆盖后台锁目录定位、模板同目录零 `.lock` 残留、只读零副作用、双入口编辑冲突报错与双目标（`.NET 10` + `net472` x64/x86）。
+- **验收标准**：`TC-FILE-08`、`TC-SDK-15/16`、`TC-MCP-12` 及全量自动化测试通过；独立复核（Codex Terra Medium）通过并收口；文档同步完备。跨 Windows 账号/跨会话实机并发受单用户测试环境限制，需在执行记录如实注明。
+
+#### T1.3-RC1 文档同步评估（工作流第 6 节）
+
+| 文档 | 影响与动作 | 状态 |
+| --- | --- | --- |
+| architecture / ADR-0008 | 更新跨进程 `.lock` 锁文件路径说明 | 已同步 |
+| task-plan / test-cases | 登记 `T1.3-RC1` 计划并更新 `TC-FILE-08` | 已同步 |
+| executions / status-now / task-status / changelog | 已完成执行记录并按第 5 节串行回写三件套 | 已同步 |
+| PRD / ui-coverage / user-manual / sdk-guide / deployment-and-migration | 无影响：不改变需求功能、UI、公开 SDK 契约与部署依赖（兼容边界记于架构与变更记录） | 无影响 |
+
+<a id="t2-25"></a>
+## T2.25 顶栏工具与帮助菜单重构
+
+L3：改变跨模式主要操作入口。用户于 2026-12-22 确认方案 A 并明确授权本次跳过 Stitch 出图；现有 UI-02 原图未覆盖本次变更。基线 HEAD `d1c90e0`，保护其他未提交改动。关联 REQ-AUTH-01、REQ-AUTH-02、REQ-FILE-03、REQ-MIG-01、REQ-MCP-05、REQ-AI-01、REQ-SHL-01、REQ-VER-01；页面 UI-02、UI-01、UI-11。依赖 T2.11、T2.15、T2.12、T2.19、T2.23 及既有命令和只读守卫；具体顺序、菜单项与交互以 PRD T2.25 为准。
+
+| 阶段 | 需求、依赖及范围 | 验收与回归 |
+| --- | --- | --- |
+| a 拆解 | 本节、PRD、覆盖清单、案例和追溯 | 方案及 TC-UI-59～61 完整 |
+| b 实现 | 依赖 a；桌面顶栏、菜单及帮助弹窗，复用现有入口 | TC-UI-59/60；UI-01 守卫、菜单关闭和方向键隔离 |
+| c 验收 | 依赖 b；独立复核、意见处理复验和整体测试 | TC-UI-23/24/35/36/55、59～61，TC-E2E-01/02；Windows 10/11 四档 DPI 分别记录，不以自动化替代实窗 |
+
+文档同步矩阵：PRD、计划、案例、追溯、UI 覆盖与用户手册（草稿）已同步；执行记录登记实际环境、结果和遗留；主线按 status-now → task-status → changelog 串行回写。架构/ADR、SDK、部署、术语、协作规则及原始参考无影响：不改变架构、接口、数据格式、部署或术语。当前源码实现与桌面端自动化回归（257/257）已通过，Windows 10/11 四档 DPI 实窗与独立整体测试 `TC-E2E-01/02` 仍待补验，未闭环不得结项。
+
+
+<a id="t2-26"></a>
+## T2.26 数据源描述、悬停提示及名称默认大写
+
+L3：涉及持久化兼容、桌面 UI、SDK 与 MCP；用户于 2026-12-22 确认方案并授权局部 UI 跳过 Stitch。依赖既有数据源与全局库功能；本节为开发前基线，未表示实现或测试通过。
+
+| 任务与阶段 | 需求、依赖及范围 | 验收 |
+| --- | --- | --- |
+| T2.26-a 模型与存储 | REQ-DES-04/06；TemplateField 可选 Description，空白归一 null，JsonIgnore WhenWritingNull；.albl、Clone、全局库及导入导出、本地全局互转 | TC-DS-27/28、TC-GDS-11；不因描述升级 SchemaVersion，旧版忽略未知属性，重存丢描述，不影响打印校验 |
+| T2.26-b 桌面 | 依赖 a；UI-04 名称下多行描述覆盖三类及两作用域；UI-04/UI-02 列表描述 ToolTip 自动换行、空描述不弹、保留缺失提示；UI-04 DisplayNameBox 和 UI-08 SegFieldNameBox CharacterCasing Upper，提交 ToUpperInvariant 同步 SdkFieldName | TC-DS-29/30；未编辑存量名称不改写；Windows 10/11 实窗独立记录 |
+| T2.26-c 接口 | 依赖 a；SDK TemplateFieldInfo、MCP 字段查询透出可选 Description | TC-GDS-12；net472 x86/x64、net10 兼容 |
+| T2.26-d 验收 | 依赖 a～c；独立复核、意见处理与复验、整体测试 | 适用案例和回归通过，未具备环境单列，不能以未执行充通过 |
+
+回归 TC-DS-01～26、TC-GDS-01～10、TC-UI-19/20、TC-FILE-04/05/08/10、TC-SDK-01～16、TC-MCP-01～12、TC-E2E-01/02。
+
+文档同步矩阵：PRD、任务、案例、追溯及 UI 覆盖本次建立待实现基线；实现后核对 architecture/ADR 的存储及兼容说明、SDK 指南和用户手册，手册仅在实现并验证后正式发布；执行记录及状态三件套由主线按顺序回写。部署迁移需核对旧版重存丢描述的影响；术语、制度和目录职责目前无新增变更，交付前复核。历史证据保留。
+
+
+<a id="t2-27"></a>
+## T2.27 补齐 ZXing.Net 7 种条码（Schema v12）
+
+**分级与授权**：L3，涉及跨模块、持久化、SDK 和打印兼容。依据主线委派说明，用户于 2026-12-22 确认本方案并授权本次跳过 Stitch；沿用现有设计系统，不能视为已有新设计稿。基线 HEAD `d1c90e0`，保留工作区已有改动。关联 REQ-DES-02、REQ-DES-03、REQ-DES-04、REQ-VAL-02、REQ-VAL-03、REQ-ACC-01、REQ-VER-01、REQ-SDK-01、REQ-SDK-03、REQ-MCP-01；设计契约见 [ADR-0004](../design/adr/ADR-0004-barcode-bartender-alignment.md#t227-扩展-7-种码制与-schema-v12)。本节为开发前基线，案例均未执行。
+
+| 阶段 | 需求、依赖与范围 | 验收 |
+| --- | --- | --- |
+| T2.27-a 拆解 | 确认范围、依赖及案例；同步需求、设计与追溯 | TC-BC-21～26 登记，文档检查 |
+| T2.27-b Core 与 Schema v12 | 依赖 a；七种码制、参数、校验及按需升版 | TC-BC-21～23；旧版本兼容 |
+| T2.27-c Rendering 与 Printing | 依赖 b；HRI、1bpp、双宽和设备回退 | TC-BC-22、24；实机扫码单列 |
+| T2.27-d Desktop UI、MCP、AI 与 SDK | 依赖 b、c；UI-08 增量交互、接口和迁移兼容 | TC-BC-25、26；net472 x86/x64 与 net10 |
+| T2.27-e 回归与独立复核 | 依赖 b～d；独立复核、处理意见和复验 | TC-BC-21～26；回归 TC-BC-01～20、TC-SDK-01～12、TC-MCP-01～08、TC-E2E-01/02，实窗与物理打印机分别记录 |
+
+**文档同步矩阵**：PRD、ADR、任务计划、案例和追溯本次登记；architecture 与 UI 覆盖待实施前核对并同步，UI-08 沿用设计系统且跳过 Stitch 的授权须记录；user-manual、sdk-guide、deployment-and-migration 待实现后按实际行为更新，未验证内容列草稿；executions 待执行时记录环境与证据；status-now → task-status → changelog 由主线按顺序回写。AGENTS/workflow 无制度变化，reference 只读，CONTEXT 待核对术语；未同步项及未执行案例不得视为验收通过。
+
+<a id="t2-24-rc1"></a>
+## T2.24-RC1 图层复制快捷键与鼠标拖拽排序
+
+**分级与范围**：L2 标准（单模块 `AutoLabel.Desktop` 增量交互与快捷键补齐，不改变 `.albl` Schema、SDK/MCP 契约、打印引擎或流水号规则，风险低且易撤销）。关联 `REQ-DES-12`、`UI-02`、`UI-01`。复用既有设计系统与系统菜单样式，不新增页面或视觉布局重构（未新出 Stitch 图）。
+
+| 阶段 | 需求、依赖及范围 | 验收与回归 |
+| --- | --- | --- |
+| a 实现 | 依赖既有标签层功能；层卡片复制按钮、层列表右键菜单、设计态快捷键（`Ctrl+J`、`Ctrl+Shift+D`、层列表聚焦 `Ctrl+D` 与 `Ctrl+C`/`Ctrl+V`）、同层编组克隆、层列表鼠标上下拖拽排序（含落点指示与隐式底层元素保护）及快捷键说明弹窗同步 | `TC-LYR-16`、`TC-LYR-17`；单步撤销重做、文本输入聚焦与日常打印模式只读守卫 |
+| b 验收 | 依赖 a；桌面自动化回归、独立复核（Terra/降级 Carbon）及文档核查 | `TC-LYR-04`～`TC-LYR-06`、`TC-LYR-16`、`TC-LYR-17`；Windows 10/11 实窗与 `TC-E2E-01/02` 单列待补验 |
+
+**文档同步矩阵**：PRD、任务计划、案例、追溯、用户手册（草稿）、执行记录及状态三件套同步；架构/ADR、UI 覆盖、SDK 指南、部署迁移、术语、协作规则及原始参考无影响（无架构、页面清单、公开契约、部署或术语变化）。
+
+<a id="t2-31"></a>
+## T2.31 设计器画布外内容可见与全套交互（只显示不打印）
+
+**分级与授权**：L3 复杂（跨 `AutoLabel.Rendering`、`AutoLabel.Printing` 与 `AutoLabel.Desktop` 联动，改造设计器画布外渲染与全套鼠标交互承接，并加固打印单格裁切）。用户于 2026-12-23 明确确认推荐方案并选定选项 **A**（画布外内容 100% 不透明原样显示，仅靠白色纸张与阴影区分可打印区，与 BarTender 一致）。仅涉及设计器画布外裁切解除与交互区域扩展，不新增或重构 UI 页面，跳过 Stitch。基线 HEAD `d1c90e0`，保护工作区已有未提交改动。关联 `REQ-DES-01`、`REQ-DES-05`、`REQ-PRT-01`。
+
+| 阶段 | 需求、依赖与范围 | 验收与回归 |
+| --- | --- | --- |
+| T2.31-a 渲染与打印裁切 | `SkiaLabelRenderer` 新增设计器画布外扩视口渲染（按可见元素包围盒动态计算外扩边距、透明底绘制、安全像素上限保护），不改变 `RenderLabel` 默认标签裁切行为；`RenderRow` 每标签格增加 `ClipRect` 单格裁切，核查 ZPL/TSPL/EPL2/CPCL 越界元素不漏打不串格 | `TC-UI-62`、`TC-UI-63`；打印预览、1bpp、多列/多行与底纸边距严格不输出画布外像素 |
+| T2.31-b 桌面显示与交互 | `MainWindow.xaml` / `MainWindow.xaml.cs`：保留 `DesignerCanvasSurface` / `DesignerCanvasImage` 作为白纸与标尺/缩放基准，其上叠加 `ClipToBounds="False"` 扩展渲染层显示画布外内容；外包 `DesignerCanvasWorkspaceHost` 承接画布内外鼠标左/右键、拖拽移动、控点缩放、双击（对象弹属性/空白弹页面设置）、右键菜单与悬停光标；动态扩展纸张外边距确保滚动条可达画布外对象 | `TC-UI-64`、`TC-UI-65`；既有画布内交互、标尺原点、缩放与日常打印模式只读守卫无回归 |
+| T2.31-c 回归与独立复核 | 全量受影响自动化回归 + Terra Medium 独立复核 + 意见处理复验 + 文档与状态三件套同步 | 自动化全通过；Win10/11 实窗观感与滚动条手感及 `TC-E2E-01/02` 单列待补验 |
+
+**文档同步矩阵**：任务计划、测试案例、执行记录、用户手册（草稿）及状态三件套同步；PRD/架构/ADR/UI 覆盖/SDK 指南/部署迁移无契约、持久化格式或页面清单变更，无影响。
