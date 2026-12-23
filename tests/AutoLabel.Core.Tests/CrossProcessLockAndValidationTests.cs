@@ -17,13 +17,16 @@ namespace AutoLabel.Core.Tests
     public sealed class CrossProcessLockAndValidationTests : IDisposable
     {
         private readonly string _tempRoot;
+        private readonly string _lockDir;
         private readonly AlblTemplateRepository _repo = new AlblTemplateRepository();
-        private readonly CrossProcessTemplateLockProvider _lockProvider = new CrossProcessTemplateLockProvider();
+        private readonly CrossProcessTemplateLockProvider _lockProvider;
 
         public CrossProcessLockAndValidationTests()
         {
             _tempRoot = Path.Combine(AppContext.BaseDirectory, "test-scratch", "T1_3_7_" + Guid.NewGuid().ToString("N"));
+            _lockDir = Path.Combine(_tempRoot, "locks");
             Directory.CreateDirectory(_tempRoot);
+            _lockProvider = new CrossProcessTemplateLockProvider(_lockDir);
         }
 
         public void Dispose()
@@ -79,7 +82,85 @@ namespace AutoLabel.Core.Tests
 
             var final = await _repo.LoadAsync(path, ct);
             Assert.Equal(8, final.RuntimeState.SerialProgressMap["f_sn"].LastUsedNumber);
-            Assert.True(File.Exists(path + ".lock"));
+            Assert.False(File.Exists(path + ".lock"), "Template directory must remain clean with no sidecar .lock file.");
+            var expectedLockPath = _lockProvider.GetLockFilePath(path);
+            Assert.True(File.Exists(expectedLockPath), "Lock file must be created in dedicated lock directory.");
+            Assert.Equal(_lockDir, Path.GetDirectoryName(expectedLockPath));
+
+            var defaultProvider = new CrossProcessTemplateLockProvider();
+            Assert.Equal(CrossProcessTemplateLockProvider.GetDefaultLockDirectory(), defaultProvider.LockDirectory);
+        }
+
+        [Fact]
+        public async Task TC_FILE_08_BackgroundLockFileContention_BlocksWriterAndFailsClosedOnTimeout()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var path = Path.Combine(_tempRoot, "contended.albl");
+            await _repo.SaveTemplateAsync(path, CreateBasicTemplate(1), ct: ct);
+
+            Directory.CreateDirectory(_lockDir);
+            var lockPath = _lockProvider.GetLockFilePath(path);
+            using (new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+            {
+                var ex = await Assert.ThrowsAsync<AutoLabelException>(() =>
+                    _lockProvider.AcquireAsync(path, TimeSpan.FromMilliseconds(150), ct));
+                Assert.Equal(AutoLabelErrorCode.SerialStateWriteFailed, ex.ErrorCode);
+            }
+
+            Assert.False(File.Exists(path + ".lock"));
+        }
+
+        [Fact]
+        public async Task TC_FILE_08_ReadOnlyLock_WhenLockDirExistsButLockFileMissing_CreatesNoDiskSideEffects()
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var path = Path.Combine(_tempRoot, "ro-no-lock.albl");
+            await _repo.SaveTemplateAsync(path, CreateBasicTemplate(5), ct: ct);
+
+            Directory.CreateDirectory(_lockDir);
+            var expectedLockPath = _lockProvider.GetLockFilePath(path);
+            Assert.False(File.Exists(expectedLockPath));
+
+            using (await _lockProvider.AcquireReadOnlyAsync(path, TimeSpan.FromSeconds(5), ct))
+            {
+                Assert.False(File.Exists(expectedLockPath), "Read-only lock must not create .lock even when lock directory already exists.");
+                Assert.False(File.Exists(path + ".lock"));
+            }
+
+            Assert.False(File.Exists(expectedLockPath));
+            Assert.False(File.Exists(path + ".lock"));
+        }
+
+        [Fact]
+        public void TC_FILE_08_DefaultLockDirectory_MissingLocalAppData_FailsClosed()
+        {
+            var exEmpty = Assert.Throws<AutoLabelException>(() =>
+                CrossProcessTemplateLockProvider.ResolveDefaultLockDirectory(() => string.Empty));
+            Assert.Equal(AutoLabelErrorCode.SerialStateWriteFailed, exEmpty.ErrorCode);
+
+            var exSpace = Assert.Throws<AutoLabelException>(() =>
+                CrossProcessTemplateLockProvider.ResolveDefaultLockDirectory(() => "   "));
+            Assert.Equal(AutoLabelErrorCode.SerialStateWriteFailed, exSpace.ErrorCode);
+        }
+
+        [Fact]
+        public void TC_FILE_08_LockHandleFinalPathVerification_RejectsNullOrRedirectedPath()
+        {
+            var expected = Path.Combine(_lockDir, "abc123.lock");
+
+            // Case-insensitive exact match is allowed
+            CrossProcessTemplateLockProvider.VerifyHandlePathMatchesExpected(expected.ToUpperInvariant(), expected);
+
+            // Missing final path fails closed
+            var exNull = Assert.Throws<AutoLabelException>(() =>
+                CrossProcessTemplateLockProvider.VerifyHandlePathMatchesExpected(null, expected));
+            Assert.Equal(AutoLabelErrorCode.SerialStateWriteFailed, exNull.ErrorCode);
+
+            // Redirected/replaced final path fails closed
+            var redirected = Path.Combine(_tempRoot, "other", "abc123.lock");
+            var exMismatch = Assert.Throws<AutoLabelException>(() =>
+                CrossProcessTemplateLockProvider.VerifyHandlePathMatchesExpected(redirected, expected));
+            Assert.Equal(AutoLabelErrorCode.SerialStateWriteFailed, exMismatch.ErrorCode);
         }
 
         [Fact]

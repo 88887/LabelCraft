@@ -216,6 +216,26 @@ namespace AutoLabel.Core.Storage
                             firstLayerIssue.ElementId);
                     }
 
+                    var canvasIssues = ElementGroupService.ValidateCanvasInteractionMetadata(template);
+                    if (canvasIssues.Count > 0)
+                    {
+                        var firstCanvasIssue = canvasIssues[0];
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.TemplateCorrupted,
+                            firstCanvasIssue.Message,
+                            elementId: firstCanvasIssue.ElementId);
+                    }
+
+                    var typoIssues = TypographyV14Validator.ValidateTemplate(template);
+                    if (typoIssues.Count > 0)
+                    {
+                        var firstTypoIssue = typoIssues[0];
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.TemplateCorrupted,
+                            firstTypoIssue.Message,
+                            elementId: firstTypoIssue.ElementId);
+                    }
+
                     var requiredSchemaVersion = TemplateManifest.ComputeRequiredSchemaVersion(template);
                     if (requiredSchemaVersion > manifest.SchemaVersion)
                     {

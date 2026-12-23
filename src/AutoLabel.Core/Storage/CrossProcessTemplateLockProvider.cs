@@ -1,11 +1,13 @@
 using System;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using AutoLabel.Core.Errors;
+using Microsoft.Win32.SafeHandles;
 
 namespace AutoLabel.Core.Storage
 {
@@ -23,12 +25,52 @@ namespace AutoLabel.Core.Storage
     /// Layered cross-process template lock per architecture.md §2.2:
     /// 1) In-process FIFO SemaphoreSlim keyed by normalized path hash;
     /// 2) Named Mutex acquired AND released on the SAME dedicated owner thread (safe across async/await continuations);
-    /// 3) Same-directory exclusive .lock file (FileShare.None) covering mixed-privilege / cross-session access.
+    /// 3) Dedicated background lock directory exclusive .lock file (FileShare.None), fixed in production to
+    ///    %LocalAppData%\AutoLabel\locks\&lt;sha256&gt;.lock, keeping template directories clean.
+    /// Scope boundary: covers same-user, same-protocol processes (including same-user mixed privilege / UAC);
+    /// mixed old/new versions and cross-Windows-account concurrent writes are explicitly unsupported.
     /// </summary>
     public sealed class CrossProcessTemplateLockProvider : IReadOnlyTemplateLockProvider
     {
         private static readonly ConcurrentDictionary<string, SemaphoreSlim> ProcessLocks =
             new ConcurrentDictionary<string, SemaphoreSlim>(StringComparer.Ordinal);
+
+        private readonly string _lockDirectory;
+
+        public CrossProcessTemplateLockProvider()
+            : this(null)
+        {
+        }
+
+        internal CrossProcessTemplateLockProvider(string? lockDirectory)
+        {
+            _lockDirectory = NormalizeLockDirectory(lockDirectory);
+        }
+
+        internal string LockDirectory => _lockDirectory;
+
+        internal string GetLockFilePath(string templatePath)
+        {
+            var normalizedPath = NormalizeAndValidatePath(templatePath);
+            var hash = ComputePathHash(normalizedPath);
+            return Path.Combine(_lockDirectory, hash + ".lock");
+        }
+
+        public static string GetDefaultLockDirectory()
+            => ResolveDefaultLockDirectory(() => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+
+        internal static string ResolveDefaultLockDirectory(Func<string?> localAppDataProvider)
+        {
+            var localAppData = localAppDataProvider?.Invoke();
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.SerialStateWriteFailed,
+                    "无法确定本机 LocalApplicationData 目录，已阻止使用非统一锁路径。");
+            }
+
+            return Path.Combine(localAppData!, "AutoLabel", "locks");
+        }
 
         public Task<IDisposable> AcquireAsync(string templatePath, TimeSpan timeout, CancellationToken ct = default)
             => AcquireCoreAsync(templatePath, timeout, readOnly: false, ct);
@@ -66,42 +108,64 @@ namespace AutoLabel.Core.Storage
                     return new LockHandle(semaphore, mutexLease, lockFile: null);
                 }
 
-                var lockFilePath = normalizedPath + ".lock";
+                var lockFilePath = Path.Combine(_lockDirectory, hash + ".lock");
+
+                if (readOnly && (!Directory.Exists(_lockDirectory) || !File.Exists(lockFilePath)))
+                {
+                    // No writer has created this lock file yet; proceed under in-process SemaphoreSlim + named Mutex
+                    // without creating any directory or .lock file side-effects during read-only preview.
+                    return new LockHandle(semaphore, mutexLease, lockFile: null);
+                }
+
+                ValidatePathChainNotReparsePoint(lockFilePath, "不支持包含符号链接或重解析点的锁路径。");
+
                 var deadline = DateTime.UtcNow + timeout;
                 while (true)
                 {
                     ct.ThrowIfCancellationRequested();
                     try
                     {
-                        if (!readOnly)
+                        if (!readOnly && !Directory.Exists(_lockDirectory))
                         {
-                            var dir = Path.GetDirectoryName(lockFilePath);
-                            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                            {
-                                Directory.CreateDirectory(dir);
-                            }
+                            ValidatePathChainNotReparsePoint(_lockDirectory, "不支持包含符号链接或重解析点的锁目录路径。");
+                            Directory.CreateDirectory(_lockDirectory);
                         }
 
-                        lockFileStream = new FileStream(lockFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                        ValidatePathChainNotReparsePoint(lockFilePath, "不支持包含符号链接或重解析点的锁路径。");
+                        var fileMode = readOnly ? FileMode.Open : FileMode.OpenOrCreate;
+                        lockFileStream = new FileStream(lockFilePath, fileMode, FileAccess.ReadWrite, FileShare.None);
+                        VerifyOpenedLockHandleMatchesPath(lockFileStream, lockFilePath);
+                        break;
+                    }
+                    catch (AutoLabelException)
+                    {
+                        lockFileStream?.Dispose();
+                        lockFileStream = null;
+                        throw;
+                    }
+                    catch (FileNotFoundException) when (readOnly)
+                    {
+                        lockFileStream = null;
                         break;
                     }
                     catch (Exception ex) when (ex is DirectoryNotFoundException || ex is DriveNotFoundException || ex is PathTooLongException)
                     {
                         if (readOnly)
                         {
+                            lockFileStream = null;
                             break;
                         }
 
                         throw new AutoLabelException(
                             AutoLabelErrorCode.SerialStateWriteFailed,
-                            "模板所在目录不存在或不可访问，已阻止写入。");
+                            "锁文件目录不存在或不可访问，已阻止写入。");
                     }
                     catch (UnauthorizedAccessException)
                     {
                         if (readOnly && File.Exists(normalizedPath))
                         {
-                            // Directory/share is read-only (writers cannot create temp replacement files there either);
-                            // proceed under in-process SemaphoreSlim + cross-process named Mutex without blocking read-only preview.
+                            // Lock directory/file is read-only; proceed under in-process SemaphoreSlim + cross-process
+                            // named Mutex without blocking read-only preview.
                             lockFileStream = null;
                             break;
                         }
@@ -135,6 +199,124 @@ namespace AutoLabel.Core.Storage
                 throw;
             }
         }
+
+        private static string NormalizeLockDirectory(string? lockDirectory)
+        {
+            var raw = string.IsNullOrWhiteSpace(lockDirectory) ? GetDefaultLockDirectory() : lockDirectory!;
+            string fullPath;
+            try
+            {
+                fullPath = Path.GetFullPath(raw);
+            }
+            catch (Exception ex) when (ex is ArgumentException || ex is NotSupportedException || ex is PathTooLongException)
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.SerialStateWriteFailed,
+                    "锁目录路径格式非法。");
+            }
+
+            if (fullPath.StartsWith(@"\\?\", StringComparison.Ordinal))
+            {
+                fullPath = fullPath.Substring(4);
+            }
+
+            return fullPath;
+        }
+
+        private static void ValidatePathChainNotReparsePoint(string fullPath, string errorMessage)
+        {
+            var current = fullPath;
+            while (!string.IsNullOrEmpty(current))
+            {
+                if (File.Exists(current) || Directory.Exists(current))
+                {
+                    var attrs = File.GetAttributes(current);
+                    if ((attrs & FileAttributes.ReparsePoint) != 0)
+                    {
+                        throw new AutoLabelException(
+                            AutoLabelErrorCode.SerialStateWriteFailed,
+                            errorMessage);
+                    }
+                }
+
+                var parent = Path.GetDirectoryName(current);
+                if (string.Equals(parent, current, StringComparison.Ordinal))
+                {
+                    break;
+                }
+                current = parent;
+            }
+        }
+
+        private static void VerifyOpenedLockHandleMatchesPath(FileStream stream, string expectedPath)
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                return;
+            }
+
+            var finalPath = TryGetFinalPathName(stream.SafeFileHandle);
+            VerifyHandlePathMatchesExpected(finalPath, expectedPath);
+        }
+
+        internal static void VerifyHandlePathMatchesExpected(string? finalPath, string expectedPath)
+        {
+            if (string.IsNullOrEmpty(finalPath))
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.SerialStateWriteFailed,
+                    "无法核验已打开锁文件的真实路径，已阻止写入。");
+            }
+
+            if (!string.Equals(finalPath, expectedPath, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new AutoLabelException(
+                    AutoLabelErrorCode.SerialStateWriteFailed,
+                    "检测到锁文件真实路径与预期不一致（可能存在重解析点或路径替换），已阻止写入。");
+            }
+        }
+
+        private static string? TryGetFinalPathName(SafeFileHandle handle)
+        {
+            if (handle == null || handle.IsInvalid)
+            {
+                return null;
+            }
+
+            const uint FILE_NAME_NORMALIZED = 0x0;
+            var required = GetFinalPathNameByHandleW(handle, null, 0, FILE_NAME_NORMALIZED);
+            if (required == 0)
+            {
+                return null;
+            }
+
+            var sb = new StringBuilder((int)required + 1);
+            var written = GetFinalPathNameByHandleW(handle, sb, (uint)sb.Capacity, FILE_NAME_NORMALIZED);
+            if (written == 0 || written >= sb.Capacity)
+            {
+                return null;
+            }
+
+            var path = sb.ToString();
+            if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase))
+            {
+                return @"\\" + path.Substring(8);
+            }
+
+            if (path.StartsWith(@"\\?\", StringComparison.Ordinal))
+            {
+                return path.Substring(4);
+            }
+
+            return path;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern uint GetFinalPathNameByHandleW(
+            SafeFileHandle hFile,
+            StringBuilder? lpszFilePath,
+            uint cchFilePath,
+            uint dwFlags);
 
         public static string NormalizeAndValidatePath(string templatePath)
         {
