@@ -80,6 +80,7 @@ namespace AutoLabel.Sdk
                 {
                     FieldId = field.Id,
                     DisplayName = field.DisplayName,
+                    Description = field.Description,
                     SdkFieldName = field.SdkFieldName,
                     SourceType = field.SourceType,
                     IsRequired = field.IsRequired,
@@ -102,6 +103,7 @@ namespace AutoLabel.Sdk
                         {
                             FieldId = gf.Id,
                             DisplayName = gf.DisplayName,
+                            Description = gf.Description,
                             SdkFieldName = gf.SdkFieldName,
                             SourceType = gf.SourceType,
                             IsRequired = gf.IsRequired,

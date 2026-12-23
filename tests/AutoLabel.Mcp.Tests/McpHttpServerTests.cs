@@ -539,6 +539,7 @@ namespace AutoLabel.Mcp.Tests
             var finalLoaded = await repo.LoadAsync(ws.PathInRoot("shared.albl"), ct);
             Assert.Equal(3, finalLoaded.RuntimeState.SerialProgressMap["f_sn"].LastUsedNumber);
             Assert.Equal(httpOk ? "UpdatedByHttp" : "UpdatedByStdio", finalLoaded.Template.Name);
+            Assert.False(File.Exists(ws.PathInRoot("shared.albl") + ".lock"), "Template workspace must not contain sidecar .lock file after cross-process concurrency.");
         }
     }
 }

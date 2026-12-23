@@ -490,7 +490,9 @@ namespace AutoLabel.Ai.Services
         private static bool Is2DSymbologyName(string? sym)
         {
             return string.Equals(sym, "DataMatrix", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(sym, "Gs1DataMatrix", StringComparison.OrdinalIgnoreCase)
                    || string.Equals(sym, "QrCode", StringComparison.OrdinalIgnoreCase)
+                   || string.Equals(sym, "Gs1QrCode", StringComparison.OrdinalIgnoreCase)
                    || string.Equals(sym, "Aztec", StringComparison.OrdinalIgnoreCase)
                    || string.Equals(sym, "Pdf417", StringComparison.OrdinalIgnoreCase);
         }

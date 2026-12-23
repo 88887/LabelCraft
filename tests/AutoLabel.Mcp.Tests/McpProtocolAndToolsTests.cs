@@ -151,7 +151,7 @@ namespace AutoLabel.Mcp.Tests
             {
                 var schema = schemaDoc.RootElement.GetProperty("schema");
                 Assert.Equal(TemplateManifest.MaxSupportedSchemaVersion, schema.GetProperty("maxSupportedSchemaVersion").GetInt32());
-                Assert.True(schema.GetProperty("enums").GetProperty("barcodeSymbology").GetArrayLength() == 12);
+                Assert.Equal(19, schema.GetProperty("enums").GetProperty("barcodeSymbology").GetArrayLength());
             }
 
             // 2. create_label valid template

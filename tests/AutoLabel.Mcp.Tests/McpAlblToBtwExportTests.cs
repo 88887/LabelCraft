@@ -287,5 +287,32 @@ namespace AutoLabel.Mcp.Tests
             Assert.True(res.IsError);
             Assert.False(File.Exists(Path.Combine(_workspaceRoot, "race_out.btw")));
         }
+
+        [Fact]
+        public async Task TC_MCP_16_DefaultPureManagedNativeBtwExport_ReportsRequestedAndActualVersions()
+        {
+            await CreateWorkspaceAlblAsync("native_src.albl");
+            var dispatcher = new McpLabelToolDispatcher(new WorkspacePathGuard(_workspaceRoot)); // default NativeBarTenderBtwExporter
+
+            using var argsDoc = JsonDocument.Parse("""
+            {
+              "sourcePath": "native_src.albl",
+              "outputPath": "native_out.btw",
+              "targetVersion": "2016R1",
+              "exportSpecJson": true
+            }
+            """);
+            var res = await dispatcher.CallToolAsync("export_albl_to_bartender", argsDoc.RootElement, CancellationToken.None);
+            Assert.False(res.IsError);
+
+            var outBtw = Path.Combine(_workspaceRoot, "native_out.btw");
+            Assert.True(File.Exists(outBtw));
+            using var payload = JsonDocument.Parse(res.Content[0].Text!);
+            Assert.Equal("2016R1", payload.RootElement.GetProperty("requestedTargetVersion").GetString());
+            Assert.Equal("2016 R1", payload.RootElement.GetProperty("actualFormatVersion").GetString());
+            Assert.Equal("2016 R1", payload.RootElement.GetProperty("compatibleVersion").GetString());
+            Assert.False(payload.RootElement.GetProperty("isStaticRasterImageOnly").GetBoolean());
+            Assert.True(LocalBarTender2016SdkProbe.HasBarTenderBinaryHeader(outBtw));
+        }
     }
 }

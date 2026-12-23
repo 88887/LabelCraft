@@ -34,7 +34,7 @@ namespace AutoLabel.Mcp.Tests
                 var schemaRes = await dispatcher.CallToolAsync("get_label_schema", JsonDocument.Parse("{}").RootElement, CancellationToken.None);
                 Assert.False(schemaRes.IsError);
                 var schemaText = schemaRes.Content[0].Text!;
-                Assert.Contains("\"maxSupportedSchemaVersion\":11", schemaText, StringComparison.Ordinal);
+                Assert.Contains($"\"maxSupportedSchemaVersion\":{TemplateManifest.MaxSupportedSchemaVersion}", schemaText, StringComparison.Ordinal);
                 Assert.Contains("layerPrintMode", schemaText, StringComparison.Ordinal);
 
                 // 3. create_label with Never + Conditional layers

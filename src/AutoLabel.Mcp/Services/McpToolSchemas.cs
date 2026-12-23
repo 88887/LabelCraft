@@ -128,6 +128,7 @@ namespace AutoLabel.Mcp.Services
                                 "properties": {
                                   "id": { "type": "string", "description": "字段唯一 ID（如 f_pn、f_sn），供 segments 引用。" },
                                   "displayName": { "type": "string", "description": "字段显示名称。" },
+                                  "description": { "type": ["string", "null"], "description": "可选：数据源描述/备注（纯空白归一化为 null）。" },
                                   "sourceType": { "type": "string", "enum": ["ManualInput", "CurrentDate", "CurrentTime", "SerialNumber"], "description": "数据源类型。" },
                                   "sdkFieldName": { "type": "string", "description": "ManualInput 的 SDK 外部传参字段名。" },
                                   "isRequired": { "type": "boolean", "description": "是否必填。" },
@@ -230,7 +231,7 @@ namespace AutoLabel.Mcp.Services
                                       "rotation": { "type": "string", "enum": ["Deg0", "Deg90", "Deg180", "Deg270"] },
                                       "zIndex": { "type": "integer" },
                                       "layerId": { "type": ["string", "null"] },
-                                      "symbology": { "type": "string", "enum": ["Code128", "Code39", "Ean13", "Ean8", "UpcA", "UpcE", "Itf14", "Gs1_128", "QrCode", "DataMatrix", "Gs1DataMatrix", "Pdf417"] },
+                                      "symbology": { "type": "string", "enum": ["Code128", "Code39", "Ean13", "Ean8", "UpcA", "UpcE", "Itf14", "Gs1_128", "QrCode", "DataMatrix", "Gs1DataMatrix", "Pdf417", "Gs1QrCode", "Aztec", "Interleaved2Of5", "Code93", "Codabar", "Msi", "Plessey"] },
                                       "segments": { "type": "array", "items": { "type": "object" }, "description": "条码数据子字符串列表（同 text.segments，支持 hriVisible）。" },
                                       "showHumanReadableText": { "type": "boolean", "default": true },
                                       "hriPosition": { "type": "string", "enum": ["Bottom", "Top"] },
@@ -251,6 +252,11 @@ namespace AutoLabel.Mcp.Services
                                       "code39IncludeCheckDigit": { "type": "boolean" },
                                       "itf14BearerBar": { "type": "string", "enum": ["None", "TopBottom", "Rectangle"] },
                                       "eanUpcExtendGuardBars": { "type": "boolean" },
+                                      "aztecErrorCorrectionPercent": { "type": "integer", "minimum": 5, "maximum": 95 },
+                                      "aztecLayers": { "type": ["integer", "null"] },
+                                      "codabarStartChar": { "type": "string", "enum": ["A", "B", "C", "D"] },
+                                      "codabarStopChar": { "type": "string", "enum": ["A", "B", "C", "D"] },
+                                      "itfIncludeCheckDigit": { "type": "boolean" },
                                       "qrVersion": { "type": ["integer", "null"] },
                                       "qrModel": { "type": ["integer", "null"] },
                                       "qrMaskPattern": { "type": ["integer", "null"] },
@@ -653,7 +659,7 @@ namespace AutoLabel.Mcp.Services
                 new McpToolDefinition
                 {
                     Name = "export_albl_to_bartender",
-                    Description = "只读加载工作区白名单内的 .albl 模板，按 300 DPI 渲染静态嵌入式底图并调用本机 BarTender 2016 Automation COM 在工作区外隔离临时目录生成真实 .btw 文档（支持 2016R1 与 10.1 两种兼容版本），可选输出同目录设计规格 JSON。绝不修改源 .albl 或推进流水号；禁止覆盖源文件，默认拒绝覆盖已有目标文件；无 BarTender 或缺少单图种子时 fail-closed 返回脱敏错误码。",
+                    Description = "只读加载工作区白名单内的 .albl 模板，通过纯托管 MFC CArchive 序列化器离线导出原生可编辑的 BarTender .btw 文档（支持 2016R1 [ArchiveVersion=88734] 与 10.1 [ArchiveVersion=88634] 双版本原生输出，无需本机安装 BarTender 或外部种子模板），可选输出同目录设计规格 JSON。绝不修改源 .albl 或推进流水号；禁止覆盖源文件，默认拒绝覆盖已有目标文件。",
                     InputSchema = ParseSchema("""
                     {
                       "type": "object",
@@ -677,7 +683,7 @@ namespace AutoLabel.Mcp.Services
                           "default": 300,
                           "minimum": 72,
                           "maximum": 1200,
-                          "description": "静态底图渲染分辨率 DPI（72~1200），默认 300。"
+                          "description": "可选向后兼容参数：分辨率 DPI（72~1200），默认 300；纯托管原生可编辑导出模式下不执行整页栅格化。"
                         },
                         "exportSpecJson": {
                           "type": "boolean",
@@ -744,7 +750,7 @@ namespace AutoLabel.Mcp.Services
                     calibrationOffset = new[] { "offsetXMm", "offsetYMm" },
                     fields = new
                     {
-                        properties = new[] { "id", "displayName", "sourceType", "sdkFieldName", "isRequired", "fixedLength", "defaultValue", "dateTimeFormat", "serialRule" },
+                        properties = new[] { "id", "displayName", "description", "sourceType", "sdkFieldName", "isRequired", "fixedLength", "defaultValue", "dateTimeFormat", "serialRule" },
                         serialRule = new[] { "prefix", "suffix", "digitLength", "initialStart", "step", "disableZeroPadding", "resetPolicy", "direction", "radix", "resetAt", "copiesPerNumber" }
                     },
                     segments = new
@@ -876,8 +882,9 @@ namespace AutoLabel.Mcp.Services
                     tools = new[] { "analyze_bartender_template", "convert_bartender_template", "export_albl_to_bartender" },
                     supportedSourceExtensions = new[] { ".btw", ".xml" },
                     exportTargetVersions = new[] { "2016R1", "10.1" },
+                    exportSupportedNativeFormatVersions = new[] { "2016 R1", "10.1" },
                     exportDefaultDpi = 300,
-                    exportIsStaticRasterImageOnly = true,
+                    exportIsStaticRasterImageOnly = false,
                     parseModes = new[] { "btxml", "bartender_sdk", "fallback_unparsed" },
                     requiresConfirmationParameter = false,
                     forbidsSameSourceAndOutputPath = true,

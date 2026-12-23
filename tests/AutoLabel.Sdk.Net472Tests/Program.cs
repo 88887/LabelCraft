@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using AutoLabel.Core.Batch;
 using AutoLabel.Core.Diagnostics;
 using AutoLabel.Core.Errors;
+using AutoLabel.Core.Migration;
 using AutoLabel.Core.Models;
 using AutoLabel.Core.Storage;
 using AutoLabel.Core.Validation;
@@ -103,7 +104,9 @@ namespace AutoLabel.Sdk.Net472Tests
 
                 RunAllSdkAndPipelineTestsAsync(arch).GetAwaiter().GetResult();
                 RunLayerSdkTestsAsync(arch).GetAwaiter().GetResult();
-                Console.WriteLine($"[NET472-{arch}] ALL SDK & PIPELINE TESTS PASSED (TC-SDK-01~16 + TC-UI-06 + TC-LYR-08).");
+                RunDataSourceDescriptionSdkTestsAsync(arch).GetAwaiter().GetResult();
+                RunExtendedBarcodesSdkTestsAsync(arch).GetAwaiter().GetResult();
+                Console.WriteLine($"[NET472-{arch}] ALL SDK & PIPELINE TESTS PASSED (TC-SDK-01~16 + TC-UI-06 + TC-LYR-08 + TC-GDS-12 + TC-BC-24).");
                 return 0;
             }
             catch (Exception ex)
@@ -757,6 +760,7 @@ namespace AutoLabel.Sdk.Net472Tests
 
                     var afterPreviewBytes = File.ReadAllBytes(previewPath);
                     Assert(beforePreviewBytes.SequenceEqual(afterPreviewBytes), $"TC-SDK-16 (net472-{arch}) preview must not modify template file bytes");
+                    Assert(!File.Exists(previewPath + ".lock"), $"TC-FILE-08 (net472-{arch}) must not create sidecar .lock file in template directory");
 
                     // 20. TC-DS-26 (net472 x86/x64): T2.7-P2 v5 template valid & invalid consistency without UI or progress mutation
                     var p2Path = Path.Combine(scratch, "sdk_p2_v5.albl");
@@ -1208,6 +1212,43 @@ namespace AutoLabel.Sdk.Net472Tests
                     Assert(prtRes.Submitted && prtRes.TotalLabelsSubmitted == 2, "TC-LYR-08 SDK print failed: " + prtRes.ErrorMessage);
                 }
                 Console.WriteLine($"[NET472-{arch}] TC-LYR-08 PASSED.");
+
+                // TC-MIG-06 (T4.4-RC1): Pure-managed native editable .btw export runtime check under net472 x86/x64
+                {
+                    var nativeBtwPath = Path.Combine(scratch, "net472_native_export.btw");
+                    var nativeLoaded = CreateSdkTemplate();
+                    nativeLoaded.Template.Elements.Add(new TextElement
+                    {
+                        Id = "net472_t1",
+                        Name = "Net472Title",
+                        XMm = 5, YMm = 5, WidthMm = 50, HeightMm = 10,
+                        FontFamily = "Arial", FontSizePt = 11, IsBold = true,
+                        Segments = new List<DataSegment> { DataSegment.Fixed("NET472 Native BTW 中文") }
+                    });
+                    nativeLoaded.Template.Elements.Add(new BarcodeElement
+                    {
+                        Id = "net472_b1",
+                        Name = "Net472Code128",
+                        Symbology = BarcodeSymbology.Code128,
+                        XMm = 5, YMm = 18, WidthMm = 45, HeightMm = 12,
+                        Segments = new List<DataSegment> { DataSegment.Fixed("N472-C128-OK") }
+                    });
+                    var expRes = await AlblToBtwExportService.ExportFromLoadedTemplateAsync(
+                        loaded: nativeLoaded,
+                        sourceAlblPath: null,
+                        outputBtwPath: nativeBtwPath,
+                        renderPngProvider: null,
+                        options: new AlblToBtwExportOptions { TargetVersion = BarTenderTargetVersion.Version2016R1 });
+                    Assert(!expRes.IsStaticRasterImageOnly, $"TC-MIG-06 (net472-{arch}) must produce native editable btw");
+                    Assert(expRes.ActualFormatVersionLabel == "2016 R1", $"TC-MIG-06 (net472-{arch}) actualFormatVersion must be 2016 R1");
+                    Assert(File.Exists(nativeBtwPath), $"TC-MIG-06 (net472-{arch}) btw file not created");
+                    var btwBytes = File.ReadAllBytes(nativeBtwPath);
+                    using (var ms = new MemoryStream(btwBytes, writable: false))
+                    {
+                        Assert(LocalBarTender2016SdkProbe.HasBarTenderBinaryHeader(ms), $"TC-MIG-06 (net472-{arch}) invalid btw binary header");
+                    }
+                    Console.WriteLine($"[NET472-{arch}] TC-MIG-06 PASSED (btw={btwBytes.Length} bytes).");
+                }
             }
             finally
             {
@@ -1302,6 +1343,135 @@ namespace AutoLabel.Sdk.Net472Tests
             {
                 SentCount++;
                 return new RawWriteResult { Succeeded = true, BytesWritten = payload.Length, FailedStage = RawWriteStage.None };
+            }
+        }
+
+        private static async Task RunDataSourceDescriptionSdkTestsAsync(string arch)
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "AutoLabel_Net472_DsDesc_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var repo = new AlblTemplateRepository();
+                var globalPath = Path.Combine(tempDir, "global.json");
+                var globalStore = new FileGlobalDataSourceStore(globalPath);
+                await globalStore.SaveAsync(new GlobalDataSourceDocument
+                {
+                    DataSources = new List<TemplateField>
+                    {
+                        new TemplateField
+                        {
+                            Id = "g_desc",
+                            DisplayName = "C_PLANT",
+                            SdkFieldName = "C_PLANT",
+                            SourceType = FieldSourceType.ManualInput,
+                            Description = "全局厂区描述"
+                        }
+                    }
+                }, globalPath);
+
+                var tplPath = Path.Combine(tempDir, "desc_net472.albl");
+                await repo.SaveTemplateAsync(tplPath, new LoadedTemplate
+                {
+                    Template = new LabelTemplate
+                    {
+                        Name = "Net472Desc",
+                        Fields = new List<TemplateField>
+                        {
+                            new TemplateField
+                            {
+                                Id = "f_local",
+                                DisplayName = "QTY",
+                                SdkFieldName = "QTY",
+                                SourceType = FieldSourceType.ManualInput,
+                                Description = "数量说明\n第二行"
+                            },
+                            new TemplateField
+                            {
+                                Id = "f_empty",
+                                DisplayName = "EMPTY",
+                                SdkFieldName = "EMPTY",
+                                SourceType = FieldSourceType.ManualInput,
+                                Description = "   "
+                            }
+                        },
+                        Elements = new List<LabelElement>
+                        {
+                            new TextElement
+                            {
+                                Id = "t1",
+                                XMm = 2, YMm = 2, WidthMm = 40, HeightMm = 8,
+                                Segments = new List<DataSegment> { DataSegment.GlobalDataSource("g_desc", "C_PLANT") }
+                            }
+                        }
+                    }
+                });
+
+                using (var client = new AutoLabelClient(
+                    globalDataSourceStore: globalStore,
+                    globalDataSourceStorePath: globalPath))
+                {
+                    var fields = await client.GetTemplateFieldsAsync(tplPath);
+                    var localField = fields.Single(f => f.FieldId == "f_local");
+                    var emptyField = fields.Single(f => f.FieldId == "f_empty");
+                    var globalField = fields.Single(f => f.FieldId == "g_desc");
+
+                    Assert(localField.Description == "数量说明\n第二行", "TC-GDS-12 net472: local description mismatch");
+                    Assert(emptyField.Description == null, "TC-GDS-12 net472: whitespace description should normalize to null");
+                    Assert(globalField.IsGlobal && globalField.Description == "全局厂区描述", "TC-GDS-12 net472: global description mismatch");
+                }
+
+                Console.WriteLine($"[NET472-{arch}] TC-GDS-12 PASSED.");
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
+            }
+        }
+
+        private static async Task RunExtendedBarcodesSdkTestsAsync(string arch)
+        {
+            var tempDir = Path.Combine(Path.GetTempPath(), "AutoLabel_Net472_T227_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var repo = new AlblTemplateRepository();
+                var tplPath = Path.Combine(tempDir, "extended_7_barcodes_v12.albl");
+                var tpl = new LabelTemplate
+                {
+                    Name = "T227_Net472_All7",
+                    Page = new PageSetup { LabelWidthMm = 100, LabelHeightMm = 80, Columns = 1 },
+                    Elements = new List<LabelElement>
+                    {
+                        new BarcodeElement { Id = "b1", XMm = 4, YMm = 4, WidthMm = 20, HeightMm = 20, Symbology = BarcodeSymbology.Gs1QrCode, XDimensionMm = 0.40, ShowHumanReadableText = false, Segments = new List<DataSegment> { DataSegment.Fixed("(01)09501101530003") } },
+                        new BarcodeElement { Id = "b2", XMm = 30, YMm = 4, WidthMm = 20, HeightMm = 20, Symbology = BarcodeSymbology.Aztec, XDimensionMm = 0.40, AztecErrorCorrectionPercent = 30, ShowHumanReadableText = false, Segments = new List<DataSegment> { DataSegment.Fixed("AZTEC-NET472") } },
+                        new BarcodeElement { Id = "b3", XMm = 4, YMm = 28, WidthMm = 42, HeightMm = 10, Symbology = BarcodeSymbology.Interleaved2Of5, XDimensionMm = 0.30, ItfIncludeCheckDigit = true, Segments = new List<DataSegment> { DataSegment.Fixed("12345") } },
+                        new BarcodeElement { Id = "b4", XMm = 50, YMm = 28, WidthMm = 42, HeightMm = 10, Symbology = BarcodeSymbology.Code93, XDimensionMm = 0.30, Segments = new List<DataSegment> { DataSegment.Fixed("CODE93") } },
+                        new BarcodeElement { Id = "b5", XMm = 4, YMm = 42, WidthMm = 42, HeightMm = 10, Symbology = BarcodeSymbology.Codabar, XDimensionMm = 0.30, CodabarStartChar = 'B', CodabarStopChar = 'D', Segments = new List<DataSegment> { DataSegment.Fixed("12345") } },
+                        new BarcodeElement { Id = "b6", XMm = 50, YMm = 42, WidthMm = 42, HeightMm = 10, Symbology = BarcodeSymbology.Msi, XDimensionMm = 0.30, Segments = new List<DataSegment> { DataSegment.Fixed("123456") } },
+                        new BarcodeElement { Id = "b7", XMm = 4, YMm = 56, WidthMm = 65, HeightMm = 10, Symbology = BarcodeSymbology.Plessey, XDimensionMm = 0.25, Segments = new List<DataSegment> { DataSegment.Fixed("1234AB") } }
+                    }
+                };
+                await repo.SaveTemplateAsync(tplPath, new LoadedTemplate { Template = tpl });
+                var reloaded = await repo.LoadAsync(tplPath);
+                Assert(reloaded.Manifest.SchemaVersion == 12, "TC-BC-24 net472: expected schemaVersion 12");
+
+                using (var client = new AutoLabelClient())
+                {
+                    var preview = await client.RenderPreviewAsync(new SdkPreviewRequest
+                    {
+                        TemplatePath = tplPath,
+                        Dpi = 300,
+                        StrictValidation = true
+                    });
+                    Assert(preview.Succeeded && preview.PngBytes != null && preview.PngBytes.Length > 500, "TC-BC-24 net472: expected non-empty PNG bytes");
+                }
+
+                Console.WriteLine($"[NET472-{arch}] TC-BC-24 PASSED.");
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); } catch { }
             }
         }
 

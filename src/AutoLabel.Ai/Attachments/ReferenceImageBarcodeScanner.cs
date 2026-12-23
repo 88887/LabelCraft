@@ -237,13 +237,12 @@ namespace AutoLabel.Ai.Attachments
                 // Spatial + content deduplication: keep two separate physical barcodes even when they share identical symbology and text.
                 foreach (var (res, offX, offY, scale) in found)
                 {
-                    var symbology = MapBarcodeFormat(res.BarcodeFormat);
+                    var text = (res.Text ?? string.Empty).Trim();
+                    var symbology = MapBarcodeFormat(res.BarcodeFormat, text);
                     if (string.IsNullOrEmpty(symbology))
                     {
                         continue;
                     }
-
-                    var text = (res.Text ?? string.Empty).Trim();
                     var hint = new DetectedBarcodeHint
                     {
                         Symbology = symbology,
@@ -444,7 +443,7 @@ namespace AutoLabel.Ai.Attachments
             return new RGBLuminanceSource(pixels, rgba.Width, rgba.Height, RGBLuminanceSource.BitmapFormat.RGBA32);
         }
 
-        private static string MapBarcodeFormat(BarcodeFormat format)
+        private static string MapBarcodeFormat(BarcodeFormat format, string decodedText)
         {
             return format switch
             {
@@ -456,11 +455,30 @@ namespace AutoLabel.Ai.Attachments
                 BarcodeFormat.EAN_8 => "Ean8",
                 BarcodeFormat.UPC_A => "UpcA",
                 BarcodeFormat.UPC_E => "UpcE",
-                BarcodeFormat.ITF => "Itf14",
+                BarcodeFormat.ITF => IsValidItf14Text(decodedText) ? "Itf14" : "Interleaved2Of5",
                 BarcodeFormat.PDF_417 => "Pdf417",
                 BarcodeFormat.AZTEC => "Aztec",
+                BarcodeFormat.CODE_93 => "Code93",
+                BarcodeFormat.CODABAR => "Codabar",
+                BarcodeFormat.MSI => "Msi",
+                BarcodeFormat.PLESSEY => "Plessey",
                 _ => string.Empty
             };
+        }
+
+        private static bool IsValidItf14Text(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.Length != 14) return false;
+            var sum = 0;
+            for (var i = 0; i < 13; i++)
+            {
+                var c = text[i];
+                if (c < '0' || c > '9') return false;
+                sum += (i % 2 == 0) ? (c - '0') * 3 : (c - '0');
+            }
+            var check = text[13];
+            if (check < '0' || check > '9') return false;
+            return ((10 - (sum % 10)) % 10) == (check - '0');
         }
     }
 }

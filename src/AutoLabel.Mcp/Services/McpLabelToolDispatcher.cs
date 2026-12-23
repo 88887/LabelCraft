@@ -170,7 +170,7 @@ namespace AutoLabel.Mcp.Services
             _printerEnumerator = printerEnumerator ?? new WindowsPrinterEnumerator(_printBackend);
             _clock = clock ?? SystemClock.Instance;
             _barTenderSdkProbe = barTenderSdkProbe ?? LocalBarTender2016SdkProbe.Instance;
-            _barTenderBtwExporter = barTenderBtwExporter ?? LocalBarTender2016ComExporter.Instance;
+            _barTenderBtwExporter = barTenderBtwExporter ?? NativeBarTenderBtwExporter.Instance;
             _lockTimeout = lockTimeout ?? TimeSpan.FromSeconds(15);
 
             _printPipeline = new PrintPipeline(
@@ -1131,6 +1131,8 @@ namespace AutoLabel.Mcp.Services
                     outputFileName = Path.GetFileName(exportResult.OutputBtwPath),
                     outputSha256 = exportResult.OutputSha256,
                     targetVersion = exportResult.TargetVersion.ToProtocolToken(),
+                    requestedTargetVersion = exportResult.RequestedTargetVersion.ToProtocolToken(),
+                    actualFormatVersion = exportResult.ActualFormatVersionLabel,
                     compatibleVersion = exportResult.CompatibleVersionLabel,
                     renderDpi = exportResult.RenderDpi,
                     page = new

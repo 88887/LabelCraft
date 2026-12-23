@@ -9,6 +9,7 @@ namespace AutoLabel.Sdk
     {
         public string FieldId { get; set; } = string.Empty;
         public string DisplayName { get; set; } = string.Empty;
+        public string? Description { get; set; }
         public string? SdkFieldName { get; set; }
         public FieldSourceType SourceType { get; set; }
         public bool IsRequired { get; set; }
