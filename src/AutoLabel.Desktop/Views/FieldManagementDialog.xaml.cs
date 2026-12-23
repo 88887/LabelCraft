@@ -16,6 +16,20 @@ using Microsoft.Win32;
 
 namespace AutoLabel.Desktop.Views
 {
+    internal sealed class DataSourceDisplayItem
+    {
+        public DataSourceDisplayItem(string displayText, string? toolTipText)
+        {
+            DisplayText = displayText ?? string.Empty;
+            ToolTipText = TemplateField.NormalizeDescription(toolTipText);
+        }
+
+        public string DisplayText { get; }
+        public string? ToolTipText { get; }
+
+        public override string ToString() => DisplayText;
+    }
+
     public partial class FieldManagementDialog : Window
     {
         private readonly LabelTemplate? _template;
@@ -247,22 +261,27 @@ namespace AutoLabel.Desktop.Views
             BindSelectedFieldToEditor();
         }
 
-        private string FormatFieldListItem(TemplateField field, bool isGlobal)
+        private DataSourceDisplayItem FormatFieldListItem(TemplateField field, bool isGlobal)
         {
             var name = string.IsNullOrWhiteSpace(field.DisplayName) ? "（未命名）" : field.DisplayName;
             var prefix = isGlobal ? "🌐 " : "▸ ";
+            string display;
             if (field.SourceType == FieldSourceType.SerialNumber && isGlobal &&
                 _workingGlobalRuntime.SerialProgressMap.TryGetValue(field.Id, out var progress))
             {
-                return $"{prefix}{name}  [流水号 · {progress.LastUsedNumber}]";
+                display = $"{prefix}{name}  [流水号 · {progress.LastUsedNumber}]";
+            }
+            else
+            {
+                display = field.SourceType switch
+                {
+                    FieldSourceType.CurrentDate or FieldSourceType.CurrentTime => $"{prefix}{name}  [日期/时间]",
+                    FieldSourceType.SerialNumber => $"{prefix}{name}  [流水号]",
+                    _ => $"{prefix}{name}"
+                };
             }
 
-            return field.SourceType switch
-            {
-                FieldSourceType.CurrentDate or FieldSourceType.CurrentTime => $"{prefix}{name}  [日期/时间]",
-                FieldSourceType.SerialNumber => $"{prefix}{name}  [流水号]",
-                _ => $"{prefix}{name}"
-            };
+            return new DataSourceDisplayItem(display, field.Description);
         }
 
         private void OnGlobalGroupHeaderClick(object sender, MouseButtonEventArgs e)
@@ -660,6 +679,7 @@ namespace AutoLabel.Desktop.Views
                 }
 
                 DisplayNameBox.Text = field.DisplayName ?? string.Empty;
+                DescriptionBox.Text = field.Description ?? string.Empty;
 
                 var isManual = field.SourceType == FieldSourceType.ManualInput;
                 var isDateTime = field.SourceType == FieldSourceType.CurrentDate || field.SourceType == FieldSourceType.CurrentTime;
@@ -752,8 +772,29 @@ namespace AutoLabel.Desktop.Views
             if (idx < 0 || idx >= list.Count) return;
 
             var field = list[idx];
-            field.DisplayName = DisplayNameBox.Text ?? string.Empty;
-            SelectedFieldHeaderText.Text = string.IsNullOrWhiteSpace(field.DisplayName) ? "数据源" : field.DisplayName;
+            if (ReferenceEquals(sender, DisplayNameBox))
+            {
+                var rawName = DisplayNameBox.Text ?? string.Empty;
+                var upperName = rawName.ToUpperInvariant();
+                if (!string.Equals(rawName, upperName, StringComparison.Ordinal))
+                {
+                    var caret = DisplayNameBox.CaretIndex;
+                    _isBindingSelection = true;
+                    try
+                    {
+                        DisplayNameBox.Text = upperName;
+                        DisplayNameBox.CaretIndex = Math.Min(caret, upperName.Length);
+                    }
+                    finally { _isBindingSelection = false; }
+                }
+
+                field.DisplayName = upperName;
+                SelectedFieldHeaderText.Text = string.IsNullOrWhiteSpace(field.DisplayName) ? "数据源" : field.DisplayName;
+            }
+            else if (ReferenceEquals(sender, DescriptionBox))
+            {
+                field.Description = DescriptionBox.Text;
+            }
 
             if (field.SourceType == FieldSourceType.ManualInput)
             {
@@ -788,16 +829,19 @@ namespace AutoLabel.Desktop.Views
                 _rawSerialInitialStartById[field.Id] = SerialInitialStartBox.Text ?? string.Empty;
             }
 
-            _isBindingSelection = true;
-            try
+            if (ReferenceEquals(sender, DisplayNameBox) || ReferenceEquals(sender, DescriptionBox))
             {
-                ActiveListBox.ItemsSource = null;
-                ActiveListBox.ItemsSource = list.Select(f => FormatFieldListItem(f, _activeScopeIsGlobal)).ToList();
-                ActiveListBox.SelectedIndex = idx;
-            }
-            finally
-            {
-                _isBindingSelection = false;
+                _isBindingSelection = true;
+                try
+                {
+                    ActiveListBox.ItemsSource = null;
+                    ActiveListBox.ItemsSource = list.Select(f => FormatFieldListItem(f, _activeScopeIsGlobal)).ToList();
+                    ActiveListBox.SelectedIndex = idx;
+                }
+                finally
+                {
+                    _isBindingSelection = false;
+                }
             }
 
             UpdateLivePreviewAndValidation();

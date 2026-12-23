@@ -180,7 +180,7 @@ namespace AutoLabel.Desktop.Tests
             Assert.True(Directory.Exists(viewsDir), $"Views directory not found: {viewsDir}");
 
             var dialogFiles = Directory.GetFiles(viewsDir, "*.xaml", SearchOption.TopDirectoryOnly);
-            Assert.Equal(12, dialogFiles.Length);
+            Assert.Equal(13, dialogFiles.Length);
 
             var allowedChromeBgs = new[] { "#E5EAF0", "#E9EDF3", "#EFF2F6", "#0066CC" };
 

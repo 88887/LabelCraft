@@ -309,18 +309,10 @@ namespace AutoLabel.Desktop.Services
 
             foreach (var f in fields)
             {
-                list.Add(new TemplateField
+                if (f != null)
                 {
-                    Id = f.Id,
-                    DisplayName = f.DisplayName,
-                    SourceType = f.SourceType,
-                    SdkFieldName = f.SdkFieldName,
-                    IsRequired = f.IsRequired,
-                    FixedLength = f.FixedLength,
-                    DefaultValue = f.DefaultValue,
-                    DateTimeFormat = f.DateTimeFormat,
-                    SerialRule = f.SerialRule?.Clone()
-                });
+                    list.Add(f.Clone());
+                }
             }
 
             return list;

@@ -129,12 +129,33 @@
 
                             <Border Style="{StaticResource InspectorCardStyle}">
                                 <StackPanel>
-                                    <TextBlock Text="旋转角度" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,8"/>
-                                    <ComboBox x:Name="DlgRotationCombo" Height="30" Width="180" HorizontalAlignment="Left" DropDownClosed="OnLiveComboCommit" SelectionChanged="OnLiveComboSelectionChanged">
-                                        <ComboBoxItem Content="0°" Tag="Deg0"/>
-                                        <ComboBoxItem Content="90°" Tag="Deg90"/>
-                                        <ComboBoxItem Content="180°" Tag="Deg180"/>
-                                        <ComboBoxItem Content="270°" Tag="Deg270"/>
+                                    <TextBlock Text="旋转角度与定位锚点" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" Margin="0,0,0,8"/>
+                                    <UniformGrid Columns="2" Margin="0,0,0,8">
+                                        <StackPanel Margin="0,0,10,0">
+                                            <TextBlock Text="正交旋转" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                            <ComboBox x:Name="DlgRotationCombo" Height="30" HorizontalAlignment="Stretch" DropDownClosed="OnLiveComboCommit" SelectionChanged="OnLiveComboSelectionChanged">
+                                                <ComboBoxItem Content="0°" Tag="Deg0"/>
+                                                <ComboBoxItem Content="90°" Tag="Deg90"/>
+                                                <ComboBoxItem Content="180°" Tag="Deg180"/>
+                                                <ComboBoxItem Content="270°" Tag="Deg270"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="任意角度 (0°–359.9°)" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                            <TextBox x:Name="DlgCustomAngleBox" Height="30" LostKeyboardFocus="OnCustomAngleCommit" PreviewKeyDown="OnCustomAngleKeyDown"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <TextBlock Text="定位锚点（9 宫格）" FontSize="11.5" Foreground="#475569" Margin="0,0,0,4"/>
+                                    <ComboBox x:Name="DlgAnchorPointCombo" Height="30" Width="220" HorizontalAlignment="Left" SelectionChanged="OnAnchorPointSelectionChanged">
+                                        <ComboBoxItem Content="左上 (TopLeft)" Tag="TopLeft"/>
+                                        <ComboBoxItem Content="中上 (TopCenter)" Tag="TopCenter"/>
+                                        <ComboBoxItem Content="右上 (TopRight)" Tag="TopRight"/>
+                                        <ComboBoxItem Content="左中 (MiddleLeft)" Tag="MiddleLeft"/>
+                                        <ComboBoxItem Content="居中 (MiddleCenter)" Tag="MiddleCenter"/>
+                                        <ComboBoxItem Content="右中 (MiddleRight)" Tag="MiddleRight"/>
+                                        <ComboBoxItem Content="左下 (BottomLeft)" Tag="BottomLeft"/>
+                                        <ComboBoxItem Content="中下 (BottomCenter)" Tag="BottomCenter"/>
+                                        <ComboBoxItem Content="右下 (BottomRight)" Tag="BottomRight"/>
                                     </ComboBox>
                                 </StackPanel>
                             </Border>
@@ -174,10 +195,10 @@
                                     </Grid>
 
                                     <StackPanel Orientation="Horizontal">
-                                        <CheckBox x:Name="DlgBoldCheck" Content="粗体" Margin="0,0,20,0" Click="OnLiveCheckClick"/>
-                                        <CheckBox x:Name="DlgItalicCheck" Content="斜体" Margin="0,0,20,0" Click="OnLiveCheckClick"/>
-                                        <CheckBox x:Name="DlgTextUnderlineCheck" Content="下划线" Margin="0,0,20,0" Click="OnLiveCheckClick"/>
-                                        <CheckBox x:Name="DlgTextStrikethroughCheck" Content="删除线" Click="OnLiveCheckClick"/>
+                                        <CheckBox x:Name="DlgBoldCheck" Content="粗体" IsThreeState="False" Margin="0,0,20,0" Checked="OnLiveCheckChanged" Unchecked="OnLiveCheckChanged"/>
+                                        <CheckBox x:Name="DlgItalicCheck" Content="斜体" IsThreeState="False" Margin="0,0,20,0" Checked="OnLiveCheckChanged" Unchecked="OnLiveCheckChanged"/>
+                                        <CheckBox x:Name="DlgTextUnderlineCheck" Content="下划线" IsThreeState="False" Margin="0,0,20,0" Checked="OnLiveCheckChanged" Unchecked="OnLiveCheckChanged"/>
+                                        <CheckBox x:Name="DlgTextStrikethroughCheck" Content="删除线" IsThreeState="False" Checked="OnLiveCheckChanged" Unchecked="OnLiveCheckChanged"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
@@ -197,7 +218,7 @@
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
                                         <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
-                                            <CheckBox x:Name="DlgTextInvertCheck" Content="黑底白字（反白）" FontSize="12" Margin="0,0,0,4" Click="OnLiveCheckClick"/>
+                                            <CheckBox x:Name="DlgTextInvertCheck" Content="黑底白字（反白）" IsThreeState="False" HorizontalAlignment="Left" FontSize="12" Margin="0,0,0,4" Checked="OnLiveCheckChanged" Unchecked="OnLiveCheckChanged"/>
                                             <TextBlock Text="1bpp 黑底白字输出，支持搭配左侧「边框」页的内边距与圆角外框使用。" FontSize="11" Foreground="#64748B" TextWrapping="Wrap"/>
                                         </StackPanel>
                                         <Border Grid.Column="1" Width="136" Height="64" Background="#FFFFFF" BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="6" Padding="4" VerticalAlignment="Center">
@@ -516,6 +537,41 @@
                                             <CheckBox x:Name="DlgEanUpcCheckDigitCheck" Content="检验位：已启用（必需）" IsChecked="True" IsEnabled="False" Margin="0,0,24,0"/>
                                             <CheckBox x:Name="DlgEanUpcExtendGuardCheck" Content="延伸防护条" Click="OnBarcodeDetailCheckClick"/>
                                         </StackPanel>
+                                    </StackPanel>
+
+                                    <!-- Aztec Code (T2.27) -->
+                                    <StackPanel x:Name="PanelAztecOptions" Visibility="Collapsed">
+                                        <UniformGrid Columns="2">
+                                            <StackPanel Margin="0,0,10,8">
+                                                <TextBlock Text="纠错百分比 (5~95%)" Style="{StaticResource FieldLabelStyle}"/>
+                                                <TextBox x:Name="DlgAztecEcPercentBox" Height="30" LostKeyboardFocus="OnBarcodeDetailTextCommit" PreviewKeyDown="OnBarcodeDetailTextKeyDown"/>
+                                            </StackPanel>
+                                            <StackPanel Margin="0,0,0,8">
+                                                <TextBlock Text="符号层数" Style="{StaticResource FieldLabelStyle}"/>
+                                                <ComboBox x:Name="DlgAztecLayersCombo" Height="30" DisplayMemberPath="Label" DropDownClosed="OnBarcodeDetailComboCommit" SelectionChanged="OnBarcodeDetailComboSelectionChanged"/>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <TextBlock Text="文本编码" Style="{StaticResource FieldLabelStyle}"/>
+                                        <ComboBox x:Name="DlgAztecEncodingCombo" Height="30" DisplayMemberPath="Label" DropDownClosed="OnBarcodeDetailComboCommit" SelectionChanged="OnBarcodeDetailComboSelectionChanged"/>
+                                    </StackPanel>
+
+                                    <!-- Interleaved 2-of-5 (T2.27) -->
+                                    <StackPanel x:Name="PanelInterleaved2Of5Options" Visibility="Collapsed">
+                                        <CheckBox x:Name="DlgItfIncludeCheckDigitCheck" Content="启用检验位 (Mod 10，输入须为奇数位)" Click="OnBarcodeDetailCheckClick"/>
+                                    </StackPanel>
+
+                                    <!-- Codabar (T2.27) -->
+                                    <StackPanel x:Name="PanelCodabarOptions" Visibility="Collapsed">
+                                        <UniformGrid Columns="2">
+                                            <StackPanel Margin="0,0,10,0">
+                                                <TextBlock Text="起始字符" Style="{StaticResource FieldLabelStyle}"/>
+                                                <ComboBox x:Name="DlgCodabarStartCombo" Height="30" DropDownClosed="OnBarcodeDetailComboCommit" SelectionChanged="OnBarcodeDetailComboSelectionChanged"/>
+                                            </StackPanel>
+                                            <StackPanel>
+                                                <TextBlock Text="终止字符" Style="{StaticResource FieldLabelStyle}"/>
+                                                <ComboBox x:Name="DlgCodabarStopCombo" Height="30" DropDownClosed="OnBarcodeDetailComboCommit" SelectionChanged="OnBarcodeDetailComboSelectionChanged"/>
+                                            </StackPanel>
+                                        </UniformGrid>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
@@ -867,7 +923,7 @@
                                                 <ContextMenu x:Name="SegShareContextMenu"/>
                                             </Button.ContextMenu>
                                         </Button>
-                                        <TextBox x:Name="SegFieldNameBox" Height="30"
+                                        <TextBox x:Name="SegFieldNameBox" Height="30" CharacterCasing="Upper"
                                                  ToolTip="留空或 &lt;无&gt; 表示仅本对象使用的一般数据；输入名称即成为可共享与接口传值的变量"
                                                  LostKeyboardFocus="OnSegmentNameCommit" PreviewKeyDown="OnSegmentNameKeyDown"/>
                                     </DockPanel>

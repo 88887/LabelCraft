@@ -93,7 +93,7 @@ namespace AutoLabel.Desktop
         internal void TriggerUndoForTest() => OnUndoClick(this, new RoutedEventArgs());
         internal void TriggerNewTemplateForTest() => OnNewTemplateClick(this, new RoutedEventArgs());
 
-        private void InitializeAiAssistant()
+        private void InitializeAiAssistant(LocalAppConfig? preloadedConfig = null)
         {
             _aiChatClient = new OpenAiCompatibleClient(logger: _logger);
             _aiAssistantService = new AiLabelAssistantService(_aiChatClient, fontChecker: _fontChecker, logger: _logger, renderer: _renderer);
@@ -101,7 +101,7 @@ namespace AutoLabel.Desktop
 
             try
             {
-                var cfg = _configService.Load();
+                var cfg = preloadedConfig ?? _configService.Load();
                 _aiSettings = cfg.Ai?.Clone() ?? new AiAssistantSettings();
             }
             catch
@@ -477,9 +477,6 @@ namespace AutoLabel.Desktop
                 AiAssistantPanelCol.MinWidth = MinAiPanelWidth;
                 AiAssistantPanelCol.MaxWidth = MaxAiPanelWidth;
                 AiAssistantPanelCol.Width = new GridLength(Math.Max(MinAiPanelWidth, Math.Min(MaxAiPanelWidth, _lastAiPanelWidth)));
-
-                AiAssistantToggleBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DBEAFE"));
-                AiAssistantToggleBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#0066CC"));
             }
             else
             {
@@ -488,12 +485,78 @@ namespace AutoLabel.Desktop
                 AiAssistantSplitterCol.Width = new GridLength(0);
                 AiAssistantPanelCol.MinWidth = 0;
                 AiAssistantPanelCol.Width = new GridLength(0);
-
-                AiAssistantToggleBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F3F6FA"));
-                AiAssistantToggleBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#B8C3D0"));
             }
 
+            UpdateAiAssistantToggleButtonVisualState();
             RefreshAiContextSummary();
+        }
+
+        private void UpdateAiAssistantToggleButtonVisualState()
+        {
+            if (AiAssistantToggleBtn == null)
+            {
+                return;
+            }
+
+            var probing = _isAiConnectionProbing;
+            var verified = !probing && _aiSettings.IsConnectionVerified;
+            var hasProbeError = !probing && !verified && !string.IsNullOrWhiteSpace(_lastAiProbeError);
+            var expanded = _isAiPanelExpanded;
+
+            string bgHex;
+            string borderHex;
+            string iconHex;
+            string textHex;
+            string tooltip;
+
+            if (probing)
+            {
+                bgHex = expanded ? "#DBEAFE" : "#EFF6FF";
+                borderHex = expanded ? "#2563EB" : "#93C5FD";
+                iconHex = expanded ? "#1D4ED8" : "#2563EB";
+                textHex = expanded ? "#1E40AF" : "#1D4ED8";
+                tooltip = $"正在检测 AI 接口连通性（{_aiSettings.Model}）— 点击展开或折叠右侧面板";
+            }
+            else if (verified)
+            {
+                bgHex = expanded ? "#DBEAFE" : "#EFF6FF";
+                borderHex = expanded ? "#0066CC" : "#93C5FD";
+                iconHex = expanded ? "#0055AA" : "#0066CC";
+                textHex = expanded ? "#0055AA" : "#0066CC";
+                tooltip = $"AI 标签助手已就绪（{_aiSettings.Model}）— 点击展开或折叠右侧面板";
+            }
+            else if (hasProbeError)
+            {
+                bgHex = expanded ? "#FEE2E2" : "#FEF2F2";
+                borderHex = expanded ? "#DC2626" : "#FCA5A5";
+                iconHex = expanded ? "#B91C1C" : "#DC2626";
+                textHex = "#991B1B";
+                tooltip = "AI 标签助手不可用（连通检测失败）— 点击展开面板查看或重测";
+            }
+            else
+            {
+                bgHex = expanded ? "#E2E8F0" : "#F3F6FA";
+                borderHex = expanded ? "#94A3B8" : "#CBD5E1";
+                iconHex = expanded ? "#64748B" : "#94A3B8";
+                textHex = expanded ? "#475569" : "#64748B";
+                tooltip = _aiSettings.IsConfigured
+                    ? "AI 标签助手不可用（尚未测试通过）— 点击展开面板完成连通测试"
+                    : "AI 标签助手不可用（尚未配置接口）— 点击展开面板进行配置";
+            }
+
+            AiAssistantToggleBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(bgHex));
+            AiAssistantToggleBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(borderHex));
+            AiAssistantToggleBtn.ToolTip = tooltip;
+
+            if (AiAssistantToggleIcon != null)
+            {
+                AiAssistantToggleIcon.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString(iconHex));
+            }
+
+            if (AiAssistantToggleText != null)
+            {
+                AiAssistantToggleText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(textHex));
+            }
         }
 
         private void RefreshAiContextSummary()
@@ -775,9 +838,17 @@ namespace AutoLabel.Desktop
             RenderAiWelcomeCard();
         }
 
+        internal int AiSettingsOpenAttemptCountForTest { get; private set; }
+
         private void OnOpenAiSettingsClick(object sender, RoutedEventArgs e)
         {
-            if (!_isDesignMode || _suppressModalDialogs)
+            if (!_isDesignMode)
+            {
+                return;
+            }
+
+            AiSettingsOpenAttemptCountForTest++;
+            if (_suppressModalDialogs)
             {
                 return;
             }
@@ -1654,6 +1725,8 @@ namespace AutoLabel.Desktop
                         : (_aiSettings.IsConfigured ? "● 未测试通过" : "● 未配置");
                 }
             }
+
+            UpdateAiAssistantToggleButtonVisualState();
         }
 
         internal bool TryApplyAiProposal(AiEditProposal? proposal)

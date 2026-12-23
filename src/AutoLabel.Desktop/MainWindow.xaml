@@ -77,7 +77,7 @@
                         </StackPanel>
                     </Button>
 
-                    <!-- Design Mode Only: File Dropdown + Quick Save + Print + Preview + Undo/Redo + PageSetup + DataSource -->
+                    <!-- Design Mode Only: File + Tools + Help Dropdowns + Quick New/Save + Print + Preview + Undo/Redo + PageSetup + DataSource -->
                     <StackPanel x:Name="FileMenuHost" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="FileMenuBtn"
                                 Style="{StaticResource TitleBarButtonStyle}"
@@ -85,7 +85,7 @@
                                 FontWeight="SemiBold"
                                 Margin="0,0,1,0"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
-                                ToolTip="文件菜单（打开、新建、保存、另存为、迁移）"
+                                ToolTip="文件菜单（打开、新建、保存、另存为）"
                                 Click="OnFileMenuButtonClick">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="文件" VerticalAlignment="Center"/>
@@ -150,24 +150,137 @@
                                             </StackPanel>
                                         </DockPanel>
                                     </Button>
-                                    <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
-                                    <Button x:Name="MigrationWizardBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="BarTender 2016 存量模板只读迁移向导" Click="OnFileMenuMigrationWizardClick">
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </StackPanel>
+
+                    <!-- Tools Dropdown (T2.25, Design Mode Only) -->
+                    <StackPanel x:Name="ToolsMenuHost" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="ToolsMenuBtn"
+                                Style="{StaticResource TitleBarButtonStyle}"
+                                Padding="4,0"
+                                FontWeight="SemiBold"
+                                Margin="0,0,1,0"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                ToolTip="工具菜单（BTW 转换、MCP 与 AI 设置、.albl 文件关联）"
+                                Click="OnToolsMenuButtonClick">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="工具" VerticalAlignment="Center"/>
+                                <TextBlock Text="▾" FontSize="10" Foreground="#475569" Margin="2,1,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Popup x:Name="ToolsMenuPopup"
+                               PlacementTarget="{Binding ElementName=ToolsMenuBtn}"
+                               Placement="Bottom"
+                               VerticalOffset="4"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               PopupAnimation="Fade"
+                               PreviewKeyDown="OnToolsMenuPopupPreviewKeyDown"
+                               Closed="OnToolsMenuPopupClosed">
+                            <Border x:Name="ToolsMenuPopupContent"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="5"
+                                    MinWidth="228"
+                                    PreviewKeyDown="OnToolsMenuPopupPreviewKeyDown">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#0F172A" BlurRadius="14" ShadowDepth="4" Opacity="0.14"/>
+                                </Border.Effect>
+                                <StackPanel>
+                                    <Button x:Name="MigrationWizardBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="BarTender 2016 存量模板 (.btw / .xml) 只读迁移转换" Click="OnToolsMenuMigrationWizardClick">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Data="M 2,8 H 14 M 10,4 L 14,8 L 10,12 M 4,3 H 2 V 13 H 4" Stroke="#334155" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="迁移 (.btw)" VerticalAlignment="Center"/>
+                                            <TextBlock Text="BTW 转换" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
                                     <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
-                                    <Button x:Name="RegisterShellAssocMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="将 .albl 文件与本程序关联并注册资源管理器缩略图（当前用户，免管理员）" Click="OnFileMenuRegisterShellAssocClick">
+                                    <Button x:Name="ToolsMcpSettingsMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="打开本机 MCP 服务状态与设置弹窗" Click="OnToolsMenuMcpSettingsClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 3,5 H 15 M 3,10 H 15 M 3,15 H 15 M 6,5 A 1.5,1.5 0 1 0 6,5.01 M 12,10 A 1.5,1.5 0 1 0 12,10.01 M 8,15 A 1.5,1.5 0 1 0 8,15.01" Stroke="#0066CC" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="MCP 服务设置" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="ToolsAiSettingsMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="打开 AI 标签助手模型与连接配置弹窗" Click="OnToolsMenuAiSettingsClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 9,2 L 10.6,6.4 L 15,8 L 10.6,9.6 L 9,14 L 7.4,9.6 L 3,8 L 7.4,6.4 Z" Stroke="#0066CC" StrokeThickness="1.4" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="AI 模型与连接设置" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
+                                    <Button x:Name="RegisterShellAssocMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="将 .albl 文件与本程序关联并注册资源管理器缩略图（当前用户，免管理员）" Click="OnToolsMenuRegisterShellAssocClick">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 7,12 L 9,14 L 13,9.5" Stroke="#0066CC" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="注册/修复 .albl 文件关联" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
-                                    <Button x:Name="UnregisterShellAssocMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="取消当前用户的 .albl 文件关联与缩略图注册" Click="OnFileMenuUnregisterShellAssocClick">
+                                    <Button x:Name="UnregisterShellAssocMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="取消当前用户的 .albl 文件关联与缩略图注册" Click="OnToolsMenuUnregisterShellAssocClick">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 7.5,10 L 12.5,15 M 12.5,10 L 7.5,15" Stroke="#64748B" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="取消 .albl 文件关联" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+                    </StackPanel>
+
+                    <!-- Help Dropdown (T2.25, Design Mode Only) -->
+                    <StackPanel x:Name="HelpMenuHost" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="HelpMenuBtn"
+                                Style="{StaticResource TitleBarButtonStyle}"
+                                Padding="4,0"
+                                FontWeight="SemiBold"
+                                Margin="0,0,1,0"
+                                WindowChrome.IsHitTestVisibleInChrome="True"
+                                ToolTip="帮助菜单（快捷键说明、诊断日志、关于）"
+                                Click="OnHelpMenuButtonClick">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="帮助" VerticalAlignment="Center"/>
+                                <TextBlock Text="▾" FontSize="10" Foreground="#475569" Margin="2,1,0,0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Popup x:Name="HelpMenuPopup"
+                               PlacementTarget="{Binding ElementName=HelpMenuBtn}"
+                               Placement="Bottom"
+                               VerticalOffset="4"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               PopupAnimation="Fade"
+                               PreviewKeyDown="OnHelpMenuPopupPreviewKeyDown"
+                               Closed="OnHelpMenuPopupClosed">
+                            <Border x:Name="HelpMenuPopupContent"
+                                    Background="#FFFFFF"
+                                    BorderBrush="#CBD5E1"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="5"
+                                    MinWidth="204"
+                                    PreviewKeyDown="OnHelpMenuPopupPreviewKeyDown">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#0F172A" BlurRadius="14" ShadowDepth="4" Opacity="0.14"/>
+                                </Border.Effect>
+                                <StackPanel>
+                                    <Button x:Name="ShortcutGuideMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="查看模板设计与打印常用快捷键" Click="OnHelpMenuShortcutGuideClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 2,5 H 16 V 14 H 2 Z M 5,8 H 6 M 8.5,8 H 9.5 M 12,8 H 13 M 5,11 H 13" Stroke="#334155" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="快捷键说明" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="OpenLogsFolderMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="在资源管理器中打开本地诊断日志目录" Click="OnHelpMenuOpenLogsFolderClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 2,4 H 8 L 10,6 H 17 V 15 H 2 Z" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="打开诊断日志目录" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
+                                    <Button x:Name="AboutVersionMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="查看软件版本号与运行环境" Click="OnHelpMenuAboutVersionClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 9,2 A 7,7 0 1 0 9,16 A 7,7 0 1 0 9,2 Z M 9,8 V 12.5 M 9,5.5 V 6" Stroke="#0066CC" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="关于 AutoLabel" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>
@@ -222,20 +335,6 @@
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="M 1,9 C 4,4 14,4 17,9 C 14,14 4,14 1,9 Z M 9,6.5 A 2.5,2.5 0 1 0 9,11.5 A 2.5,2.5 0 1 0 9,6.5 Z" Stroke="#334155" StrokeThickness="1.4" Width="13" Height="13" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
                             <TextBlock Text="预览 (F5)" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-
-                    <!-- Quick BTW Convert Button (T2.15, Design Mode Only, placed after Preview) -->
-                    <Button x:Name="QuickBtwConvertBtn"
-                            Style="{StaticResource TitleBarButtonStyle}"
-                            Padding="4,0"
-                            Margin="0,0,1,0"
-                            WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="BarTender 2016 存量模板 (.btw / .xml) 只读迁移转换"
-                            Click="OnOpenMigrationWizardClick">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="M 2,8 H 14 M 10,4 L 14,8 L 10,12 M 4,3 H 2 V 13 H 4" Stroke="#334155" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="BTW 转换" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
@@ -323,11 +422,11 @@
                             Margin="0,0,3,0"
                             Visibility="Collapsed"
                             WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="展开或折叠右侧 AI 标签助手面板（仅模板设计模式可用）"
+                            ToolTip="AI 标签助手不可用（尚未配置接口）— 点击展开面板进行配置"
                             Click="OnToggleAiAssistantClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Path Data="M 8,1 L 9.8,6.2 L 15,8 L 9.8,9.8 L 8,15 L 6.2,9.8 L 1,8 L 6.2,6.2 Z" Fill="#0066CC" Width="11" Height="11" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="AiAssistantToggleText" Text="AI 助手" Foreground="#0066CC" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Path x:Name="AiAssistantToggleIcon" Data="M 8,1 L 9.8,6.2 L 15,8 L 9.8,9.8 L 8,15 L 6.2,9.8 L 1,8 L 6.2,6.2 Z" Fill="#94A3B8" Width="11" Height="11" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AiAssistantToggleText" Text="AI 助手" Foreground="#64748B" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="ToggleModeBtn"
@@ -733,151 +832,206 @@
                 </WrapPanel>
             </Border>
 
-            <!-- Main 3-Pane Designer Workspace (Left Tree 252px · Center Adaptive Canvas · Right Collapsible/Resizable AI Assistant UI-10; Legacy Inspector kept collapsed) -->
+            <!-- Main 3-Pane Designer Workspace (Left BarTender-style Tabbed Toolbox 252px resizable · Center Adaptive Canvas · Right Collapsible/Resizable AI Assistant UI-10; Legacy Inspector kept collapsed) -->
             <Grid x:Name="DesignerWorkspaceGrid" Grid.Row="2">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="252"/>
+                    <ColumnDefinition x:Name="LeftToolboxCol" Width="252" MinWidth="210" MaxWidth="420"/>
                     <ColumnDefinition Width="*" MinWidth="260"/>
                     <ColumnDefinition x:Name="AiAssistantSplitterCol" Width="0"/>
                     <ColumnDefinition x:Name="AiAssistantPanelCol" Width="0" MinWidth="0" MaxWidth="1200"/>
                     <ColumnDefinition Width="0"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Left Dock: 3-Section Collapsible & Resizable Panels (Data Sources · Layers · Canvas Object Tree, REQ-DES-12) -->
-                <Border Grid.Column="0" Background="{StaticResource SurfacePanelBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,1,0" Padding="10,8">
-                    <Grid x:Name="LeftDockSectionsGrid">
+                <!-- Left Dock: BarTender-style Full-Height Tabbed Toolbox (Data Sources · Layers · Canvas Object Tree) -->
+                <Border Grid.Column="0" Background="{StaticResource SurfacePanelBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,0,1,0" Padding="0">
+                    <Grid x:Name="LeftDockToolboxGrid">
                         <Grid.RowDefinitions>
-                            <RowDefinition x:Name="DataSourcesSectionRow" Height="0.9*" MinHeight="28"/>
-                            <RowDefinition x:Name="LeftDockSplitter1Row" Height="8"/>
-                            <RowDefinition x:Name="LayersSectionRow" Height="1.05*" MinHeight="28"/>
-                            <RowDefinition x:Name="LeftDockSplitter2Row" Height="8"/>
-                            <RowDefinition x:Name="ElementsTreeSectionRow" Height="1.15*" MinHeight="28"/>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
-                        <!-- Section 1: Data Sources -->
-                        <DockPanel Grid.Row="0">
-                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,4">
-                                <Button Content="管理..." DockPanel.Dock="Right" Style="{StaticResource CompactToolbarButtonStyle}" Height="22" Padding="7,0" FontSize="11" Foreground="#0066CC" FontWeight="SemiBold" Click="OnOpenFieldManagerClick"/>
-                                <Button x:Name="ToggleDataSourcesSectionBtn" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Left" Cursor="Hand" Click="OnToggleDataSourcesSectionClick" ToolTip="点击折叠/展开数据源面板">
+                        <!-- Active Panel Content (100% height) -->
+                        <Grid Grid.Row="0" Margin="10,8,10,6">
+                            <!-- Tab 1: Data Sources -->
+                            <DockPanel x:Name="DataSourcesTabPanel" Visibility="Collapsed">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                    <Button Content="管理..." DockPanel.Dock="Right" Style="{StaticResource CompactToolbarButtonStyle}" Height="22" Padding="8,0" FontSize="11" Foreground="#0066CC" FontWeight="SemiBold" Click="OnOpenFieldManagerClick"/>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock x:Name="DataSourcesChevronText" Text="▾" FontSize="11" Foreground="#64748B" Width="12" VerticalAlignment="Center"/>
-                                        <Path Data="M 3,5 C 3,3.3 15,3.3 15,5 V 13 C 15,14.7 3,14.7 3,13 Z M 3,5 C 3,6.7 15,6.7 15,5 M 3,9 C 3,10.7 15,10.7 15,9" Stroke="#0066CC" StrokeThickness="1.4" Width="12" Height="12" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="数据源" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                        <Path Data="M 3,5 C 3,3.3 15,3.3 15,5 V 13 C 15,14.7 3,14.7 3,13 Z M 3,5 C 3,6.7 15,6.7 15,5 M 3,9 C 3,10.7 15,10.7 15,9" Stroke="#0066CC" StrokeThickness="1.4" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="数据源" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <ListBox x:Name="DataSourcesList" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Padding="2" MouseDoubleClick="OnDataSourcesListMouseDoubleClick">
+                                    <ListBox.Resources>
+                                        <Style TargetType="ToolTip">
+                                            <Setter Property="MaxWidth" Value="320"/>
+                                            <Setter Property="ContentTemplate">
+                                                <Setter.Value>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding}" TextWrapping="Wrap"/>
+                                                    </DataTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.Resources>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding DisplayText}" TextTrimming="CharacterEllipsis"/>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                            <Setter Property="Padding" Value="7,4"/>
+                                            <Setter Property="Margin" Value="0,1"/>
+                                            <Setter Property="MinHeight" Value="24"/>
+                                            <Setter Property="ToolTip" Value="{Binding ToolTipText}"/>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                </ListBox>
+                            </DockPanel>
+
+                            <!-- Tab 2: Layers (REQ-DES-12 / BarTender-style layer cards, topmost first) -->
+                            <DockPanel x:Name="LayersTabPanel" Visibility="Collapsed">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                    <TextBlock x:Name="LayersCountBadgeText" DockPanel.Dock="Right" Text="1 层" FontSize="11" Foreground="#64748B" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,9.5 L 9,13.5 L 16,9.5 M 2,13 L 9,17 L 16,13" Stroke="#0066CC" StrokeThickness="1.35" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="层" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <Grid x:Name="LayersSectionContent">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+                                    <ListBox x:Name="LayersListBox"
+                                             Grid.Row="0"
+                                             AllowDrop="True"
+                                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                             Background="{StaticResource SurfaceWhiteBrush}"
+                                             BorderBrush="{StaticResource HairlineBorderBrush}"
+                                             BorderThickness="1"
+                                             Padding="3"
+                                             SelectionChanged="OnLayersListSelectionChanged"
+                                             MouseDoubleClick="OnLayersListMouseDoubleClick"
+                                             PreviewMouseLeftButtonDown="OnLayersListPreviewMouseLeftButtonDown"
+                                             PreviewMouseMove="OnLayersListPreviewMouseMove"
+                                             PreviewMouseLeftButtonUp="OnLayersListPreviewMouseLeftButtonUp"
+                                             DragOver="OnLayersListDragOver"
+                                             DragLeave="OnLayersListDragLeave"
+                                             Drop="OnLayersListDrop"
+                                             PreviewMouseRightButtonDown="OnLayersListPreviewMouseRightButtonDown">
+                                        <ListBox.ContextMenu>
+                                            <ContextMenu x:Name="LayersContextMenu" Opened="OnLayersContextMenuOpened">
+                                                <MenuItem x:Name="LayerCtxDuplicateItem" Header="复制层" InputGestureText="Ctrl+J" Click="OnDuplicateLayerClick"/>
+                                                <MenuItem x:Name="LayerCtxAddItem" Header="新建层" Click="OnAddLayerClick"/>
+                                                <Separator/>
+                                                <MenuItem x:Name="LayerCtxMoveUpItem" Header="上移一层" Click="OnMoveLayerUpClick"/>
+                                                <MenuItem x:Name="LayerCtxMoveDownItem" Header="下移一层" Click="OnMoveLayerDownClick"/>
+                                                <Separator/>
+                                                <MenuItem x:Name="LayerCtxPropsItem" Header="层属性..." Click="OnOpenLayerPropertiesClick"/>
+                                                <MenuItem x:Name="LayerCtxDeleteItem" Header="删除层" Click="OnDeleteLayerClick"/>
+                                            </ContextMenu>
+                                        </ListBox.ContextMenu>
+                                    </ListBox>
+                                    <Border Grid.Row="1" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1,0,1,1" Padding="3,3">
+                                        <UniformGrid Columns="6">
+                                            <Button x:Name="AddLayerBtn" Content="+" ToolTip="新建层" Height="24" Padding="0" FontWeight="Bold" FontSize="13" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnAddLayerClick"/>
+                                            <Button x:Name="DuplicateLayerBtn" Content="❐" ToolTip="复制层 (Ctrl+J / Ctrl+Shift+D)" Height="24" Padding="0" FontSize="11" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnDuplicateLayerClick"/>
+                                            <Button x:Name="DeleteLayerBtn" Content="✕" ToolTip="删除层" Height="24" Padding="0" FontSize="11" Foreground="#DC2626" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnDeleteLayerClick"/>
+                                            <Button x:Name="MoveLayerUpBtn" Content="↑" ToolTip="上移一层（更靠顶层）" Height="24" Padding="0" FontSize="11.5" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnMoveLayerUpClick"/>
+                                            <Button x:Name="MoveLayerDownBtn" Content="↓" ToolTip="下移一层（更靠底层）" Height="24" Padding="0" FontSize="11.5" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnMoveLayerDownClick"/>
+                                            <Button x:Name="LayerPropsBtn" Content="⚙" ToolTip="层属性与条件打印..." Height="24" Padding="0" FontSize="11.5" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnOpenLayerPropertiesClick"/>
+                                        </UniformGrid>
+                                    </Border>
+                                </Grid>
+                            </DockPanel>
+
+                            <!-- Tab 3: Canvas Object Tree (Default active tab) -->
+                            <DockPanel x:Name="ElementsTabPanel" Visibility="Visible">
+                                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
+                                    <TextBlock DockPanel.Dock="Right" Text="Ctrl 多选" FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,10 L 9,14 L 16,10" Stroke="#0066CC" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                        <TextBlock Text="画布对象树" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <ListBox x:Name="ElementsTreeList" SelectionMode="Extended" Padding="2" SelectionChanged="OnSelectedElementChanged" MouseDoubleClick="OnElementsTreeMouseDoubleClick">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                            <Setter Property="Padding" Value="7,4"/>
+                                            <Setter Property="Margin" Value="0,1"/>
+                                            <Setter Property="MinHeight" Value="24"/>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ContextMenu>
+                                        <ContextMenu x:Name="ElementsTreeContextMenu" Opened="OnDesignerContextMenuOpened">
+                                            <MenuItem x:Name="TreePropsMenuItem" Header="属性... (Alt+Enter)" FontWeight="SemiBold" Click="OnOpenElementPropertiesClick"/>
+                                            <MenuItem x:Name="TreeMoveToLayerMenuItem" Header="移动到层"/>
+                                            <Separator/>
+                                            <MenuItem x:Name="TreeCopyMenuItem" Header="复制 (Ctrl+C)" Click="OnContextMenuCopyClick"/>
+                                            <MenuItem x:Name="TreePasteMenuItem" Header="粘贴 (Ctrl+V)" Click="OnContextMenuPasteClick"/>
+                                            <Separator/>
+                                            <MenuItem x:Name="TreeDeleteMenuItem" Header="删除 (Del)" Foreground="#DC2626" Click="OnContextMenuDeleteClick"/>
+                                        </ContextMenu>
+                                    </ListBox.ContextMenu>
+                                </ListBox>
+                            </DockPanel>
+                        </Grid>
+
+                        <!-- BarTender-style Bottom Tab Switcher -->
+                        <Border Grid.Row="1" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="0,1,0,0">
+                            <UniformGrid Columns="3">
+                                <Button x:Name="LeftTabDataSourcesBtn"
+                                        Height="34" Padding="2,0" BorderThickness="0,2,1,0" BorderBrush="Transparent"
+                                        Background="Transparent" Cursor="Hand"
+                                        ToolTip="切换到数据源面板"
+                                        Click="OnLeftTabDataSourcesClick">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Path Data="M 3,5 C 3,3.3 15,3.3 15,5 V 13 C 15,14.7 3,14.7 3,13 Z M 3,5 C 3,6.7 15,6.7 15,5 M 3,9 C 3,10.7 15,10.7 15,9" Stroke="#475569" StrokeThickness="1.3" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="LeftTabDataSourcesLabel" Text="数据源" FontSize="11.5" Foreground="#334155" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="LeftTabDataSourcesCountText" Text="" FontSize="10" Foreground="#64748B" Margin="2,0,0,0" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
-                            </DockPanel>
-                            <ListBox x:Name="DataSourcesList" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseDoubleClick="OnDataSourcesListMouseDoubleClick"/>
-                        </DockPanel>
-
-                        <!-- Splitter 1: Data Sources <-> Layers -->
-                        <GridSplitter x:Name="LeftDockVerticalSplitter"
-                                      Grid.Row="1"
-                                      Height="8"
-                                      HorizontalAlignment="Stretch"
-                                      VerticalAlignment="Center"
-                                      ResizeDirection="Rows"
-                                      ResizeBehavior="PreviousAndNext"
-                                      ShowsPreview="False"
-                                      Cursor="SizeNS"
-                                      Background="Transparent"
-                                      ToolTip="上下拖动调整数据源与层面板高度">
-                            <GridSplitter.Template>
-                                <ControlTemplate TargetType="GridSplitter">
-                                    <Grid Background="Transparent">
-                                        <Border Height="2" Width="36" CornerRadius="1" Background="#CBD5E1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </ControlTemplate>
-                            </GridSplitter.Template>
-                        </GridSplitter>
-
-                        <!-- Section 2: Layers (REQ-DES-12 / BarTender-style layer cards, topmost first) -->
-                        <DockPanel Grid.Row="2">
-                            <DockPanel DockPanel.Dock="Top" Margin="0,1,0,4">
-                                <TextBlock x:Name="LayersCountBadgeText" DockPanel.Dock="Right" Text="1 层" FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center"/>
-                                <Button x:Name="ToggleLayersSectionBtn" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Left" Cursor="Hand" Click="OnToggleLayersSectionClick" ToolTip="点击折叠/展开层面板">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock x:Name="LayersChevronText" Text="▾" FontSize="11" Foreground="#64748B" Width="12" VerticalAlignment="Center"/>
-                                        <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,9.5 L 9,13.5 L 16,9.5 M 2,13 L 9,17 L 16,13" Stroke="#0066CC" StrokeThickness="1.35" StrokeLineJoin="Round" Width="12" Height="12" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="层" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                <Button x:Name="LeftTabLayersBtn"
+                                        Height="34" Padding="2,0" BorderThickness="0,2,1,0" BorderBrush="Transparent"
+                                        Background="Transparent" Cursor="Hand"
+                                        ToolTip="切换到层面板"
+                                        Click="OnLeftTabLayersClick">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,9.5 L 9,13.5 L 16,9.5 M 2,13 L 9,17 L 16,13" Stroke="#475569" StrokeThickness="1.3" StrokeLineJoin="Round" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="LeftTabLayersLabel" Text="层" FontSize="11.5" Foreground="#334155" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="LeftTabLayersCountText" Text="(1)" FontSize="10" Foreground="#64748B" Margin="2,0,0,0" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
-                            </DockPanel>
-                            <Grid x:Name="LayersSectionContent">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-                                <ListBox x:Name="LayersListBox"
-                                         Grid.Row="0"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         Background="{StaticResource SurfaceWhiteBrush}"
-                                         BorderBrush="{StaticResource HairlineBorderBrush}"
-                                         BorderThickness="1"
-                                         Padding="2"
-                                         SelectionChanged="OnLayersListSelectionChanged"
-                                         MouseDoubleClick="OnLayersListMouseDoubleClick"/>
-                                <Border Grid.Row="1" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1,0,1,1" Padding="3,2">
-                                    <UniformGrid Columns="6">
-                                        <Button x:Name="AddLayerBtn" Content="+" ToolTip="新建层" Height="22" Padding="0" FontWeight="Bold" FontSize="13" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnAddLayerClick"/>
-                                        <Button x:Name="DuplicateLayerBtn" Content="❐" ToolTip="复制层" Height="22" Padding="0" FontSize="11" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnDuplicateLayerClick"/>
-                                        <Button x:Name="DeleteLayerBtn" Content="✕" ToolTip="删除层" Height="22" Padding="0" FontSize="11" Foreground="#DC2626" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnDeleteLayerClick"/>
-                                        <Button x:Name="MoveLayerUpBtn" Content="↑" ToolTip="上移一层（更靠顶层）" Height="22" Padding="0" FontSize="11.5" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnMoveLayerUpClick"/>
-                                        <Button x:Name="MoveLayerDownBtn" Content="↓" ToolTip="下移一层（更靠底层）" Height="22" Padding="0" FontSize="11.5" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnMoveLayerDownClick"/>
-                                        <Button x:Name="LayerPropsBtn" Content="⚙" ToolTip="层属性与条件打印..." Height="22" Padding="0" FontSize="11.5" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnOpenLayerPropertiesClick"/>
-                                    </UniformGrid>
-                                </Border>
-                            </Grid>
-                        </DockPanel>
-
-                        <!-- Splitter 2: Layers <-> Object Tree -->
-                        <GridSplitter x:Name="LeftDockLayersSplitter"
-                                      Grid.Row="3"
-                                      Height="8"
-                                      HorizontalAlignment="Stretch"
-                                      VerticalAlignment="Center"
-                                      ResizeDirection="Rows"
-                                      ResizeBehavior="PreviousAndNext"
-                                      ShowsPreview="False"
-                                      Cursor="SizeNS"
-                                      Background="Transparent"
-                                      ToolTip="上下拖动调整层与画布对象树高度">
-                            <GridSplitter.Template>
-                                <ControlTemplate TargetType="GridSplitter">
-                                    <Grid Background="Transparent">
-                                        <Border Height="2" Width="36" CornerRadius="1" Background="#CBD5E1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Grid>
-                                </ControlTemplate>
-                            </GridSplitter.Template>
-                        </GridSplitter>
-
-                        <!-- Section 3: Canvas Object Tree -->
-                        <DockPanel Grid.Row="4">
-                            <DockPanel DockPanel.Dock="Top" Margin="0,1,0,4">
-                                <TextBlock DockPanel.Dock="Right" Text="Ctrl 多选" FontSize="10.5" Foreground="#64748B" VerticalAlignment="Center"/>
-                                <Button x:Name="ToggleElementsSectionBtn" Background="Transparent" BorderThickness="0" Padding="0" HorizontalContentAlignment="Left" Cursor="Hand" Click="OnToggleElementsSectionClick" ToolTip="点击折叠/展开画布对象树">
-                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock x:Name="ElementsChevronText" Text="▾" FontSize="11" Foreground="#64748B" Width="12" VerticalAlignment="Center"/>
-                                        <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,10 L 9,14 L 16,10" Stroke="#0066CC" StrokeThickness="1.4" StrokeLineJoin="Round" Width="12" Height="12" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                        <TextBlock Text="画布对象树" FontWeight="SemiBold" FontSize="12" Foreground="#0F172A" VerticalAlignment="Center"/>
+                                <Button x:Name="LeftTabElementsBtn"
+                                        Height="34" Padding="2,0" BorderThickness="0,2,0,0" BorderBrush="#0066CC"
+                                        Background="#FFFFFF" Cursor="Hand"
+                                        ToolTip="切换到画布对象树"
+                                        Click="OnLeftTabElementsClick">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,10 L 9,14 L 16,10" Stroke="#0066CC" StrokeThickness="1.3" StrokeLineJoin="Round" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="LeftTabElementsLabel" Text="对象" FontSize="11.5" FontWeight="SemiBold" Foreground="#0066CC" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="LeftTabElementsCountText" Text="" FontSize="10" Foreground="#0066CC" Margin="2,0,0,0" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
-                            </DockPanel>
-                            <ListBox x:Name="ElementsTreeList" SelectionMode="Extended" SelectionChanged="OnSelectedElementChanged" MouseDoubleClick="OnElementsTreeMouseDoubleClick">
-                                <ListBox.ContextMenu>
-                                    <ContextMenu x:Name="ElementsTreeContextMenu" Opened="OnDesignerContextMenuOpened">
-                                        <MenuItem x:Name="TreePropsMenuItem" Header="属性... (Alt+Enter)" FontWeight="SemiBold" Click="OnOpenElementPropertiesClick"/>
-                                        <MenuItem x:Name="TreeMoveToLayerMenuItem" Header="移动到层"/>
-                                        <Separator/>
-                                        <MenuItem x:Name="TreeCopyMenuItem" Header="复制 (Ctrl+C)" Click="OnContextMenuCopyClick"/>
-                                        <MenuItem x:Name="TreePasteMenuItem" Header="粘贴 (Ctrl+V)" Click="OnContextMenuPasteClick"/>
-                                        <Separator/>
-                                        <MenuItem x:Name="TreeDeleteMenuItem" Header="删除 (Del)" Foreground="#DC2626" Click="OnContextMenuDeleteClick"/>
-                                    </ContextMenu>
-                                </ListBox.ContextMenu>
-                            </ListBox>
-                        </DockPanel>
+                            </UniformGrid>
+                        </Border>
                     </Grid>
                 </Border>
+
+                <!-- Resizable Right-Edge Splitter for Left BarTender Toolbox -->
+                <GridSplitter x:Name="LeftToolboxWidthSplitter"
+                              Grid.Column="0"
+                              Width="4"
+                              HorizontalAlignment="Right"
+                              VerticalAlignment="Stretch"
+                              ResizeDirection="Columns"
+                              ResizeBehavior="CurrentAndNext"
+                              ShowsPreview="False"
+                              Cursor="SizeWE"
+                              Background="Transparent"
+                              ToolTip="左右拖动调整左侧工具箱宽度（210–420 px）"/>
 
                 <!-- Center Drafting Canvas with Canvas-Aligned Multi-Template Tabs & Flush Millimeter Rulers -->
                 <DockPanel Grid.Column="1">
@@ -934,11 +1088,54 @@
                                           Background="Transparent"
                                           HorizontalScrollBarVisibility="Auto"
                                           VerticalScrollBarVisibility="Auto"
-                                          MouseLeftButtonDown="OnDesignerCanvasScrollViewerMouseLeftButtonDown"
                                           ScrollChanged="OnDesignerCanvasScrollChanged"
                                           SizeChanged="OnDesignerRulerViewportChanged"
                                           PreviewMouseWheel="OnDesignerCanvasPreviewMouseWheel">
-                                <!-- Elevated Label Canvas Surface -->
+                                <!-- T2.31: Full scrollable workspace host so out-of-canvas elements receive clicks, drags, double-click properties, and context menus -->
+                                <Grid x:Name="DesignerCanvasWorkspaceHost"
+                                      Background="Transparent"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Stretch"
+                                      Focusable="True"
+                                      FocusVisualStyle="{x:Null}"
+                                      MouseLeftButtonDown="OnDesignerCanvasMouseLeftButtonDown"
+                                      MouseRightButtonDown="OnDesignerCanvasMouseRightButtonDown"
+                                      MouseEnter="OnDesignerCanvasMouseEnter"
+                                      MouseLeave="OnDesignerCanvasMouseLeave"
+                                      MouseMove="OnDesignerCanvasMouseMove"
+                                      MouseLeftButtonUp="OnDesignerCanvasMouseLeftButtonUp"
+                                      ContextMenuOpening="OnDesignerCanvasContextMenuOpening"
+                                      LostMouseCapture="OnDesignerCanvasLostMouseCapture">
+                                    <Grid.ContextMenu>
+                                        <ContextMenu x:Name="CanvasContextMenu" Opened="OnDesignerContextMenuOpened">
+                                            <MenuItem x:Name="CanvasPropsMenuItem" Header="属性... (Alt+Enter)" FontWeight="SemiBold" Click="OnOpenElementPropertiesClick"/>
+                                            <MenuItem x:Name="CanvasMoveToLayerMenuItem" Header="移动到层"/>
+                                            <Separator/>
+                                            <MenuItem x:Name="CanvasGroupMenuItem" Header="编组 (Ctrl+G)" Click="OnContextMenuGroupClick"/>
+                                            <MenuItem x:Name="CanvasUngroupMenuItem" Header="取消编组 (Ctrl+Shift+G)" Click="OnContextMenuUngroupClick"/>
+                                            <MenuItem Header="叠放顺序">
+                                                <MenuItem Header="置于顶层" Click="OnContextMenuBringToFrontClick"/>
+                                                <MenuItem Header="上移一层" Click="OnContextMenuBringForwardClick"/>
+                                                <MenuItem Header="下移一层" Click="OnContextMenuSendBackwardClick"/>
+                                                <MenuItem Header="置于底层" Click="OnContextMenuSendToBackClick"/>
+                                            </MenuItem>
+                                            <MenuItem Header="格式刷">
+                                                <MenuItem Header="复制样式" Click="OnContextMenuCopyStyleClick"/>
+                                                <MenuItem x:Name="CanvasApplyStyleMenuItem" Header="应用样式" Click="OnContextMenuApplyStyleClick"/>
+                                            </MenuItem>
+                                            <MenuItem Header="参考线">
+                                                <MenuItem Header="添加水平参考线（居中）" Click="OnContextMenuAddHorizontalGuideClick"/>
+                                                <MenuItem Header="添加垂直参考线（居中）" Click="OnContextMenuAddVerticalGuideClick"/>
+                                                <MenuItem Header="清除全部参考线" Click="OnContextMenuClearGuidesClick"/>
+                                            </MenuItem>
+                                            <Separator/>
+                                            <MenuItem x:Name="CanvasCopyMenuItem" Header="复制 (Ctrl+C)" Click="OnContextMenuCopyClick"/>
+                                            <MenuItem x:Name="CanvasPasteMenuItem" Header="粘贴 (Ctrl+V)" Click="OnContextMenuPasteClick"/>
+                                            <Separator/>
+                                            <MenuItem x:Name="CanvasDeleteMenuItem" Header="删除 (Del)" Foreground="#DC2626" Click="OnContextMenuDeleteClick"/>
+                                        </ContextMenu>
+                                    </Grid.ContextMenu>
+                                <!-- Elevated Label Canvas Surface (printable label paper boundary) -->
                                 <Grid x:Name="DesignerCanvasSurface"
                                       Focusable="True"
                                       FocusVisualStyle="{x:Null}"
@@ -946,31 +1143,25 @@
                                       VerticalAlignment="Center"
                                       Margin="24"
                                       Background="White"
-                                  MouseLeftButtonDown="OnDesignerCanvasMouseLeftButtonDown"
-                                  MouseRightButtonDown="OnDesignerCanvasMouseRightButtonDown"
-                                  MouseEnter="OnDesignerCanvasMouseEnter"
-                                  MouseLeave="OnDesignerCanvasMouseLeave"
-                                  MouseMove="OnDesignerCanvasMouseMove"
-                                  MouseLeftButtonUp="OnDesignerCanvasMouseLeftButtonUp"
-                                  ContextMenuOpening="OnDesignerCanvasContextMenuOpening"
-                                  LostMouseCapture="OnDesignerCanvasLostMouseCapture"
-                                  SizeChanged="OnDesignerCanvasSizeChanged">
-                                <Grid.ContextMenu>
-                                    <ContextMenu x:Name="CanvasContextMenu" Opened="OnDesignerContextMenuOpened">
-                                        <MenuItem x:Name="CanvasPropsMenuItem" Header="属性... (Alt+Enter)" FontWeight="SemiBold" Click="OnOpenElementPropertiesClick"/>
-                                        <MenuItem x:Name="CanvasMoveToLayerMenuItem" Header="移动到层"/>
-                                        <Separator/>
-                                        <MenuItem x:Name="CanvasCopyMenuItem" Header="复制 (Ctrl+C)" Click="OnContextMenuCopyClick"/>
-                                        <MenuItem x:Name="CanvasPasteMenuItem" Header="粘贴 (Ctrl+V)" Click="OnContextMenuPasteClick"/>
-                                        <Separator/>
-                                        <MenuItem x:Name="CanvasDeleteMenuItem" Header="删除 (Del)" Foreground="#DC2626" Click="OnContextMenuDeleteClick"/>
-                                    </ContextMenu>
-                                </Grid.ContextMenu>
-                                <Grid.Effect>
-                                    <DropShadowEffect BlurRadius="20" ShadowDepth="4" Opacity="0.16" Color="#0F172A"/>
-                                </Grid.Effect>
+                                      ClipToBounds="False"
+                                      LostMouseCapture="OnDesignerCanvasLostMouseCapture"
+                                      SizeChanged="OnDesignerCanvasSizeChanged">
+                                <!-- Dedicated paper shadow backdrop so DropShadowEffect never clips or casts shadow on out-of-canvas elements -->
+                                <Border x:Name="DesignerCanvasPaperShadow"
+                                        Background="White"
+                                        IsHitTestVisible="False">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="20" ShadowDepth="4" Opacity="0.16" Color="#0F172A"/>
+                                    </Border.Effect>
+                                </Border>
                                 <Image x:Name="DesignerCanvasImage" Stretch="Uniform"
                                        RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"/>
+                                <!-- T2.31: Unclipped design-mode overflow render layer showing out-of-canvas element content at 100% opacity -->
+                                <Canvas x:Name="DesignerOverflowRenderOverlay" IsHitTestVisible="False" ClipToBounds="False">
+                                    <Image x:Name="DesignerOverflowCanvasImage" Stretch="Fill"
+                                           IsHitTestVisible="False" Visibility="Collapsed"
+                                           RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"/>
+                                </Canvas>
                                 <Image x:Name="DesignerReferenceUnderlayImage" Stretch="Fill" Opacity="0.28"
                                        IsHitTestVisible="False" Visibility="Collapsed"
                                        RenderOptions.BitmapScalingMode="HighQuality" SnapsToDevicePixels="True"/>
@@ -1021,6 +1212,7 @@
                                              PreviewKeyDown="OnInlineCanvasTextEditorPreviewKeyDown"
                                              LostKeyboardFocus="OnInlineCanvasTextEditorLostKeyboardFocus"/>
                                 </Canvas>
+                                </Grid>
                                 </Grid>
                             </ScrollViewer>
                         </Grid>

@@ -97,13 +97,14 @@ namespace AutoLabel.Desktop.Services
             // Duplicate all elements belonging to source layer into the new layer
             var defaultId = layers[0].Id;
             var sourceElements = template.Elements
-                .Where(e => IsElementOnLayer(e, source.Id, defaultId))
+                .Where(e => e != null && IsElementOnLayer(e, source.Id, defaultId))
                 .ToList();
 
             var usedNames = new HashSet<string>(
-                template.Elements.Where(e => !string.IsNullOrWhiteSpace(e.Name)).Select(e => e.Name!),
+                template.Elements.Where(e => e != null && !string.IsNullOrWhiteSpace(e.Name)).Select(e => e.Name!),
                 StringComparer.OrdinalIgnoreCase);
 
+            var elementIdMap = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var el in sourceElements)
             {
                 var elClone = CloneSingleElement(el);
@@ -112,6 +113,51 @@ namespace AutoLabel.Desktop.Services
                 elClone.Name = GenerateUniqueElementCopyName(el.Name, usedNames);
                 usedNames.Add(elClone.Name);
                 template.Elements.Add(elClone);
+                if (!string.IsNullOrEmpty(el.Id))
+                {
+                    elementIdMap[el.Id] = elClone.Id;
+                }
+            }
+
+            if (template.Groups != null && template.Groups.Count > 0 && elementIdMap.Count >= 2)
+            {
+                var usedGroupNames = new HashSet<string>(
+                    template.Groups.Where(g => !string.IsNullOrWhiteSpace(g?.Name)).Select(g => g!.Name.Trim()),
+                    StringComparer.OrdinalIgnoreCase);
+
+                foreach (var group in template.Groups.ToList())
+                {
+                    if (group?.MemberElementIds == null || group.MemberElementIds.Count < 2)
+                    {
+                        continue;
+                    }
+
+                    if (!group.MemberElementIds.All(id => !string.IsNullOrEmpty(id) && elementIdMap.ContainsKey(id)))
+                    {
+                        continue;
+                    }
+
+                    var mappedMemberIds = group.MemberElementIds
+                        .Select(id => elementIdMap[id])
+                        .Distinct(StringComparer.Ordinal)
+                        .ToList();
+                    if (mappedMemberIds.Count < 2)
+                    {
+                        continue;
+                    }
+
+                    var newGroupName = GenerateUniqueElementCopyName(
+                        string.IsNullOrWhiteSpace(group.Name) ? "编组" : group.Name,
+                        usedGroupNames);
+                    usedGroupNames.Add(newGroupName);
+
+                    template.Groups.Add(new ElementGroup
+                    {
+                        Id = "grp_" + Guid.NewGuid().ToString("N").Substring(0, 8),
+                        Name = newGroupName,
+                        MemberElementIds = mappedMemberIds
+                    });
+                }
             }
 
             return clone;
@@ -154,6 +200,7 @@ namespace AutoLabel.Desktop.Services
             if (strategy == DeleteLayerObjectsStrategy.DeleteObjects)
             {
                 template.Elements.RemoveAll(e => e != null && IsElementOnLayer(e, layerId, defaultId));
+                ElementGroupService.CleanupGroupsAfterElementChanges(template);
             }
             else
             {
@@ -216,6 +263,27 @@ namespace AutoLabel.Desktop.Services
 
             EnsureNullLayerIdsBoundToBottom(template, layers[0].Id);
             (layers[index], layers[index - 1]) = (layers[index - 1], layers[index]);
+            return true;
+        }
+
+        /// <summary>
+        /// Moves a layer directly to a target model index (0 = bottommost, Count - 1 = topmost).
+        /// </summary>
+        public static bool MoveLayerToIndex(LabelTemplate template, string layerId, int targetModelIndex)
+        {
+            var layers = EnsureExplicitLayers(template);
+            if (layers.Count <= 1) return false;
+
+            var currentIndex = layers.FindIndex(l => string.Equals(l.Id, layerId, StringComparison.Ordinal));
+            if (currentIndex < 0) return false;
+
+            var clampedTarget = Math.Max(0, Math.Min(layers.Count - 1, targetModelIndex));
+            if (currentIndex == clampedTarget) return false;
+
+            EnsureNullLayerIdsBoundToBottom(template, layers[0].Id);
+            var layer = layers[currentIndex];
+            layers.RemoveAt(currentIndex);
+            layers.Insert(clampedTarget, layer);
             return true;
         }
 

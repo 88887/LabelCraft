@@ -664,6 +664,103 @@ namespace AutoLabel.Desktop.Tests
             }
         }
 
+        [Fact]
+        public void TC_AI_ToggleBtn_VisualDistinction_AvailableVsUnavailable_AndExpandedState()
+        {
+            static string HexOf(Brush brush)
+            {
+                var solid = Assert.IsType<SolidColorBrush>(brush);
+                return $"#{solid.Color.R:X2}{solid.Color.G:X2}{solid.Color.B:X2}";
+            }
+
+            var tempDir = Path.Combine(Path.GetTempPath(), "AutoLabelDesktopAiToggleColor_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                RunOnSta(() =>
+                {
+                    var backend = new FakePrintBackend();
+                    var win = CreateWindow(tempDir, backend);
+                    try
+                    {
+                        var toggleBtn = Assert.IsType<Button>(win.FindName("AiAssistantToggleBtn"));
+                        var toggleIcon = Assert.IsType<System.Windows.Shapes.Path>(win.FindName("AiAssistantToggleIcon"));
+                        var toggleText = Assert.IsType<TextBlock>(win.FindName("AiAssistantToggleText"));
+
+                        // 1. Unconfigured (unavailable) collapsed -> muted cool gray, still clickable
+                        Assert.True(toggleBtn.IsEnabled);
+                        Assert.Equal("#F3F6FA", HexOf(toggleBtn.Background));
+                        Assert.Equal("#CBD5E1", HexOf(toggleBtn.BorderBrush));
+                        Assert.Equal("#94A3B8", HexOf(toggleIcon.Fill));
+                        Assert.Equal("#64748B", HexOf(toggleText.Foreground));
+
+                        // 2. Unconfigured (unavailable) expanded -> deeper cool gray
+                        win.SetAiAssistantPanelExpanded(true);
+                        Assert.Equal("#E2E8F0", HexOf(toggleBtn.Background));
+                        Assert.Equal("#94A3B8", HexOf(toggleBtn.BorderBrush));
+                        Assert.Equal("#64748B", HexOf(toggleIcon.Fill));
+                        Assert.Equal("#475569", HexOf(toggleText.Foreground));
+
+                        // 3. Verified (available) expanded -> brand blue active
+                        var verifiedSettings = new AiAssistantSettings
+                        {
+                            EndpointUrl = "https://api.deepseek.com",
+                            Model = "deepseek-chat",
+                            TimeoutSeconds = 60
+                        };
+                        verifiedSettings.VerifiedConfigFingerprint = verifiedSettings.ComputeConnectionFingerprint();
+                        var okClient = new StubAiChatClient("{\"message\":\"ok\",\"mode\":\"message\"}");
+                        win.SetAiServicesForTest(okClient, settings: verifiedSettings, autoVerifyConfig: false);
+                        Assert.Equal("#DBEAFE", HexOf(toggleBtn.Background));
+                        Assert.Equal("#0066CC", HexOf(toggleBtn.BorderBrush));
+                        Assert.Equal("#0055AA", HexOf(toggleIcon.Fill));
+                        Assert.Equal("#0055AA", HexOf(toggleText.Foreground));
+
+                        // 4. Verified (available) collapsed -> soft brand blue ready
+                        win.SetAiAssistantPanelExpanded(false);
+                        Assert.Equal("#EFF6FF", HexOf(toggleBtn.Background));
+                        Assert.Equal("#93C5FD", HexOf(toggleBtn.BorderBrush));
+                        Assert.Equal("#0066CC", HexOf(toggleIcon.Fill));
+                        Assert.Equal("#0066CC", HexOf(toggleText.Foreground));
+
+                        // 5. Probe failed (unavailable error) -> alert red
+                        var failClient = new FailingProbeAiChatClient();
+                        win.SetAiServicesForTest(failClient, settings: verifiedSettings, autoVerifyConfig: false);
+                        var probeOk = win.ProbeAiConnectionOnPanelOpenAsync().GetAwaiter().GetResult();
+                        Assert.False(probeOk);
+                        Assert.Equal("#FEF2F2", HexOf(toggleBtn.Background));
+                        Assert.Equal("#FCA5A5", HexOf(toggleBtn.BorderBrush));
+                        Assert.Equal("#DC2626", HexOf(toggleIcon.Fill));
+                        Assert.Equal("#991B1B", HexOf(toggleText.Foreground));
+
+                        // 6. Probe failed expanded -> deeper alert red
+                        win.SetAiAssistantPanelExpanded(true);
+                        Assert.Equal("#FEE2E2", HexOf(toggleBtn.Background));
+                        Assert.Equal("#DC2626", HexOf(toggleBtn.BorderBrush));
+                        Assert.Equal("#B91C1C", HexOf(toggleIcon.Fill));
+                        Assert.Equal("#991B1B", HexOf(toggleText.Foreground));
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                });
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, recursive: true);
+            }
+        }
+
+        private sealed class FailingProbeAiChatClient : IAiChatClient
+        {
+            public Task<AiConnectionTestResult> TestConnectionAsync(AiAssistantSettings settings, CancellationToken cancellationToken = default)
+                => Task.FromResult(new AiConnectionTestResult { Succeeded = false, Message = "模拟接口不可达" });
+
+            public Task<AiChatResponse> SendChatAsync(AiChatRequest request, AiAssistantSettings settings, CancellationToken cancellationToken = default)
+                => Task.FromResult(new AiChatResponse { Succeeded = false, ErrorMessage = "模拟接口不可达" });
+        }
+
         private sealed class FakePrintBackend : IPrintBackend
         {
             public int PrintCallCount { get; private set; }

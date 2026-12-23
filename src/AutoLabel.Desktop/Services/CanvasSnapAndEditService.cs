@@ -16,6 +16,7 @@ namespace AutoLabel.Desktop.Services
         public bool ShowGrid { get; set; }
         public bool SnapToGrid { get; set; }
         public bool SnapToElements { get; set; }
+        public bool SnapToGuides { get; set; } = true;
         public double GridStepMm { get; set; } = 1.0;
         public double SnapToleranceMm { get; set; } = 0.5;
     }
@@ -47,7 +48,7 @@ namespace AutoLabel.Desktop.Services
             if (template?.Elements == null || options == null ||
                 movingIndex < 0 || movingIndex >= template.Elements.Count ||
                 template.Elements[movingIndex] == null ||
-                (!options.SnapToElements && !options.SnapToGrid))
+                (!options.SnapToElements && !options.SnapToGrid && !(options.SnapToGuides && template.Guides?.Count > 0)))
             {
                 return new SnapComputationResult(candidateXMm, candidateYMm, null, null, false, false);
             }
@@ -72,7 +73,7 @@ namespace AutoLabel.Desktop.Services
             CanvasSnapOptions? options)
         {
             if (template?.Elements == null || options == null ||
-                (!options.SnapToElements && !options.SnapToGrid))
+                (!options.SnapToElements && !options.SnapToGrid && !(options.SnapToGuides && template.Guides?.Count > 0)))
             {
                 return new SnapComputationResult(candidateXMm, candidateYMm, null, null, false, false);
             }
@@ -106,6 +107,48 @@ namespace AutoLabel.Desktop.Services
             double? guideY = null;
             var snappedX = false;
             var snappedY = false;
+
+            // 1a. Snap to design-time canvas guides (REQ-DES-15)
+            if (options.SnapToGuides && template.Guides != null && template.Guides.Count > 0)
+            {
+                var bestGuideDx = double.PositiveInfinity;
+                var bestGuideDy = double.PositiveInfinity;
+                var movXAnchorsG = new[] { (Offset: 0.0, Pos: candidateXMm), (Offset: movW / 2.0, Pos: candidateXMm + movW / 2.0), (Offset: movW, Pos: candidateXMm + movW) };
+                var movYAnchorsG = new[] { (Offset: 0.0, Pos: candidateYMm), (Offset: movH / 2.0, Pos: candidateYMm + movH / 2.0), (Offset: movH, Pos: candidateYMm + movH) };
+
+                foreach (var guide in template.Guides)
+                {
+                    if (guide == null || !double.IsFinite(guide.PositionMm)) continue;
+                    if (guide.Orientation == GuideOrientation.Vertical)
+                    {
+                        foreach (var m in movXAnchorsG)
+                        {
+                            var dist = Math.Abs(m.Pos - guide.PositionMm);
+                            if (dist <= tol && dist < bestGuideDx)
+                            {
+                                bestGuideDx = dist;
+                                finalX = guide.PositionMm - m.Offset;
+                                guideX = guide.PositionMm;
+                                snappedX = true;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        foreach (var m in movYAnchorsG)
+                        {
+                            var dist = Math.Abs(m.Pos - guide.PositionMm);
+                            if (dist <= tol && dist < bestGuideDy)
+                            {
+                                bestGuideDy = dist;
+                                finalY = guide.PositionMm - m.Offset;
+                                guideY = guide.PositionMm;
+                                snappedY = true;
+                            }
+                        }
+                    }
+                }
+            }
 
             // 1. Snap to other elements' edges and centers (emits alignment guide lines)
             if (options.SnapToElements)

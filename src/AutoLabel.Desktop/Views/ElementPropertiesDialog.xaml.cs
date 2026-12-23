@@ -119,6 +119,10 @@ namespace AutoLabel.Desktop.Views
             DlgCode128CodeSetCombo.ItemsSource = ElementPropertyService.Code128CodeSetOptions;
             DlgCode39CharSetCombo.ItemsSource = ElementPropertyService.Code39CharSetOptions;
             DlgItf14BearerBarCombo.ItemsSource = ElementPropertyService.Itf14BearerBarOptions;
+            DlgAztecLayersCombo.ItemsSource = ElementPropertyService.AztecLayersOptions;
+            DlgAztecEncodingCombo.ItemsSource = ElementPropertyService.BarcodeTextEncodingOptions;
+            DlgCodabarStartCombo.ItemsSource = ElementPropertyService.CodabarGuardCharOptions;
+            DlgCodabarStopCombo.ItemsSource = ElementPropertyService.CodabarGuardCharOptions;
             DlgLineOrientationCombo.ItemsSource = ElementPropertyService.LineOrientationOptions;
             DlgShapeKindCombo.ItemsSource = ElementPropertyService.ShapeKindOptions;
             DlgShapeDashStyleCombo.ItemsSource = ElementPropertyService.ShapeDashStyleOptions;
@@ -339,6 +343,8 @@ namespace AutoLabel.Desktop.Views
                     RotationDegrees.Deg270 => 3,
                     _ => 0
                 };
+                DlgCustomAngleBox.Text = CanvasGeometryHelper.GetEffectiveRotationAngleDeg(el).ToString("0.##", CultureInfo.InvariantCulture);
+                DlgAnchorPointCombo.SelectedIndex = (int)el.AnchorPoint;
 
                 ReloadWorkingSegmentsFromElement();
 
@@ -654,6 +660,16 @@ namespace AutoLabel.Desktop.Views
                 ?? ElementPropertyService.Itf14BearerBarOptions[0];
             DlgEanUpcExtendGuardCheck.IsChecked = bcEl.EanUpcExtendGuardBars;
 
+            // T2.27 extended options
+            DlgAztecEcPercentBox.Text = bcEl.AztecErrorCorrectionPercent.ToString(CultureInfo.InvariantCulture);
+            DlgAztecLayersCombo.SelectedItem = ElementPropertyService.AztecLayersOptions.FirstOrDefault(l => l.Value == bcEl.AztecLayers)
+                ?? ElementPropertyService.AztecLayersOptions[0];
+            DlgAztecEncodingCombo.SelectedItem = ElementPropertyService.BarcodeTextEncodingOptions.FirstOrDefault(e => e.Value == bcEl.TextEncoding)
+                ?? ElementPropertyService.BarcodeTextEncodingOptions[0];
+            DlgItfIncludeCheckDigitCheck.IsChecked = bcEl.ItfIncludeCheckDigit;
+            DlgCodabarStartCombo.SelectedItem = bcEl.CodabarStartChar.ToString();
+            DlgCodabarStopCombo.SelectedItem = bcEl.CodabarStopChar.ToString();
+
             // HRI page
             DlgHriVisibilityCombo.SelectedIndex = bcEl.ShowHumanReadableText ? 0 : 1;
             DlgHriPosCombo.SelectedItem = ElementPropertyService.HriPositionOptions.FirstOrDefault(p => p.Value == bcEl.HriPosition)
@@ -748,12 +764,19 @@ namespace AutoLabel.Desktop.Views
             PanelCode39Options.Visibility = Visibility.Collapsed;
             PanelItf14Options.Visibility = Visibility.Collapsed;
             PanelEanUpcOptions.Visibility = Visibility.Collapsed;
+            PanelAztecOptions.Visibility = Visibility.Collapsed;
+            PanelInterleaved2Of5Options.Visibility = Visibility.Collapsed;
+            PanelCodabarOptions.Visibility = Visibility.Collapsed;
 
             switch (bcEl.Symbology)
             {
                 case BarcodeSymbology.QrCode:
+                case BarcodeSymbology.Gs1QrCode:
                     PanelQrOptions.Visibility = Visibility.Visible;
                     DlgQrEncodingCombo.IsEnabled = bcEl.QrStartMode == QrStartMode.Binary;
+                    break;
+                case BarcodeSymbology.Aztec:
+                    PanelAztecOptions.Visibility = Visibility.Visible;
                     break;
                 case BarcodeSymbology.DataMatrix:
                 case BarcodeSymbology.Gs1DataMatrix:
@@ -773,6 +796,12 @@ namespace AutoLabel.Desktop.Views
                 case BarcodeSymbology.Itf14:
                     PanelItf14Options.Visibility = Visibility.Visible;
                     break;
+                case BarcodeSymbology.Interleaved2Of5:
+                    PanelInterleaved2Of5Options.Visibility = Visibility.Visible;
+                    break;
+                case BarcodeSymbology.Codabar:
+                    PanelCodabarOptions.Visibility = Visibility.Visible;
+                    break;
                 case BarcodeSymbology.Ean13:
                 case BarcodeSymbology.Ean8:
                 case BarcodeSymbology.UpcA:
@@ -783,9 +812,10 @@ namespace AutoLabel.Desktop.Views
 
             // HRI symbology-specific checkboxes
             var showHideCheck = bcEl.Symbology is BarcodeSymbology.Code39 or BarcodeSymbology.Itf14
+                or BarcodeSymbology.Interleaved2Of5
                 or BarcodeSymbology.Ean13 or BarcodeSymbology.Ean8 or BarcodeSymbology.UpcA or BarcodeSymbology.UpcE;
-            var showStartStop = bcEl.Symbology == BarcodeSymbology.Code39;
-            var showGs1Paren = bcEl.Symbology is BarcodeSymbology.Gs1_128 or BarcodeSymbology.Gs1DataMatrix;
+            var showStartStop = bcEl.Symbology is BarcodeSymbology.Code39 or BarcodeSymbology.Codabar;
+            var showGs1Paren = bcEl.Symbology is BarcodeSymbology.Gs1_128 or BarcodeSymbology.Gs1DataMatrix or BarcodeSymbology.Gs1QrCode;
 
             DlgHriHideCheckDigitCheck.Visibility = showHideCheck ? Visibility.Visible : Visibility.Collapsed;
             DlgHriShowStartStopCheck.Visibility = showStartStop ? Visibility.Visible : Visibility.Collapsed;
@@ -807,7 +837,7 @@ namespace AutoLabel.Desktop.Views
             var newSymbology = (DlgSymbologyCombo.SelectedItem as SymbologyOptionItem)?.Value ?? bc.Symbology;
             var actualSymbologyChanged = symbologyChanged || newSymbology != bc.Symbology;
             var enteringGs1 = newSymbology != bc.Symbology &&
-                newSymbology is BarcodeSymbology.Gs1_128 or BarcodeSymbology.Gs1DataMatrix;
+                newSymbology is BarcodeSymbology.Gs1_128 or BarcodeSymbology.Gs1DataMatrix or BarcodeSymbology.Gs1QrCode;
             var oldIs2D = BarcodeElement.Is2DSymbology(bc.Symbology);
             var newIs2D = BarcodeElement.Is2DSymbology(newSymbology);
 
@@ -925,14 +955,27 @@ namespace AutoLabel.Desktop.Views
             var borderDashStyle = (DlgBarcodeBorderDashCombo.SelectedItem as ShapeDashStyleOptionItem)?.Value ?? ShapeDashStyle.Solid;
             var invertColors = DlgBarcodeInvertCheck.IsChecked == true;
 
+            var aztecEcPercent = bc.AztecErrorCorrectionPercent;
+            if (!actualSymbologyChanged && newSymbology == BarcodeSymbology.Aztec)
+            {
+                if (!int.TryParse(DlgAztecEcPercentBox.Text?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out aztecEcPercent) ||
+                    aztecEcPercent < 5 || aztecEcPercent > 95)
+                {
+                    ShowError("Aztec 纠错百分比必须为 5 到 95 之间的整数。");
+                    return false;
+                }
+            }
+
             var qrStartMode = (DlgQrStartModeCombo.SelectedItem as QrStartModeOptionItem)?.Value ?? QrStartMode.Auto;
             var textEncoding = actualSymbologyChanged
                 ? bc.TextEncoding
                 : newSymbology switch
                 {
-                    BarcodeSymbology.QrCode => bc.QrStartMode == QrStartMode.Binary && qrStartMode == QrStartMode.Binary
+                    BarcodeSymbology.QrCode or BarcodeSymbology.Gs1QrCode => bc.QrStartMode == QrStartMode.Binary && qrStartMode == QrStartMode.Binary
                         ? ((DlgQrEncodingCombo.SelectedItem as BarcodeTextEncodingOptionItem)?.Value ?? bc.TextEncoding)
                         : bc.TextEncoding,
+                    BarcodeSymbology.Aztec =>
+                        (DlgAztecEncodingCombo.SelectedItem as BarcodeTextEncodingOptionItem)?.Value ?? bc.TextEncoding,
                     BarcodeSymbology.DataMatrix or BarcodeSymbology.Gs1DataMatrix =>
                         (DlgDmEncodingCombo.SelectedItem as BarcodeTextEncodingOptionItem)?.Value ?? bc.TextEncoding,
                     BarcodeSymbology.Pdf417 =>
@@ -982,6 +1025,19 @@ namespace AutoLabel.Desktop.Views
             bc.Code39IncludeCheckDigit = DlgCode39CheckDigitCheck.IsChecked == true;
             bc.Itf14BearerBar = (DlgItf14BearerBarCombo.SelectedItem as Itf14BearerBarOptionItem)?.Value ?? Itf14BearerBarMode.None;
             bc.EanUpcExtendGuardBars = DlgEanUpcExtendGuardCheck.IsChecked == true;
+
+            // T2.27 extended options
+            bc.AztecErrorCorrectionPercent = aztecEcPercent;
+            bc.AztecLayers = (DlgAztecLayersCombo.SelectedItem as NullableIntOptionItem)?.Value;
+            bc.ItfIncludeCheckDigit = DlgItfIncludeCheckDigitCheck.IsChecked == true;
+            if (DlgCodabarStartCombo.SelectedItem is string cbStartStr && cbStartStr.Length == 1)
+            {
+                bc.CodabarStartChar = cbStartStr[0];
+            }
+            if (DlgCodabarStopCombo.SelectedItem is string cbStopStr && cbStopStr.Length == 1)
+            {
+                bc.CodabarStopChar = cbStopStr[0];
+            }
 
             // HRI
             bc.ShowHumanReadableText = showHri;
@@ -1427,6 +1483,7 @@ namespace AutoLabel.Desktop.Views
             if (!ElementPropertyService.TryValidate(el, input, out var patch, out var propErr) || patch == null)
             {
                 ShowError(propErr ?? "属性值无效，请检查输入。");
+                SyncCheckBoxesFromElement(el);
                 return false;
             }
 
@@ -1494,6 +1551,64 @@ namespace AutoLabel.Desktop.Views
             return true;
         }
 
+        private void OnCustomAngleCommit(object sender, KeyboardFocusChangedEventArgs e) => CommitCustomAngle();
+
+        private void OnCustomAngleKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter) return;
+            e.Handled = true;
+            CommitCustomAngle();
+        }
+
+        private void CommitCustomAngle()
+        {
+            if (_isLoading || _isSyncing) return;
+            var el = Element;
+            if (el == null) return;
+            if (!double.TryParse(DlgCustomAngleBox.Text?.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var deg) ||
+                !CanvasGeometryHelper.IsFinite(deg))
+            {
+                DialogErrorText.Text = "旋转角度必须为有效数字（0°–359.9°）。";
+                DialogErrorBanner.Visibility = Visibility.Visible;
+                return;
+            }
+            DialogErrorBanner.Visibility = Visibility.Collapsed;
+
+            _onBeforeMutate();
+            CanvasGeometryHelper.SetRotationAngle(el, deg);
+            _onMutated();
+            _isLoading = true;
+            try
+            {
+                DlgCustomAngleBox.Text = CanvasGeometryHelper.GetEffectiveRotationAngleDeg(el).ToString("0.##", CultureInfo.InvariantCulture);
+                DlgRotationCombo.SelectedIndex = el.Rotation switch
+                {
+                    RotationDegrees.Deg90 => 1,
+                    RotationDegrees.Deg180 => 2,
+                    RotationDegrees.Deg270 => 3,
+                    _ => 0
+                };
+            }
+            finally
+            {
+                _isLoading = false;
+            }
+            DialogStatusText.Text = "旋转角度已更新（支持 Ctrl+Z 撤销）";
+        }
+
+        private void OnAnchorPointSelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (_isLoading || _isSyncing) return;
+            var el = Element;
+            if (el == null || DlgAnchorPointCombo.SelectedIndex < 0) return;
+            var next = (ElementAnchorPoint)DlgAnchorPointCombo.SelectedIndex;
+            if (el.AnchorPoint == next) return;
+            _onBeforeMutate();
+            el.AnchorPoint = next;
+            _onMutated();
+            DialogStatusText.Text = "定位锚点已更新（支持 Ctrl+Z 撤销）";
+        }
+
         private void OnElementNameCommit(object sender, KeyboardFocusChangedEventArgs e) => CommitElementName();
 
         private void OnElementNameKeyDown(object sender, KeyEventArgs e)
@@ -1555,7 +1670,61 @@ namespace AutoLabel.Desktop.Views
             }
         }
 
-        private void OnLiveCheckClick(object sender, RoutedEventArgs e) => ApplyChangesLive();
+        private void OnLiveCheckClick(object sender, RoutedEventArgs e)
+        {
+            if (_isLoading || _isSyncing) return;
+            ApplyChangesLive();
+        }
+
+        private void OnLiveCheckChanged(object sender, RoutedEventArgs e)
+        {
+            if (_isLoading || _isSyncing) return;
+            if (!ApplyChangesLive()) return;
+
+            // Guard against rapid multi-click state drift: if UI checkbox diverged during synchronous re-render, re-apply once.
+            if (Element is TextElement textEl &&
+                (DlgTextInvertCheck.IsChecked == true) != textEl.InvertColors)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!_isLoading && !_isSyncing)
+                    {
+                        ApplyChangesLive();
+                    }
+                }));
+            }
+        }
+
+        private void SyncCheckBoxesFromElement(LabelElement el)
+        {
+            var prevLoading = _isLoading;
+            _isLoading = true;
+            try
+            {
+                if (el is TextElement textEl)
+                {
+                    DlgBoldCheck.IsChecked = textEl.IsBold;
+                    DlgItalicCheck.IsChecked = textEl.IsItalic;
+                    DlgTextUnderlineCheck.IsChecked = textEl.IsUnderline;
+                    DlgTextStrikethroughCheck.IsChecked = textEl.IsStrikethrough;
+                    DlgTextInvertCheck.IsChecked = textEl.InvertColors;
+                    DlgWordWrapCheck.IsChecked = textEl.WordWrap;
+                    DlgTextBorderEnabledCheck.IsChecked = textEl.BorderEnabled;
+                }
+                else if (el is ImageElement imgEl)
+                {
+                    DlgKeepAspectCheck.IsChecked = imgEl.KeepAspectRatio;
+                }
+                else if (el is RectElement rectEl)
+                {
+                    DlgShapeDoubleArrowCheck.IsChecked = rectEl.IsDoubleArrow;
+                }
+            }
+            finally
+            {
+                _isLoading = prevLoading;
+            }
+        }
 
         private void OnReplaceImageClick(object sender, RoutedEventArgs e)
         {
@@ -2768,11 +2937,12 @@ namespace AutoLabel.Desktop.Views
             }
 
             var initialVal = seg.Value ?? string.Empty;
+            var upperName = trimmed.ToUpperInvariant();
             var created = new TemplateField
             {
                 Id = "f_manual_" + Guid.NewGuid().ToString("N").Substring(0, 8),
-                DisplayName = trimmed,
-                SdkFieldName = trimmed,
+                DisplayName = upperName,
+                SdkFieldName = upperName,
                 SourceType = FieldSourceType.ManualInput,
                 DefaultValue = initialVal
             };
@@ -2945,6 +3115,8 @@ namespace AutoLabel.Desktop.Views
             }
         }
 
+        internal bool CommitFieldPropertiesForTest() => CommitFieldProperties();
+
         /// <summary>Edits the shared template field behind the selected substring (name / SDK / required / length / date-time format).</summary>
         private bool CommitFieldProperties()
         {
@@ -2954,11 +3126,23 @@ namespace AutoLabel.Desktop.Views
             var field = _template.Fields.FirstOrDefault(f => string.Equals(f.Id, seg.Value, StringComparison.Ordinal));
             if (field == null) return false;
 
-            var name = (SegFieldNameBox.Text ?? string.Empty).Trim();
-            if (name.Length == 0)
+            var rawName = (SegFieldNameBox.Text ?? string.Empty).Trim();
+            if (rawName.Length == 0)
             {
                 ShowError("字段名称不能为空。");
                 return false;
+            }
+
+            // REQ-DES-04 (T2.26): normalize edited field names to uppercase while preserving untouched legacy names.
+            var existingName = (field.DisplayName ?? string.Empty).Trim();
+            var name = string.Equals(rawName, existingName, StringComparison.Ordinal)
+                ? rawName
+                : rawName.ToUpperInvariant();
+            if (!string.Equals(SegFieldNameBox.Text, name, StringComparison.Ordinal))
+            {
+                _isSyncing = true;
+                try { SegFieldNameBox.Text = name; }
+                finally { _isSyncing = false; }
             }
 
             var sdk = field.SdkFieldName;

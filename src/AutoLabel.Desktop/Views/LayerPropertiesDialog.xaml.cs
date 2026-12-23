@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using AutoLabel.Core.Models;
 
@@ -169,6 +170,69 @@ namespace AutoLabel.Desktop.Views
             });
         }
 
+        private static bool OperatorNeedsCompareValue(LayerConditionOperator op)
+        {
+            return op != LayerConditionOperator.IsEmpty && op != LayerConditionOperator.IsNotEmpty;
+        }
+
+        private static bool IsEmptyConditionRow(RuleRowControls row)
+        {
+            var op = GetSelectedOperator(row.OperatorCombo);
+            return OperatorNeedsCompareValue(op) && string.IsNullOrWhiteSpace(row.ValueBox.Text);
+        }
+
+        private static bool IsDescendantOf(DependencyObject? child, DependencyObject ancestor)
+        {
+            var current = child;
+            int guard = 0;
+            while (current != null && guard++ < 64)
+            {
+                if (ReferenceEquals(current, ancestor))
+                {
+                    return true;
+                }
+
+                var visualParent = current is Visual || current is System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(current)
+                    : null;
+                var next = visualParent ?? LogicalTreeHelper.GetParent(current);
+                if (next == null)
+                {
+                    if (current is ContextMenu contextMenu)
+                    {
+                        next = contextMenu.PlacementTarget;
+                    }
+                    else if (current is System.Windows.Controls.Primitives.Popup popup)
+                    {
+                        next = popup.PlacementTarget;
+                    }
+                }
+
+                current = next;
+            }
+
+            return false;
+        }
+
+        private void RemoveRuleRow(RuleRowControls row)
+        {
+            if (_ruleRows.Remove(row))
+            {
+                ConditionRulesPanel.Children.Remove(row.Container);
+            }
+        }
+
+        private void RemoveEmptyRuleRows()
+        {
+            for (int i = _ruleRows.Count - 1; i >= 0; i--)
+            {
+                if (IsEmptyConditionRow(_ruleRows[i]))
+                {
+                    RemoveRuleRow(_ruleRows[i]);
+                }
+            }
+        }
+
         private void AddRuleRow(LayerConditionRule rule)
         {
             var border = new Border
@@ -190,16 +254,36 @@ namespace AutoLabel.Desktop.Views
 
             var sourceCombo = new ComboBox
             {
-                IsEditable = true,
+                IsEditable = false,
                 Height = 26,
                 Margin = new Thickness(0, 0, 6, 0),
                 VerticalContentAlignment = VerticalAlignment.Center
             };
-            foreach (var name in _availableSourceNames)
+            int selectedSourceIdx = -1;
+            var initialSource = (rule.SourceName ?? string.Empty).Trim();
+            for (int i = 0; i < _availableSourceNames.Count; i++)
             {
+                var name = _availableSourceNames[i];
                 sourceCombo.Items.Add(name);
+                if (selectedSourceIdx < 0 && !string.IsNullOrEmpty(initialSource) &&
+                    string.Equals(name, initialSource, StringComparison.OrdinalIgnoreCase))
+                {
+                    selectedSourceIdx = i;
+                }
             }
-            sourceCombo.Text = rule.SourceName ?? string.Empty;
+            if (selectedSourceIdx < 0 && !string.IsNullOrEmpty(initialSource))
+            {
+                sourceCombo.Items.Add(initialSource);
+                selectedSourceIdx = sourceCombo.Items.Count - 1;
+            }
+            else if (selectedSourceIdx < 0 && sourceCombo.Items.Count > 0)
+            {
+                selectedSourceIdx = 0;
+            }
+            if (selectedSourceIdx >= 0)
+            {
+                sourceCombo.SelectedIndex = selectedSourceIdx;
+            }
             Grid.SetColumn(sourceCombo, 0);
 
             var opCombo = new ComboBox
@@ -265,19 +349,78 @@ namespace AutoLabel.Desktop.Views
             void SyncValueBoxEnabled()
             {
                 var op = GetSelectedOperator(opCombo);
-                bool needsValue = op != LayerConditionOperator.IsEmpty && op != LayerConditionOperator.IsNotEmpty;
+                bool needsValue = OperatorNeedsCompareValue(op);
                 valBox.IsEnabled = needsValue;
                 ignoreCaseCheck.IsEnabled = needsValue && !TemplateLayerResolver.IsNumericOperator(op);
+            }
+
+            void TryAutoRemoveIfEmpty(DependencyObject? newFocus = null)
+            {
+                if (IsVisible && !IsActive)
+                {
+                    return;
+                }
+
+                if (sourceCombo.IsDropDownOpen || opCombo.IsDropDownOpen)
+                {
+                    return;
+                }
+
+                var targetFocus = newFocus ?? (Keyboard.FocusedElement as DependencyObject);
+                if (targetFocus != null && IsDescendantOf(targetFocus, border))
+                {
+                    return;
+                }
+
+                if ((targetFocus == null || ReferenceEquals(targetFocus, this)) &&
+                    IsDescendantOf(System.Windows.Input.FocusManager.GetFocusedElement(this) as DependencyObject, border))
+                {
+                    return;
+                }
+
+                if (IsEmptyConditionRow(rowControls))
+                {
+                    RemoveRuleRow(rowControls);
+                }
             }
 
             opCombo.SelectionChanged += (_, __) => SyncValueBoxEnabled();
             SyncValueBoxEnabled();
 
-            removeBtn.Click += (_, __) =>
+            border.LostKeyboardFocus += (_, e) => TryAutoRemoveIfEmpty(e.NewFocus as DependencyObject);
+            border.IsKeyboardFocusWithinChanged += (_, e) =>
             {
-                _ruleRows.Remove(rowControls);
-                ConditionRulesPanel.Children.Remove(border);
+                if (e.NewValue is false)
+                {
+                    TryAutoRemoveIfEmpty();
+                }
             };
+            valBox.ContextMenuClosing += (_, __) =>
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (!border.IsKeyboardFocusWithin)
+                    {
+                        TryAutoRemoveIfEmpty();
+                    }
+                }), System.Windows.Threading.DispatcherPriority.Input);
+            };
+            sourceCombo.DropDownClosed += (_, __) =>
+            {
+                if (!border.IsKeyboardFocusWithin)
+                {
+                    TryAutoRemoveIfEmpty();
+                }
+            };
+            opCombo.DropDownClosed += (_, __) =>
+            {
+                if (!border.IsKeyboardFocusWithin)
+                {
+                    TryAutoRemoveIfEmpty();
+                }
+            };
+
+            removeBtn.Click += (_, __) => RemoveRuleRow(rowControls);
 
             grid.Children.Add(sourceCombo);
             grid.Children.Add(opCombo);
@@ -316,6 +459,8 @@ namespace AutoLabel.Desktop.Views
             LayerConditionGroup? printWhen = null;
             if (printMode == LayerPrintMode.Conditional)
             {
+                RemoveEmptyRuleRows();
+
                 if (_ruleRows.Count == 0)
                 {
                     errorMessage = "条件打印模式至少需要一条有效规则。";
@@ -333,7 +478,7 @@ namespace AutoLabel.Desktop.Views
                 for (int i = 0; i < _ruleRows.Count; i++)
                 {
                     var row = _ruleRows[i];
-                    var srcName = (row.SourceCombo.Text ?? string.Empty).Trim();
+                    var srcName = (row.SourceCombo.SelectedItem as string ?? row.SourceCombo.Text ?? string.Empty).Trim();
                     var op = GetSelectedOperator(row.OperatorCombo);
                     var cmpVal = row.ValueBox.Text ?? string.Empty;
 

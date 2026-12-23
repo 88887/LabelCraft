@@ -230,9 +230,9 @@ namespace AutoLabel.Desktop.Tests
                         Assert.NotNull(dlg.FindName("SegSuffixControlCharBtn"));
                         Assert.NotNull(dlg.FindName("RowTransformSuppression"));
 
-                        // Switch through all 12 symbologies & verify dynamic special panels
+                        // Switch through all 19 symbologies & verify dynamic special panels
                         var symCombo = RequireControl<ComboBox>(dlg, "DlgSymbologyCombo");
-                        Assert.Equal(12, symCombo.Items.Count);
+                        Assert.Equal(19, symCombo.Items.Count);
 
                         void SelectSymbology(BarcodeSymbology sym)
                         {

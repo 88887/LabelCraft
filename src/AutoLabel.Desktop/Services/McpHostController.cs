@@ -115,12 +115,12 @@ namespace AutoLabel.Desktop.Services
         /// Loads persisted MCP settings on desktop startup. Never throws or blocks MainWindow startup.
         /// Starts listening only when AutoStart == true.
         /// </summary>
-        public void InitializeOnStartup()
+        public void InitializeOnStartup(LocalAppConfig? preloadedConfig = null)
         {
             McpServerSettings settings;
             try
             {
-                var cfg = _configService.Load();
+                var cfg = preloadedConfig ?? _configService.Load();
                 settings = cfg.Mcp?.Clone() ?? new McpServerSettings();
             }
             catch (Exception ex)

@@ -81,9 +81,9 @@ namespace AutoLabel.Desktop
 
             ClearDragDrawOverlay();
 
-            if (captureMouse && DesignerCanvasSurface != null)
+            if (captureMouse)
             {
-                DesignerCanvasSurface.CaptureMouse();
+                CaptureCanvasMouse();
             }
 
             return true;

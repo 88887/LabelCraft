@@ -6,6 +6,8 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -161,6 +163,12 @@ namespace AutoLabel.Desktop
         private int _pendingInlineEditCandidateIndex = -1;
         private CanvasSize _pendingInlineEditSurfaceSize;
         private System.Windows.Threading.DispatcherTimer? _inlineEditDelayTimer;
+        private bool _isInitialPrinterDiscoveryPending;
+        private bool _suppressLivePreviewDuringStartup;
+        private bool _isWindowClosed;
+        private long _printerListDiscoveryVersion;
+        private long _printerStatusQueryVersion;
+        private Task? _initialPrinterDiscoveryTask;
 
         internal Func<bool>? IsCanvasMouseCapturedOverride { get; set; }
         internal Action? ReleaseCanvasMouseCaptureOverride { get; set; }
@@ -172,11 +180,41 @@ namespace AutoLabel.Desktop
         internal IReadOnlyList<ValidationIssue> LastValidationIssues { get; private set; } = Array.Empty<ValidationIssue>();
         internal ValidationAlertSummary? LastValidationSummary { get; private set; }
         internal McpHostController McpHostControllerForTest => _mcpHostController;
+        internal Task? InitialPrinterDiscoveryTaskForTest => _initialPrinterDiscoveryTask;
+        internal bool IsInitialPrinterDiscoveryPendingForTest => _isInitialPrinterDiscoveryPending;
+        internal void TriggerDeferredPrinterDiscoveryForTest() => StartBackgroundPrinterDiscoveryIfPending();
+        internal void SetDesignModeForTest(bool designMode) => SetDesignMode(designMode);
         internal McpSettingsDialog CreateMcpSettingsDialogForTest(Action<string>? clipboardWriter = null)
             => new McpSettingsDialog(_mcpHostController, clipboardWriter);
 
+        private double _designOverflowPadLeftRatio;
+        private double _designOverflowPadTopRatio;
+        private double _designOverflowPadRightRatio;
+        private double _designOverflowPadBottomRatio;
+        private bool _hasDesignCanvasOverflow;
+        private const double BaseDesignerCanvasSurfaceMarginDip = 24.0;
+
+        internal bool HasDesignCanvasOverflowForTest => _hasDesignCanvasOverflow;
+        internal Thickness DesignerCanvasSurfaceMarginForTest => DesignerCanvasSurface.Margin;
+        internal Cursor? DesignerCanvasWorkspaceHostCursorForTest => DesignerCanvasWorkspaceHost?.Cursor;
+        internal void RefreshLivePreviewForTest() => RefreshLivePreview();
+        internal void CompleteCanvasDragForTest() => CompleteCanvasDrag();
+
         private bool IsCanvasMouseCaptured =>
-            IsCanvasMouseCapturedOverride?.Invoke() ?? DesignerCanvasSurface.IsMouseCaptured;
+            IsCanvasMouseCapturedOverride?.Invoke() ??
+            (DesignerCanvasWorkspaceHost?.IsMouseCaptured == true || DesignerCanvasSurface.IsMouseCaptured);
+
+        private void CaptureCanvasMouse()
+        {
+            if (DesignerCanvasWorkspaceHost != null)
+            {
+                DesignerCanvasWorkspaceHost.CaptureMouse();
+            }
+            else
+            {
+                DesignerCanvasSurface?.CaptureMouse();
+            }
+        }
 
         private void ReleaseCanvasMouseCapture()
         {
@@ -184,14 +222,33 @@ namespace AutoLabel.Desktop
             {
                 ReleaseCanvasMouseCaptureOverride();
             }
-            else if (DesignerCanvasSurface.IsMouseCaptured)
+            else
             {
-                DesignerCanvasSurface.ReleaseMouseCapture();
+                if (DesignerCanvasWorkspaceHost != null && DesignerCanvasWorkspaceHost.IsMouseCaptured)
+                {
+                    DesignerCanvasWorkspaceHost.ReleaseMouseCapture();
+                }
+                if (DesignerCanvasSurface != null && DesignerCanvasSurface.IsMouseCaptured)
+                {
+                    DesignerCanvasSurface.ReleaseMouseCapture();
+                }
+            }
+        }
+
+        private void SetCanvasCursor(Cursor cursor)
+        {
+            if (DesignerCanvasWorkspaceHost != null)
+            {
+                DesignerCanvasWorkspaceHost.Cursor = cursor;
+            }
+            if (DesignerCanvasSurface != null)
+            {
+                DesignerCanvasSurface.Cursor = cursor;
             }
         }
 
         public MainWindow()
-            : this(null, null, null, null, null, null, null, suppressModalDialogs: false, fontChecker: null, openPrinterPreferencesAction: null)
+            : this(null, null, null, null, null, null, null, suppressModalDialogs: false, fontChecker: null, openPrinterPreferencesAction: null, deferInitialPrinterQuery: true)
         {
         }
 
@@ -205,7 +262,8 @@ namespace AutoLabel.Desktop
             IDiagnosticLogger? logger = null,
             bool suppressModalDialogs = false,
             IFontChecker? fontChecker = null,
-            Action<string>? openPrinterPreferencesAction = null)
+            Action<string>? openPrinterPreferencesAction = null,
+            bool deferInitialPrinterQuery = false)
         {
             InitializeComponent();
             ElementsTreeList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnElementsTreeScrollChanged));
@@ -243,6 +301,16 @@ namespace AutoLabel.Desktop
                 backend: _backend,
                 clock: _clock,
                 logger: _logger);
+            LocalAppConfig? startupConfig = null;
+            try
+            {
+                startupConfig = _configService.Load();
+            }
+            catch
+            {
+                // Individual subsystems keep their own fallback/error handling when local config is corrupted.
+            }
+
             _mcpHostController = new McpHostController(
                 configService: _configService,
                 logger: _logger,
@@ -250,7 +318,7 @@ namespace AutoLabel.Desktop
                 fontChecker: _fontChecker,
                 clock: _clock);
             _mcpHostController.StatusChanged += OnMcpHostStatusChanged;
-            _mcpHostController.InitializeOnStartup();
+            _mcpHostController.InitializeOnStartup(startupConfig);
             UpdateMcpStatusBadge(_mcpHostController.CurrentStatus);
 
             PropTextAlignCombo.ItemsSource = ElementPropertyService.TextAlignmentOptions;
@@ -267,23 +335,68 @@ namespace AutoLabel.Desktop
             QuickDashStyleCombo.ItemsSource = ElementPropertyService.ShapeDashStyleOptions;
             InitializeShapePickerPopup();
 
-            LoadInstalledPrinters();
-            LoadDefaultDemoTemplateInMemory();
-            EnsureInitialTabRegistered();
-            RefreshTemplateTabsBar();
-            InitializeAiAssistant();
+            if (deferInitialPrinterQuery)
+            {
+                _isInitialPrinterDiscoveryPending = true;
+                PrinterStatusText.Text = "正在后台检测本机打印机…";
+                PrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+                Loaded += OnMainWindowLoadedStartBackgroundPrinterDiscovery;
+            }
+            else
+            {
+                LoadInstalledPrinters(updateStatus: false);
+            }
+
+            _suppressLivePreviewDuringStartup = true;
+            try
+            {
+                LoadDefaultDemoTemplateInMemory(startupConfig);
+                EnsureInitialTabRegistered();
+                RefreshTemplateTabsBar();
+                InitializeAiAssistant(startupConfig);
+            }
+            finally
+            {
+                _suppressLivePreviewDuringStartup = false;
+            }
+
             SetDesignMode(true);
             UpdateWindowChromeLayoutState();
             ApplyWindowActiveVisualState(isActive: true);
-            StateChanged += (_, _) => Dispatcher.BeginInvoke(
-                System.Windows.Threading.DispatcherPriority.Loaded,
-                new Action(() =>
+            _lastObservedWindowState = WindowState;
+            StateChanged += (_, _) =>
+            {
+                var previousState = _lastObservedWindowState;
+                var currentState = WindowState;
+                _lastObservedWindowState = currentState;
+
+                if (currentState == WindowState.Minimized)
                 {
-                    if (_isDesignMode && !_canvasZoomFactor.HasValue)
+                    return;
+                }
+
+                Dispatcher.BeginInvoke(
+                    System.Windows.Threading.DispatcherPriority.Loaded,
+                    new Action(() =>
                     {
-                        RefreshDesignerCanvasZoomLayout();
-                    }
-                }));
+                        if (!_isDesignMode || WindowState == WindowState.Minimized)
+                        {
+                            return;
+                        }
+
+                        if (!_canvasZoomFactor.HasValue)
+                        {
+                            RefreshDesignerCanvasZoomLayout();
+                        }
+                        else if (previousState == WindowState.Maximized &&
+                                 WindowState == WindowState.Normal &&
+                                 TryGetDesignerViewportOuterSize(out var outerW, out var outerH) &&
+                                 DoesFixedZoomCanvasExceedViewport(outerW, outerH))
+                        {
+                            ApplyCanvasZoom(null);
+                        }
+                    }));
+            };
         }
 
         internal int PageSetupOpenAttemptCountForTest { get; private set; }
@@ -483,18 +596,26 @@ namespace AutoLabel.Desktop
         }
 
         private bool _isFileMenuOpen;
+        private bool _isToolsMenuOpen;
+        private bool _isHelpMenuOpen;
 
         internal bool IsFileMenuOpenForTest => _isFileMenuOpen || (FileMenuPopup != null && FileMenuPopup.IsOpen);
+        internal bool IsToolsMenuOpenForTest => _isToolsMenuOpen || (ToolsMenuPopup != null && ToolsMenuPopup.IsOpen);
+        internal bool IsHelpMenuOpenForTest => _isHelpMenuOpen || (HelpMenuPopup != null && HelpMenuPopup.IsOpen);
+        internal Action<ShortcutGuideDialog, Window>? ShowShortcutGuideDialogOverride { get; set; }
+        internal Action<string>? OpenLogsDirectoryOverride { get; set; }
 
         private void OnFileMenuButtonClick(object sender, RoutedEventArgs e)
         {
             if (!_isDesignMode)
             {
-                CloseFileMenuPopup();
+                CloseAllTitleBarMenuPopups();
                 return;
             }
 
             var nextOpen = !(_isFileMenuOpen || (FileMenuPopup != null && FileMenuPopup.IsOpen));
+            CloseToolsMenuPopup();
+            CloseHelpMenuPopup();
             _isFileMenuOpen = nextOpen;
             if (FileMenuPopup != null)
             {
@@ -526,6 +647,123 @@ namespace AutoLabel.Desktop
             }
         }
 
+        private void OnToolsMenuButtonClick(object sender, RoutedEventArgs e)
+        {
+            if (!_isDesignMode)
+            {
+                CloseAllTitleBarMenuPopups();
+                return;
+            }
+
+            var nextOpen = !(_isToolsMenuOpen || (ToolsMenuPopup != null && ToolsMenuPopup.IsOpen));
+            CloseFileMenuPopup();
+            CloseHelpMenuPopup();
+            _isToolsMenuOpen = nextOpen;
+            if (ToolsMenuPopup != null)
+            {
+                ToolsMenuPopup.IsOpen = nextOpen;
+            }
+        }
+
+        private void OnToolsMenuPopupClosed(object? sender, EventArgs e)
+        {
+            _isToolsMenuOpen = false;
+        }
+
+        private void OnToolsMenuPopupPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && (_isToolsMenuOpen || ToolsMenuPopup?.IsOpen == true))
+            {
+                CloseToolsMenuPopup();
+                ToolsMenuBtn?.Focus();
+                e.Handled = true;
+            }
+        }
+
+        private void CloseToolsMenuPopup()
+        {
+            _isToolsMenuOpen = false;
+            if (ToolsMenuPopup != null)
+            {
+                ToolsMenuPopup.IsOpen = false;
+            }
+        }
+
+        private void OnHelpMenuButtonClick(object sender, RoutedEventArgs e)
+        {
+            if (!_isDesignMode)
+            {
+                CloseAllTitleBarMenuPopups();
+                return;
+            }
+
+            var nextOpen = !(_isHelpMenuOpen || (HelpMenuPopup != null && HelpMenuPopup.IsOpen));
+            CloseFileMenuPopup();
+            CloseToolsMenuPopup();
+            _isHelpMenuOpen = nextOpen;
+            if (HelpMenuPopup != null)
+            {
+                HelpMenuPopup.IsOpen = nextOpen;
+            }
+        }
+
+        private void OnHelpMenuPopupClosed(object? sender, EventArgs e)
+        {
+            _isHelpMenuOpen = false;
+        }
+
+        private void OnHelpMenuPopupPreviewKeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key == Key.Escape && (_isHelpMenuOpen || HelpMenuPopup?.IsOpen == true))
+            {
+                CloseHelpMenuPopup();
+                HelpMenuBtn?.Focus();
+                e.Handled = true;
+            }
+        }
+
+        private void CloseHelpMenuPopup()
+        {
+            _isHelpMenuOpen = false;
+            if (HelpMenuPopup != null)
+            {
+                HelpMenuPopup.IsOpen = false;
+            }
+        }
+
+        private void CloseAllTitleBarMenuPopups()
+        {
+            CloseFileMenuPopup();
+            CloseToolsMenuPopup();
+            CloseHelpMenuPopup();
+        }
+
+        private bool TryCloseOpenTitleBarMenuOnEscape()
+        {
+            if (_isFileMenuOpen || FileMenuPopup?.IsOpen == true)
+            {
+                CloseFileMenuPopup();
+                FileMenuBtn?.Focus();
+                return true;
+            }
+
+            if (_isToolsMenuOpen || ToolsMenuPopup?.IsOpen == true)
+            {
+                CloseToolsMenuPopup();
+                ToolsMenuBtn?.Focus();
+                return true;
+            }
+
+            if (_isHelpMenuOpen || HelpMenuPopup?.IsOpen == true)
+            {
+                CloseHelpMenuPopup();
+                HelpMenuBtn?.Focus();
+                return true;
+            }
+
+            return false;
+        }
+
         private void OnFileMenuOpenTemplateClick(object sender, RoutedEventArgs e)
         {
             CloseFileMenuPopup();
@@ -550,15 +788,30 @@ namespace AutoLabel.Desktop
             OnSaveAsTemplateClick(sender, e);
         }
 
-        private void OnFileMenuMigrationWizardClick(object sender, RoutedEventArgs e)
+        private void OnToolsMenuMigrationWizardClick(object sender, RoutedEventArgs e)
         {
-            CloseFileMenuPopup();
+            CloseToolsMenuPopup();
             OnOpenMigrationWizardClick(sender, e);
         }
 
-        private void OnFileMenuRegisterShellAssocClick(object sender, RoutedEventArgs e)
+        private void OnToolsMenuMcpSettingsClick(object sender, RoutedEventArgs e)
         {
-            CloseFileMenuPopup();
+            CloseToolsMenuPopup();
+            if (!_isDesignMode) return;
+            OnOpenMcpSettingsClick(sender, e);
+        }
+
+        private void OnToolsMenuAiSettingsClick(object sender, RoutedEventArgs e)
+        {
+            CloseToolsMenuPopup();
+            if (!_isDesignMode) return;
+            OnOpenAiSettingsClick(sender, e);
+        }
+
+        private void OnToolsMenuRegisterShellAssocClick(object sender, RoutedEventArgs e)
+        {
+            CloseToolsMenuPopup();
+            if (!_isDesignMode) return;
             var result = WindowsShellAssociationService.RegisterCurrentUser();
             StatusBarText.Text = result.Message;
             ShowNotification(
@@ -567,15 +820,86 @@ namespace AutoLabel.Desktop
                 result.Succeeded ? MessageBoxImage.Information : MessageBoxImage.Warning);
         }
 
-        private void OnFileMenuUnregisterShellAssocClick(object sender, RoutedEventArgs e)
+        private void OnToolsMenuUnregisterShellAssocClick(object sender, RoutedEventArgs e)
         {
-            CloseFileMenuPopup();
+            CloseToolsMenuPopup();
+            if (!_isDesignMode) return;
             var result = WindowsShellAssociationService.UnregisterCurrentUser();
             StatusBarText.Text = result.Message;
             ShowNotification(
                 result.Message,
                 result.Succeeded ? "已取消文件关联" : "取消关联失败",
                 result.Succeeded ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        }
+
+        private void OnHelpMenuShortcutGuideClick(object sender, RoutedEventArgs e)
+        {
+            CloseHelpMenuPopup();
+            if (!_isDesignMode) return;
+            if (ShowShortcutGuideDialogOverride != null)
+            {
+                var overrideDlg = new ShortcutGuideDialog();
+                if (IsLoaded && IsVisible)
+                {
+                    overrideDlg.Owner = this;
+                }
+                ShowShortcutGuideDialogOverride(overrideDlg, this);
+                return;
+            }
+
+            if (_suppressModalDialogs) return;
+            var dlg = new ShortcutGuideDialog { Owner = this };
+            dlg.ShowDialog();
+        }
+
+        private void OnHelpMenuOpenLogsFolderClick(object sender, RoutedEventArgs e)
+        {
+            CloseHelpMenuPopup();
+            if (!_isDesignMode) return;
+
+            var logsDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "AutoLabel",
+                "logs");
+
+            try
+            {
+                Directory.CreateDirectory(logsDir);
+                if (OpenLogsDirectoryOverride != null)
+                {
+                    OpenLogsDirectoryOverride(logsDir);
+                    StatusBarText.Text = "已打开本地诊断日志目录。";
+                    return;
+                }
+
+                if (_suppressModalDialogs)
+                {
+                    StatusBarText.Text = "已准备本地诊断日志目录。";
+                    return;
+                }
+
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = logsDir,
+                    UseShellExecute = true
+                });
+                StatusBarText.Text = "已打开本地诊断日志目录。";
+            }
+            catch
+            {
+                StatusBarText.Text = "打开诊断日志目录失败，请手动检查本地应用数据目录权限。";
+                ShowNotification(
+                    "无法打开本地诊断日志目录，请检查当前用户目录权限。",
+                    "打开日志目录失败",
+                    MessageBoxImage.Warning);
+            }
+        }
+
+        private void OnHelpMenuAboutVersionClick(object sender, RoutedEventArgs e)
+        {
+            CloseHelpMenuPopup();
+            if (!_isDesignMode) return;
+            OnOpenAboutVersionClick(sender, e);
         }
 
         private void OnStatusPageSpecClick(object sender, RoutedEventArgs e)
@@ -851,8 +1175,11 @@ namespace AutoLabel.Desktop
             }
         }
 
-        private void LoadInstalledPrinters()
+        private void LoadInstalledPrinters(bool updateStatus = true)
         {
+            _isInitialPrinterDiscoveryPending = false;
+            Interlocked.Increment(ref _printerListDiscoveryVersion);
+            Interlocked.Increment(ref _printerStatusQueryVersion);
             _isBindingTemplate = true;
             try
             {
@@ -878,10 +1205,177 @@ namespace AutoLabel.Desktop
                 _isBindingTemplate = false;
             }
 
-            UpdateSelectedPrinterStatusDisplay();
+            if (updateStatus)
+            {
+                UpdateSelectedPrinterStatusDisplay();
+            }
         }
 
-        private void LoadDefaultDemoTemplateInMemory()
+        private void OnMainWindowLoadedStartBackgroundPrinterDiscovery(object sender, RoutedEventArgs e)
+        {
+            Loaded -= OnMainWindowLoadedStartBackgroundPrinterDiscovery;
+            StartBackgroundPrinterDiscoveryIfPending();
+        }
+
+        private void StartBackgroundPrinterDiscoveryIfPending()
+        {
+            if (!_isInitialPrinterDiscoveryPending || _isWindowClosed || _initialPrinterDiscoveryTask != null)
+            {
+                return;
+            }
+
+            var listVersion = Interlocked.Increment(ref _printerListDiscoveryVersion);
+            _initialPrinterDiscoveryTask = RunBackgroundPrinterDiscoveryAsync(listVersion);
+        }
+
+        private async Task RunBackgroundPrinterDiscoveryAsync(long listVersion)
+        {
+            List<string> discovered;
+            try
+            {
+                discovered = await Task.Run(() =>
+                    (_installedPrintersProvider() ?? Array.Empty<string>())
+                        .Where(p => !string.IsNullOrWhiteSpace(p))
+                        .Distinct(StringComparer.OrdinalIgnoreCase)
+                        .ToList()).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError("PrinterDiscovery", AutoLabelErrorCode.InternalError.ToString(), "后台枚举本机打印机失败。", ex);
+                discovered = new List<string>();
+            }
+
+            if (_isWindowClosed || Volatile.Read(ref _printerListDiscoveryVersion) != listVersion)
+            {
+                return;
+            }
+
+            string? selectedPrinter = null;
+            long statusVersion = 0;
+            try
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_isWindowClosed || Volatile.Read(ref _printerListDiscoveryVersion) != listVersion)
+                    {
+                        return;
+                    }
+
+                    _isInitialPrinterDiscoveryPending = false;
+                    var tplKey = _currentLoaded?.Template?.TemplateId.ToString("N");
+                    var remembered = !string.IsNullOrWhiteSpace(tplKey) ? TryGetRememberedPrinter(tplKey!) : null;
+
+                    _isBindingTemplate = true;
+                    try
+                    {
+                        PrinterCombo.Items.Clear();
+                        foreach (var printer in discovered)
+                        {
+                            PrinterCombo.Items.Add(printer);
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(remembered))
+                        {
+                            var matched = discovered.FirstOrDefault(p => string.Equals(p, remembered, StringComparison.OrdinalIgnoreCase));
+                            if (matched != null)
+                            {
+                                PrinterCombo.SelectedItem = matched;
+                                selectedPrinter = matched;
+                            }
+                            else
+                            {
+                                PrinterCombo.SelectedIndex = -1;
+                                PrinterStatusText.Text = $"⚠ 上次使用的打印机「{remembered}」不可用，请重新选择本机打印机。";
+                                PrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+                            }
+                        }
+                        else if (PrinterCombo.Items.Count > 0)
+                        {
+                            PrinterCombo.SelectedIndex = 0;
+                            selectedPrinter = PrinterCombo.SelectedItem as string;
+                        }
+                        else
+                        {
+                            PrinterCombo.SelectedIndex = -1;
+                            PrinterStatusText.Text = "⚠ 未检测到可用本机打印机，请先安装打印机驱动。";
+                            PrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+                        }
+                    }
+                    finally
+                    {
+                        _isBindingTemplate = false;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(selectedPrinter))
+                    {
+                        statusVersion = Interlocked.Increment(ref _printerStatusQueryVersion);
+                    }
+                }).Task.ConfigureAwait(false);
+            }
+            catch
+            {
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(selectedPrinter) || _isWindowClosed || Volatile.Read(ref _printerStatusQueryVersion) != statusVersion)
+            {
+                return;
+            }
+
+            PrinterStatusInfo status;
+            PrinterMediaInfo media;
+            try
+            {
+                (status, media) = await Task.Run(() =>
+                {
+                    var s = _backend.QueryPrinterStatus(selectedPrinter!);
+                    var m = _backend.QueryPrinterMedia(selectedPrinter!);
+                    return (s, m);
+                }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError("PrinterDiscovery", AutoLabelErrorCode.InternalError.ToString(), "后台查询打印机状态失败。", ex);
+                status = new PrinterStatusInfo
+                {
+                    PrinterName = selectedPrinter!,
+                    IsOnline = false,
+                    HasError = true,
+                    StatusText = "无法读取打印机状态"
+                };
+                media = new PrinterMediaInfo
+                {
+                    PrinterName = selectedPrinter!,
+                    IsAvailable = false
+                };
+            }
+
+            if (_isWindowClosed || Volatile.Read(ref _printerStatusQueryVersion) != statusVersion)
+            {
+                return;
+            }
+
+            try
+            {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (_isWindowClosed ||
+                        Volatile.Read(ref _printerStatusQueryVersion) != statusVersion ||
+                        !string.Equals(PrinterCombo.SelectedItem as string, selectedPrinter, StringComparison.OrdinalIgnoreCase))
+                    {
+                        return;
+                    }
+
+                    ApplyPrinterStatusDisplay(status, media);
+                }).Task.ConfigureAwait(false);
+            }
+            catch
+            {
+                // Ignore dispatcher shutdown race when window closes during startup.
+            }
+        }
+
+        private void LoadDefaultDemoTemplateInMemory(LocalAppConfig? preloadedConfig = null)
         {
             _templateSessionVersion++;
             _currentLoaded = new LoadedTemplate
@@ -895,7 +1389,7 @@ namespace AutoLabel.Desktop
                 }
             };
             _loadedDesignFingerprint = null;
-            BindLoadedTemplateToUi();
+            BindLoadedTemplateToUi(preloadedConfig);
         }
 
         internal void LoadDemoSampleTemplateForTest()
@@ -939,7 +1433,7 @@ namespace AutoLabel.Desktop
             BindLoadedTemplateToUi();
         }
 
-        private void BindLoadedTemplateToUi()
+        private void BindLoadedTemplateToUi(LocalAppConfig? preloadedConfig = null)
         {
             CancelPendingPlacement(updateStatus: false);
             if (_currentLoaded == null) return;
@@ -952,38 +1446,54 @@ namespace AutoLabel.Desktop
                 : $" · 整排 {tpl.Page.TotalRowWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm";
             PageSpecText.Text = $"{tpl.Page.LabelWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm · {tpl.Page.Columns} 列 · 间距 {tpl.Page.ColumnGapMm:0.##} mm{paperPart}{offsetPart}";
 
-            // Restore remembered local printer if available (TC-UI-04, REQ-FILE-03)
-            var remembered = TryGetRememberedPrinter(tpl.TemplateId.ToString("N"));
-            _isBindingTemplate = true;
-            try
+            if (!_isInitialPrinterDiscoveryPending)
             {
-                if (!string.IsNullOrWhiteSpace(remembered))
+                // Restore remembered local printer if available (TC-UI-04, REQ-FILE-03)
+                var templateKey = tpl.TemplateId.ToString("N");
+                string? remembered = null;
+                if (preloadedConfig != null)
                 {
-                    if (PrinterCombo.Items.Contains(remembered))
-                    {
-                        PrinterCombo.SelectedItem = remembered;
-                        UpdateSelectedPrinterStatusDisplay();
-                    }
-                    else
-                    {
-                        // Do NOT silently fall back to another printer when the remembered printer is missing
-                        PrinterCombo.SelectedIndex = -1;
-                        PrinterStatusText.Text = $"⚠ 上次使用的打印机「{remembered}」不可用，请重新选择本机打印机。";
-                        PrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
-                    }
+                    preloadedConfig.TemplatePrinterBindings.TryGetValue(templateKey, out remembered);
                 }
                 else
                 {
-                    if (PrinterCombo.SelectedIndex < 0 && PrinterCombo.Items.Count > 0)
-                    {
-                        PrinterCombo.SelectedIndex = 0;
-                    }
-                    UpdateSelectedPrinterStatusDisplay();
+                    remembered = TryGetRememberedPrinter(templateKey);
                 }
-            }
-            finally
-            {
-                _isBindingTemplate = false;
+
+                _isBindingTemplate = true;
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(remembered))
+                    {
+                        var matchedRemembered = PrinterCombo.Items.Cast<object>()
+                            .Select(item => item?.ToString())
+                            .FirstOrDefault(p => string.Equals(p, remembered, StringComparison.OrdinalIgnoreCase));
+                        if (matchedRemembered != null)
+                        {
+                            PrinterCombo.SelectedItem = matchedRemembered;
+                            UpdateSelectedPrinterStatusDisplay();
+                        }
+                        else
+                        {
+                            // Do NOT silently fall back to another printer when the remembered printer is missing
+                            PrinterCombo.SelectedIndex = -1;
+                            PrinterStatusText.Text = $"⚠ 上次使用的打印机「{remembered}」不可用，请重新选择本机打印机。";
+                            PrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(180, 83, 9));
+                        }
+                    }
+                    else
+                    {
+                        if (PrinterCombo.SelectedIndex < 0 && PrinterCombo.Items.Count > 0)
+                        {
+                            PrinterCombo.SelectedIndex = 0;
+                        }
+                        UpdateSelectedPrinterStatusDisplay();
+                    }
+                }
+                finally
+                {
+                    _isBindingTemplate = false;
+                }
             }
 
             // Build scanner-friendly manual input fields (Enter jumps to next box, TC-UI-03)
@@ -1020,7 +1530,7 @@ namespace AutoLabel.Desktop
 
             RefreshSerialDisplayFromRuntimeState();
 
-            RefreshDataSourcesList();
+            RefreshDataSourcesList(preloadedConfig);
             RefreshElementsTree();
             RefreshLivePreview();
             UpdateUndoRedoButtonStates();
@@ -1035,13 +1545,13 @@ namespace AutoLabel.Desktop
             RefreshLivePreview();
         }
 
-        private void ReloadGlobalDataSources()
+        private void ReloadGlobalDataSources(LocalAppConfig? preloadedConfig = null)
         {
             try
             {
                 var overridePath = !string.IsNullOrWhiteSpace(_globalDataSourceStorePath)
                     ? _globalDataSourceStorePath
-                    : _configService.Load().GlobalDataSourceStorePath;
+                    : (preloadedConfig ?? _configService.Load()).GlobalDataSourceStorePath;
                 _globalDataSourceDoc = _globalDataSourceStore.LoadAsync(overridePath).GetAwaiter().GetResult();
             }
             catch (AutoLabelException ex)
@@ -1056,11 +1566,11 @@ namespace AutoLabel.Desktop
             }
         }
 
-        private void RefreshDataSourcesList()
+        private void RefreshDataSourcesList(LocalAppConfig? preloadedConfig = null)
         {
-            ReloadGlobalDataSources();
+            ReloadGlobalDataSources(preloadedConfig);
             _dataSourceListEntries.Clear();
-            var displayItems = new List<string>();
+            var displayItems = new List<DataSourceDisplayItem>();
 
             if (_currentLoaded != null)
             {
@@ -1071,7 +1581,7 @@ namespace AutoLabel.Desktop
                 {
                     if (!seenMissing.Add(miss.GlobalDataSourceId)) continue;
                     _dataSourceListEntries.Add(new DataSourceListEntry(IsGlobal: true, IsMissing: true, miss.GlobalDataSourceId, miss.NameSnapshot));
-                    displayItems.Add($"⚠ [缺失全局] {miss.DisplayLabel}（双击修复）");
+                    displayItems.Add(new DataSourceDisplayItem($"⚠ [缺失全局] {miss.DisplayLabel}（双击修复）", null));
                 }
 
                 foreach (var f in tpl.Fields)
@@ -1088,7 +1598,7 @@ namespace AutoLabel.Desktop
                         _ => f.DisplayName
                     };
                     _dataSourceListEntries.Add(new DataSourceListEntry(IsGlobal: false, IsMissing: false, f.Id, f.DisplayName));
-                    displayItems.Add(label);
+                    displayItems.Add(new DataSourceDisplayItem(label, f.Description));
                 }
             }
 
@@ -1105,10 +1615,11 @@ namespace AutoLabel.Desktop
                     _ => string.Empty
                 };
                 _dataSourceListEntries.Add(new DataSourceListEntry(IsGlobal: true, IsMissing: false, g.Id, g.DisplayName));
-                displayItems.Add($"🌐 [全局] {g.DisplayName}{gTypeTag}{gRefTag}");
+                displayItems.Add(new DataSourceDisplayItem($"🌐 [全局] {g.DisplayName}{gTypeTag}{gRefTag}", g.Description));
             }
 
             DataSourcesList.ItemsSource = displayItems.Count > 0 ? displayItems : null;
+            UpdateLeftToolboxTabBadges();
         }
 
         private int CountGlobalReferencesInCurrentTemplate(string globalId)
@@ -2041,7 +2552,7 @@ namespace AutoLabel.Desktop
                     ? $"X:{el.XMm:0.##} Y:{el.YMm:0.##} · {el.WidthMm:0.##}×{el.HeightMm:0.##} mm"
                     : $"X:{el.XMm:0.##} Y:{el.YMm:0.##} mm");
             var badgeTop = rect.Y >= 22 ? rect.Y - 22 : rect.Y + boxH + 4;
-            var badgeLeft = Math.Max(0, Math.Min(rect.X, Math.Max(0, surfaceSize.Width - 120)));
+            var badgeLeft = double.IsFinite(rect.X) ? rect.X : 0;
             Canvas.SetLeft(DesignerCoordBadge, badgeLeft);
             Canvas.SetTop(DesignerCoordBadge, badgeTop);
             DesignerCoordBadge.Visibility = Visibility.Visible;
@@ -2110,6 +2621,7 @@ namespace AutoLabel.Desktop
         private const double DipPerMm = 96.0 / 25.4;
         private const double MinCanvasZoom = CanvasMeasurementRulerService.MinCanvasZoom;
         private double? _canvasZoomFactor;
+        private WindowState _lastObservedWindowState = WindowState.Normal;
         private int _canvasZoomLayoutDepth;
         private bool _isRefreshingLivePreview;
         private bool _pendingZoomDpiRefresh;
@@ -2198,6 +2710,47 @@ namespace AutoLabel.Desktop
             return (Math.Round(baseW * fitScale, 1), Math.Round(baseH * fitScale, 1), fitScale);
         }
 
+        private bool TryGetDesignerViewportOuterSize(out double outerW, out double outerH)
+        {
+            outerW = 0;
+            outerH = 0;
+            if (DesignerCanvasScrollViewer != null)
+            {
+                outerW = Math.Max(0, DesignerCanvasScrollViewer.ActualWidth
+                    - DesignerCanvasScrollViewer.BorderThickness.Left
+                    - DesignerCanvasScrollViewer.BorderThickness.Right
+                    - DesignerCanvasScrollViewer.Padding.Left
+                    - DesignerCanvasScrollViewer.Padding.Right);
+                outerH = Math.Max(0, DesignerCanvasScrollViewer.ActualHeight
+                    - DesignerCanvasScrollViewer.BorderThickness.Top
+                    - DesignerCanvasScrollViewer.BorderThickness.Bottom
+                    - DesignerCanvasScrollViewer.Padding.Top
+                    - DesignerCanvasScrollViewer.Padding.Bottom);
+            }
+            if ((outerW <= 1 || outerH <= 1) && DesignerViewportGrid != null &&
+                DesignerViewportGrid.ActualWidth > 28 && DesignerViewportGrid.ActualHeight > 24)
+            {
+                outerW = DesignerViewportGrid.ActualWidth - 26.0;
+                outerH = DesignerViewportGrid.ActualHeight - 22.0;
+            }
+            return outerW > 1 && outerH > 1;
+        }
+
+        private bool DoesFixedZoomCanvasExceedViewport(double outerW, double outerH)
+        {
+            if (!_canvasZoomFactor.HasValue) return false;
+            var page = _currentLoaded?.Template?.Page;
+            if (page == null || page.LabelWidthMm <= 0 || page.LabelHeightMm <= 0) return false;
+            if (!double.IsFinite(outerW) || !double.IsFinite(outerH) || outerW <= 1 || outerH <= 1) return false;
+
+            var z = _canvasZoomFactor.Value;
+            var targetW = page.LabelWidthMm * DipPerMm * z;
+            var targetH = page.LabelHeightMm * DipPerMm * z;
+            // DesignerCanvasSurface has Margin="24" (48 DIP total horizontally and vertically)
+            const double canvasMarginTotal = 48.0;
+            return targetW + canvasMarginTotal > outerW + 0.5 || targetH + canvasMarginTotal > outerH + 0.5;
+        }
+
         private void RefreshDesignerCanvasZoomLayout()
         {
             CanvasZoomLayoutPassCountForTest++;
@@ -2222,29 +2775,9 @@ namespace AutoLabel.Desktop
                 else
                 {
                     CanvasZoomPercentText.Text = "适应";
-                    double outerW = 0;
-                    double outerH = 0;
-                    if (DesignerCanvasScrollViewer != null)
-                    {
-                        outerW = Math.Max(0, DesignerCanvasScrollViewer.ActualWidth
-                            - DesignerCanvasScrollViewer.BorderThickness.Left
-                            - DesignerCanvasScrollViewer.BorderThickness.Right
-                            - DesignerCanvasScrollViewer.Padding.Left
-                            - DesignerCanvasScrollViewer.Padding.Right);
-                        outerH = Math.Max(0, DesignerCanvasScrollViewer.ActualHeight
-                            - DesignerCanvasScrollViewer.BorderThickness.Top
-                            - DesignerCanvasScrollViewer.BorderThickness.Bottom
-                            - DesignerCanvasScrollViewer.Padding.Top
-                            - DesignerCanvasScrollViewer.Padding.Bottom);
-                    }
-                    if ((outerW <= 1 || outerH <= 1) && DesignerViewportGrid != null &&
-                        DesignerViewportGrid.ActualWidth > 28 && DesignerViewportGrid.ActualHeight > 24)
-                    {
-                        outerW = DesignerViewportGrid.ActualWidth - 26.0;
-                        outerH = DesignerViewportGrid.ActualHeight - 22.0;
-                    }
+                    var hasOuter = TryGetDesignerViewportOuterSize(out var outerW, out var outerH);
 
-                    if (hasValidPage && outerW > 1 && outerH > 1)
+                    if (hasValidPage && hasOuter)
                     {
                         var (fitW, fitH, _) = ComputeFitCanvasSize(outerW, outerH, page!.LabelWidthMm, page.LabelHeightMm);
                         if ((fitW + 48.0 > outerW + 0.5 || fitH + 48.0 > outerH + 0.5) &&
@@ -2267,8 +2800,11 @@ namespace AutoLabel.Desktop
                         {
                             DesignerCanvasImage.Height = fitH;
                         }
-                        DesignerCanvasScrollViewer?.ScrollToHorizontalOffset(0);
-                        DesignerCanvasScrollViewer?.ScrollToVerticalOffset(0);
+                        if (!_hasDesignCanvasOverflow && !_canvasInteraction.IsInteracting)
+                        {
+                            DesignerCanvasScrollViewer?.ScrollToHorizontalOffset(0);
+                            DesignerCanvasScrollViewer?.ScrollToVerticalOffset(0);
+                        }
                     }
                     else
                     {
@@ -2277,12 +2813,14 @@ namespace AutoLabel.Desktop
                     }
                 }
 
+                UpdateDesignOverflowVisualLayout();
                 UpdateCanvasSelectionOverlay();
                 RefreshDesignerGridOverlay();
                 RefreshDesignerRulers();
 
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
                 {
+                    UpdateDesignOverflowVisualLayout();
                     UpdateCanvasSelectionOverlay();
                     RefreshDesignerGridOverlay();
                     RefreshDesignerRulers();
@@ -2387,12 +2925,26 @@ namespace AutoLabel.Desktop
 
         private void OnDesignerRulerViewportChanged(object sender, SizeChangedEventArgs e)
         {
-            if (!_isDesignMode) return;
+            if (!_isDesignMode || WindowState == WindowState.Minimized) return;
             if (!_canvasZoomFactor.HasValue)
             {
                 RefreshDesignerCanvasZoomLayout();
                 return;
             }
+
+            var isViewportShrinking =
+                e.PreviousSize.Width > 1 &&
+                e.PreviousSize.Height > 1 &&
+                (e.NewSize.Width < e.PreviousSize.Width - 0.5 || e.NewSize.Height < e.PreviousSize.Height - 0.5);
+
+            if (isViewportShrinking &&
+                TryGetDesignerViewportOuterSize(out var outerW, out var outerH) &&
+                DoesFixedZoomCanvasExceedViewport(outerW, outerH))
+            {
+                ApplyCanvasZoom(null);
+                return;
+            }
+
             RefreshDesignerRulers();
         }
 
@@ -2802,9 +3354,33 @@ namespace AutoLabel.Desktop
             RedoBtn.IsEnabled = _undoRedo.CanRedo;
         }
 
-        private PrintExecutionPlan BuildCurrentPlan()
+        private Dictionary<string, string> CollectCurrentManualInputs()
         {
             var inputs = _manualInputBoxes.ToDictionary(kv => kv.Key, kv => kv.Value.Text ?? string.Empty, StringComparer.Ordinal);
+            if (_isDesignMode && _currentLoaded != null)
+            {
+                // In Design Mode, preview and design test-print reflect configured variable DefaultValue (including empty "")
+                // rather than stale hidden RuntimeState.LastManualValues in daily-print input boxes.
+                foreach (var mf in _currentLoaded.Template.Fields.Where(f => f.SourceType == FieldSourceType.ManualInput && f.DefaultValue != null))
+                {
+                    inputs[mf.Id] = mf.DefaultValue!;
+                }
+
+                if (_globalDataSourceDoc?.DataSources != null)
+                {
+                    foreach (var gf in _globalDataSourceDoc.DataSources.Where(f => f.SourceType == FieldSourceType.ManualInput && f.DefaultValue != null))
+                    {
+                        inputs[gf.Id] = gf.DefaultValue!;
+                    }
+                }
+            }
+
+            return inputs;
+        }
+
+        private PrintExecutionPlan BuildCurrentPlan()
+        {
+            var inputs = CollectCurrentManualInputs();
             var isSerial = ModeSerialRadio.IsChecked == true;
             var plan = new PrintExecutionPlan
             {
@@ -2919,7 +3495,7 @@ namespace AutoLabel.Desktop
 
         private void RefreshLivePreview()
         {
-            if (_currentLoaded == null) return;
+            if (_currentLoaded == null || _suppressLivePreviewDuringStartup) return;
             _isRefreshingLivePreview = true;
             try
             {
@@ -2940,28 +3516,69 @@ namespace AutoLabel.Desktop
 
                 var first = _expander.Expand(effectiveTemplate, effectiveRuntime, plan, _clock).First();
                 LastPreviewLabelDataForTest = first;
+
+                // 日常打印预览与标签裁剪基准图：严格按标签纸张尺寸裁切，绝不含画布外内容
                 using var skBitmap = _renderer.RenderLabel(effectiveTemplate, first, _currentLoaded.Assets, new AutoLabel.Rendering.RenderOptions
                 {
                     Dpi = previewDpi,
                     Mode = RenderMode.Preview,
-                    IsDesignCanvasPreview = _isDesignMode,
+                    IsDesignCanvasPreview = false,
                     ThrowOnMissingFont = false,
                     ThrowOnTextOverflow = false,
                     ThrowOnLowBarcodeClarity = false,
                     ThrowOnBarcodeDataInvalid = false
                 });
-                using var img = SKImage.FromBitmap(skBitmap);
-                using var data = img.Encode(SKEncodedImageFormat.Png, 100);
-                using var ms = new MemoryStream(data.ToArray());
-                var bmp = new BitmapImage();
-                bmp.BeginInit();
-                bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.StreamSource = ms;
-                bmp.EndInit();
-                bmp.Freeze();
+                var croppedBmp = ConvertSkBitmapToBitmapImage(skBitmap);
+                LivePreviewImage.Source = croppedBmp;
 
-                LivePreviewImage.Source = bmp;
-                DesignerCanvasImage.Source = bmp;
+                if (_isDesignMode)
+                {
+                    using var designRender = _renderer.RenderDesignCanvas(effectiveTemplate, first, _currentLoaded.Assets, new AutoLabel.Rendering.RenderOptions
+                    {
+                        Dpi = previewDpi,
+                        Mode = RenderMode.Preview,
+                        IsDesignCanvasPreview = true,
+                        ThrowOnMissingFont = false,
+                        ThrowOnTextOverflow = false,
+                        ThrowOnLowBarcodeClarity = false,
+                        ThrowOnBarcodeDataInvalid = false
+                    });
+                    var designBmp = ConvertSkBitmapToBitmapImage(designRender.Bitmap);
+                    _hasDesignCanvasOverflow = designRender.HasOverflow;
+                    _designOverflowPadLeftRatio = designRender.LabelWidthPx > 0 ? (double)designRender.PadLeftPx / designRender.LabelWidthPx : 0;
+                    _designOverflowPadTopRatio = designRender.LabelHeightPx > 0 ? (double)designRender.PadTopPx / designRender.LabelHeightPx : 0;
+                    _designOverflowPadRightRatio = designRender.LabelWidthPx > 0 ? (double)designRender.PadRightPx / designRender.LabelWidthPx : 0;
+                    _designOverflowPadBottomRatio = designRender.LabelHeightPx > 0 ? (double)designRender.PadBottomPx / designRender.LabelHeightPx : 0;
+
+                    if (designRender.HasOverflow)
+                    {
+                        // DesignerCanvasImage 保持裁切后的标签尺寸占位与缩放基准（透明度置 0 防叠影），由不裁切扩展层完整显示画布内外内容
+                        DesignerCanvasImage.Source = croppedBmp;
+                        DesignerCanvasImage.Opacity = 0;
+                        DesignerOverflowCanvasImage.Source = designBmp;
+                        DesignerOverflowCanvasImage.Visibility = Visibility.Visible;
+                    }
+                    else
+                    {
+                        DesignerOverflowCanvasImage.Source = null;
+                        DesignerOverflowCanvasImage.Visibility = Visibility.Collapsed;
+                        DesignerCanvasImage.Opacity = 1;
+                        DesignerCanvasImage.Source = designBmp;
+                    }
+                }
+                else
+                {
+                    _hasDesignCanvasOverflow = false;
+                    _designOverflowPadLeftRatio = 0;
+                    _designOverflowPadTopRatio = 0;
+                    _designOverflowPadRightRatio = 0;
+                    _designOverflowPadBottomRatio = 0;
+                    DesignerOverflowCanvasImage.Source = null;
+                    DesignerOverflowCanvasImage.Visibility = Visibility.Collapsed;
+                    DesignerCanvasImage.Opacity = 1;
+                    DesignerCanvasImage.Source = croppedBmp;
+                }
+
                 _lastPreviewRenderDpi = previewDpi;
                 LivePreviewRenderCountForTest++;
                 RefreshDesignerCanvasZoomLayout();
@@ -2980,6 +3597,109 @@ namespace AutoLabel.Desktop
             {
                 _isRefreshingLivePreview = false;
                 RefreshMultiColumnLayoutSchematic();
+            }
+        }
+
+        private static BitmapImage ConvertSkBitmapToBitmapImage(SKBitmap skBitmap)
+        {
+            using var img = SKImage.FromBitmap(skBitmap);
+            using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+            using var ms = new MemoryStream(data.ToArray());
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+
+        private void UpdateDesignOverflowVisualLayout()
+        {
+            if (DesignerCanvasSurface == null || DesignerOverflowCanvasImage == null || DesignerCanvasImage == null)
+            {
+                return;
+            }
+
+            var page = _currentLoaded?.Template?.Page;
+            if (!_isDesignMode || !_hasDesignCanvasOverflow || page == null ||
+                page.LabelWidthMm <= 0 || page.LabelHeightMm <= 0)
+            {
+                DesignerOverflowCanvasImage.Visibility = Visibility.Collapsed;
+                if (!_canvasInteraction.IsInteracting)
+                {
+                    ApplyDesignerCanvasSurfaceMarginWithScrollCompensation(new Thickness(BaseDesignerCanvasSurfaceMarginDip));
+                }
+                return;
+            }
+
+            var surfaceW = (!double.IsNaN(DesignerCanvasImage.Width) && DesignerCanvasImage.Width > 0)
+                ? DesignerCanvasImage.Width
+                : DesignerCanvasImage.ActualWidth;
+            var surfaceH = (!double.IsNaN(DesignerCanvasImage.Height) && DesignerCanvasImage.Height > 0)
+                ? DesignerCanvasImage.Height
+                : DesignerCanvasImage.ActualHeight;
+
+            if (surfaceW <= 0 || surfaceH <= 0)
+            {
+                return;
+            }
+
+            var padLeftDip = surfaceW * _designOverflowPadLeftRatio;
+            var padTopDip = surfaceH * _designOverflowPadTopRatio;
+            var padRightDip = surfaceW * _designOverflowPadRightRatio;
+            var padBottomDip = surfaceH * _designOverflowPadBottomRatio;
+
+            Canvas.SetLeft(DesignerOverflowCanvasImage, -padLeftDip);
+            Canvas.SetTop(DesignerOverflowCanvasImage, -padTopDip);
+            DesignerOverflowCanvasImage.Width = surfaceW + padLeftDip + padRightDip;
+            DesignerOverflowCanvasImage.Height = surfaceH + padTopDip + padBottomDip;
+            DesignerOverflowCanvasImage.Visibility = Visibility.Visible;
+
+            // T2.31 阻断-1 防护：拖拽/缩放交互期间冻结 DesignerCanvasSurface.Margin，防止改变白纸位置导致
+            // GetPosition(DesignerCanvasImage) 出现坐标系正反馈漂移；待交互结束释放后再更新外边距并补偿滚动偏移。
+            if (_canvasInteraction.IsInteracting)
+            {
+                return;
+            }
+
+            var targetMargin = new Thickness(
+                BaseDesignerCanvasSurfaceMarginDip + Math.Ceiling(padLeftDip),
+                BaseDesignerCanvasSurfaceMarginDip + Math.Ceiling(padTopDip),
+                BaseDesignerCanvasSurfaceMarginDip + Math.Ceiling(padRightDip),
+                BaseDesignerCanvasSurfaceMarginDip + Math.Ceiling(padBottomDip));
+
+            ApplyDesignerCanvasSurfaceMarginWithScrollCompensation(targetMargin);
+        }
+
+        private void ApplyDesignerCanvasSurfaceMarginWithScrollCompensation(Thickness targetMargin)
+        {
+            var cur = DesignerCanvasSurface.Margin;
+            var deltaLeft = targetMargin.Left - cur.Left;
+            var deltaTop = targetMargin.Top - cur.Top;
+            if (Math.Abs(deltaLeft) <= 0.5 &&
+                Math.Abs(deltaTop) <= 0.5 &&
+                Math.Abs(cur.Right - targetMargin.Right) <= 0.5 &&
+                Math.Abs(cur.Bottom - targetMargin.Bottom) <= 0.5)
+            {
+                return;
+            }
+
+            var sv = DesignerCanvasScrollViewer;
+            var compensateH = sv != null && sv.ScrollableWidth > 0.5 && Math.Abs(deltaLeft) > 0.5;
+            var compensateV = sv != null && sv.ScrollableHeight > 0.5 && Math.Abs(deltaTop) > 0.5;
+            var prevH = sv?.HorizontalOffset ?? 0;
+            var prevV = sv?.VerticalOffset ?? 0;
+
+            DesignerCanvasSurface.Margin = targetMargin;
+
+            if (compensateH && sv != null)
+            {
+                sv.ScrollToHorizontalOffset(Math.Max(0, prevH + deltaLeft));
+            }
+            if (compensateV && sv != null)
+            {
+                sv.ScrollToVerticalOffset(Math.Max(0, prevV + deltaTop));
             }
         }
 
@@ -3025,7 +3745,7 @@ namespace AutoLabel.Desktop
                 return;
             }
 
-            var inputs = _manualInputBoxes.ToDictionary(kv => kv.Key, kv => kv.Value.Text ?? string.Empty, StringComparer.Ordinal);
+            var inputs = CollectCurrentManualInputs();
             var preview = MultiColumnLayoutPreviewService.BuildPreview(
                 _currentLoaded.Template,
                 _currentLoaded.RuntimeState,
@@ -3852,9 +4572,15 @@ namespace AutoLabel.Desktop
                     diagnosticLog: msg => _logger.LogInfo("DesignerBtwExport", msg),
                     ct: ct);
 
-                var verLabel = result.CompatibleVersionLabel;
-                var msg = $"已导出 BarTender {verLabel} 文档：{Path.GetFileName(result.OutputBtwPath)}（300 DPI 静态嵌入式底图，在 BarTender 中可直接打开与打印，不可单独编辑原始对象）。";
-                StatusBarText.Text = msg;
+                var actualVer = result.ActualFormatVersionLabel;
+                var msg = result.IsStaticRasterImageOnly
+                    ? $"已导出 BarTender {actualVer} 文档：{Path.GetFileName(result.OutputBtwPath)}（300 DPI 静态嵌入式底图）。"
+                    : $"已导出原生可编辑 BarTender {actualVer} 格式文档：{Path.GetFileName(result.OutputBtwPath)}（可在 BarTender {actualVer} 及更高版本中直接打开并编辑文字、条码与图形对象）。";
+                if (result.Warnings.Count > 0)
+                {
+                    msg += "\n\n提示：\n- " + string.Join("\n- ", result.Warnings.Take(5));
+                }
+                StatusBarText.Text = $"已导出 BarTender {actualVer} 文档：{Path.GetFileName(result.OutputBtwPath)}";
                 ShowNotification(msg, "导出 BarTender (.btw) 成功", MessageBoxImage.Information);
                 return true;
             }
@@ -4052,6 +4778,10 @@ namespace AutoLabel.Desktop
 
         protected override void OnClosed(EventArgs e)
         {
+            _isWindowClosed = true;
+            Interlocked.Increment(ref _printerListDiscoveryVersion);
+            Interlocked.Increment(ref _printerStatusQueryVersion);
+            Loaded -= OnMainWindowLoadedStartBackgroundPrinterDiscovery;
             DisposeAiAssistant();
             _mcpHostController.StatusChanged -= OnMcpHostStatusChanged;
             _mcpHostController.Dispose();
@@ -4108,7 +4838,7 @@ namespace AutoLabel.Desktop
                 {
                     ReleaseCanvasMouseCapture();
                 }
-                DesignerCanvasSurface.Cursor = Cursors.Arrow;
+                SetCanvasCursor(Cursors.Arrow);
             }
 
             _isDesignMode = designMode;
@@ -4123,7 +4853,7 @@ namespace AutoLabel.Desktop
             var dailyVis = designMode ? Visibility.Collapsed : Visibility.Visible;
             if (!designMode)
             {
-                CloseFileMenuPopup();
+                CloseAllTitleBarMenuPopups();
             }
 
             if (TitleBarDividerDaily != null) TitleBarDividerDaily.Visibility = dailyVis;
@@ -4131,13 +4861,23 @@ namespace AutoLabel.Desktop
 
             if (FileMenuHost != null) FileMenuHost.Visibility = vis;
             if (FileMenuBtn != null) FileMenuBtn.Visibility = vis;
+            if (ToolsMenuHost != null) ToolsMenuHost.Visibility = vis;
+            if (ToolsMenuBtn != null) ToolsMenuBtn.Visibility = vis;
+            if (ToolsMcpSettingsMenuBtn != null) ToolsMcpSettingsMenuBtn.Visibility = vis;
+            if (ToolsAiSettingsMenuBtn != null) ToolsAiSettingsMenuBtn.Visibility = vis;
+            if (RegisterShellAssocMenuBtn != null) RegisterShellAssocMenuBtn.Visibility = vis;
+            if (UnregisterShellAssocMenuBtn != null) UnregisterShellAssocMenuBtn.Visibility = vis;
+            if (HelpMenuHost != null) HelpMenuHost.Visibility = vis;
+            if (HelpMenuBtn != null) HelpMenuBtn.Visibility = vis;
+            if (ShortcutGuideMenuBtn != null) ShortcutGuideMenuBtn.Visibility = vis;
+            if (OpenLogsFolderMenuBtn != null) OpenLogsFolderMenuBtn.Visibility = vis;
+            if (AboutVersionMenuBtn != null) AboutVersionMenuBtn.Visibility = vis;
             if (SaveTemplateMenuBtn != null) SaveTemplateMenuBtn.Visibility = vis;
             if (TitleBarDividerUndo != null) TitleBarDividerUndo.Visibility = vis;
             if (TitleBarDividerConfig != null) TitleBarDividerConfig.Visibility = vis;
 
             NewTemplateBtn.Visibility = vis;
             if (QuickNewTemplateBtn != null) QuickNewTemplateBtn.Visibility = vis;
-            if (QuickBtwConvertBtn != null) QuickBtwConvertBtn.Visibility = vis;
             SaveTemplateBtn.Visibility = vis;
             SaveAsBtn.Visibility = vis;
             PageSetupBtn.Visibility = vis;
@@ -4165,6 +4905,10 @@ namespace AutoLabel.Desktop
             if (cancelledInteraction)
             {
                 RefreshElementsTree();
+            }
+            else
+            {
+                RefreshLayersPanel();
             }
             UpdateCanvasSelectionOverlay();
             if (!designMode)
@@ -4583,10 +5327,10 @@ namespace AutoLabel.Desktop
             SelectSingleElement(res.SelectedIndex);
             if (res.DragStarted && captureMouse)
             {
-                DesignerCanvasSurface.CaptureMouse();
-                DesignerCanvasSurface.Cursor = res.ActiveHandle != ResizeHandle.None
+                CaptureCanvasMouse();
+                SetCanvasCursor(res.ActiveHandle != ResizeHandle.None
                     ? GetCursorForResizeHandle(res.ActiveHandle)
-                    : Cursors.SizeAll;
+                    : Cursors.SizeAll);
             }
             return true;
         }
@@ -4642,37 +5386,6 @@ namespace AutoLabel.Desktop
             }
 
             return HandleCanvasMouseDown(pos, surfaceSize, isCtrlPressed, captureMouse);
-        }
-
-        private void OnDesignerCanvasScrollViewerMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-        {
-            if (e.Handled || e.ClickCount != 2) return;
-            if (!_isDesignMode || _currentLoaded == null) return;
-            if (_pendingPlacementTool != CanvasPlacementTool.None || _isMeasureToolActive) return;
-            if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control) return;
-
-            // Ignore double-clicks originating from scrollbars
-            if (e.OriginalSource is DependencyObject dep)
-            {
-                DependencyObject? cur = dep;
-                while (cur != null && !ReferenceEquals(cur, DesignerCanvasScrollViewer))
-                {
-                    if (cur is System.Windows.Controls.Primitives.ScrollBar)
-                    {
-                        return;
-                    }
-                    cur = VisualTreeHelper.GetParent(cur);
-                }
-            }
-
-            CancelPendingInlineTextEdit();
-            if (_inlineEditingElementIndex >= 0)
-            {
-                CommitInlineTextEdit();
-            }
-
-            OpenPageSetupDialog();
-            e.Handled = true;
         }
 
         private void OnDesignerCanvasMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -4776,7 +5489,7 @@ namespace AutoLabel.Desktop
             _suppressNextCanvasContextMenu = false;
             if (!_canvasInteraction.IsInteracting)
             {
-                DesignerCanvasSurface.Cursor = Cursors.Arrow;
+                SetCanvasCursor(Cursors.Arrow);
             }
         }
 
@@ -4784,23 +5497,23 @@ namespace AutoLabel.Desktop
         {
             if (!_isDesignMode || _currentLoaded == null)
             {
-                DesignerCanvasSurface.Cursor = Cursors.Arrow;
+                SetCanvasCursor(Cursors.Arrow);
                 return;
             }
 
             if (_isMeasureToolActive)
             {
-                DesignerCanvasSurface.Cursor = DesignerCanvasInteractionController.IsPointWithinCanvas(pos, surfaceSize)
+                SetCanvasCursor(DesignerCanvasInteractionController.IsPointWithinCanvas(pos, surfaceSize)
                     ? Cursors.Cross
-                    : Cursors.Arrow;
+                    : Cursors.Arrow);
                 return;
             }
 
             if (_pendingPlacementTool != CanvasPlacementTool.None)
             {
-                DesignerCanvasSurface.Cursor = DesignerCanvasInteractionController.IsPointWithinCanvas(pos, surfaceSize)
+                SetCanvasCursor(DesignerCanvasInteractionController.IsPointWithinCanvas(pos, surfaceSize)
                     ? CanvasPlacementCursorFactory.GetCursor(_pendingPlacementTool)
-                    : Cursors.Arrow;
+                    : Cursors.Arrow);
                 return;
             }
 
@@ -4811,7 +5524,7 @@ namespace AutoLabel.Desktop
                 surfaceSize);
             if (hoverHandle != ResizeHandle.None)
             {
-                DesignerCanvasSurface.Cursor = GetCursorForResizeHandle(hoverHandle);
+                SetCanvasCursor(GetCursorForResizeHandle(hoverHandle));
                 return;
             }
 
@@ -4819,7 +5532,7 @@ namespace AutoLabel.Desktop
                 _currentLoaded.Template,
                 pos,
                 surfaceSize);
-            DesignerCanvasSurface.Cursor = hoverIdx >= 0 ? Cursors.SizeAll : Cursors.Arrow;
+            SetCanvasCursor(hoverIdx >= 0 ? Cursors.SizeAll : Cursors.Arrow);
         }
 
         private void OnDesignerContextMenuOpened(object sender, RoutedEventArgs e)
@@ -5062,7 +5775,7 @@ namespace AutoLabel.Desktop
                 ReleaseCanvasMouseCapture();
             }
 
-            DesignerCanvasSurface.Cursor = Cursors.Arrow;
+            SetCanvasCursor(Cursors.Arrow);
 
             if (up.Committed && _currentLoaded != null && up.ElementIndex >= 0 && up.ElementIndex < _currentLoaded.Template.Elements.Count)
             {
@@ -5081,6 +5794,7 @@ namespace AutoLabel.Desktop
             }
             else
             {
+                UpdateDesignOverflowVisualLayout();
                 UpdateCanvasSelectionOverlay();
                 if (_pendingInlineEditCandidateIndex >= 0)
                 {
@@ -5100,7 +5814,7 @@ namespace AutoLabel.Desktop
             {
                 ReleaseCanvasMouseCapture();
             }
-            DesignerCanvasSurface.Cursor = Cursors.Arrow;
+            SetCanvasCursor(Cursors.Arrow);
             RefreshElementsTree();
             RefreshLivePreview();
             StatusBarText.Text = "已取消画布编辑操作。";
@@ -5115,6 +5829,9 @@ namespace AutoLabel.Desktop
 
         private List<string> RefreshInstalledPrintersPreservingSelection()
         {
+            _isInitialPrinterDiscoveryPending = false;
+            Interlocked.Increment(ref _printerListDiscoveryVersion);
+            Interlocked.Increment(ref _printerStatusQueryVersion);
             var previousSelected = PrinterCombo.SelectedItem as string;
             var fresh = (_installedPrintersProvider() ?? Array.Empty<string>())
                 .Where(p => !string.IsNullOrWhiteSpace(p))
@@ -5168,6 +5885,20 @@ namespace AutoLabel.Desktop
 
         private PrinterStatusInfo UpdateSelectedPrinterStatusDisplay()
         {
+            if (_isInitialPrinterDiscoveryPending && PrinterCombo.Items.Count == 0)
+            {
+                PrinterStatusText.Text = "正在后台检测本机打印机…";
+                PrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
+                return new PrinterStatusInfo
+                {
+                    PrinterName = string.Empty,
+                    IsOnline = false,
+                    HasError = false,
+                    StatusText = "正在后台检测本机打印机…"
+                };
+            }
+
+            Interlocked.Increment(ref _printerStatusQueryVersion);
             var printerName = PrinterCombo.SelectedItem as string;
             if (string.IsNullOrWhiteSpace(printerName))
             {
@@ -5186,11 +5917,17 @@ namespace AutoLabel.Desktop
 
             var status = _backend.QueryPrinterStatus(printerName);
             var media = _backend.QueryPrinterMedia(printerName);
+            ApplyPrinterStatusDisplay(status, media);
+            return status;
+        }
+
+        private void ApplyPrinterStatusDisplay(PrinterStatusInfo status, PrinterMediaInfo media)
+        {
             if (!media.IsAvailable)
             {
                 PrinterStatusText.Text = $"⚠ 打印机不可用（{status.StatusText}），请重新选择本机打印机。";
                 PrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38));
-                return status;
+                return;
             }
 
             var hasPaperMismatch = false;
@@ -5219,8 +5956,6 @@ namespace AutoLabel.Desktop
             PrinterStatusText.Foreground = (status.HasError || status.IsOutOfPaper || !status.IsOnline || !media.PaperSizeAvailable || hasPaperMismatch)
                 ? new SolidColorBrush(Color.FromRgb(180, 83, 9))
                 : new SolidColorBrush(Color.FromRgb(21, 128, 61));
-
-            return status;
         }
 
         private void OnPrintModeChanged(object sender, RoutedEventArgs e)
@@ -5235,7 +5970,7 @@ namespace AutoLabel.Desktop
         private void OnPreviewClick(object sender, RoutedEventArgs e)
         {
             if (_currentLoaded == null) return;
-            var inputs = _manualInputBoxes.ToDictionary(kv => kv.Key, kv => kv.Value.Text ?? string.Empty, StringComparer.Ordinal);
+            var inputs = CollectCurrentManualInputs();
             var validated = DailyPrintWorkbenchService.TryBuildValidatedPlan(
                 _currentLoaded.Template,
                 ModeSerialRadio.IsChecked == true,
@@ -5324,11 +6059,11 @@ namespace AutoLabel.Desktop
 
                     if (dlg.ShowDialog() != true)
                     {
-                        SyncMainWindowPrinterList(dlg.LatestPrinters, dlg.HasRefreshedPrinters);
+                        SyncMainWindowPrinterList(dlg.LatestPrinters, dlg.HasRefreshedPrinters, refreshStatus: true);
                         return;
                     }
 
-                    SyncMainWindowPrinterList(dlg.LatestPrinters, dlg.HasRefreshedPrinters);
+                    SyncMainWindowPrinterList(dlg.LatestPrinters, dlg.HasRefreshedPrinters, refreshStatus: string.IsNullOrWhiteSpace(dlg.SelectedPrinter));
                     ApplyDesignPrintDialogSelection(dlg.SelectedPrinter, dlg.SelectedCopies);
                 }
 
@@ -5341,11 +6076,15 @@ namespace AutoLabel.Desktop
         }
 
         internal void SyncMainWindowPrinterListForTest(IReadOnlyList<string>? latestPrinters, bool hasRefreshedPrinters)
-            => SyncMainWindowPrinterList(latestPrinters, hasRefreshedPrinters);
+            => SyncMainWindowPrinterList(latestPrinters, hasRefreshedPrinters, refreshStatus: true);
 
-        private void SyncMainWindowPrinterList(IReadOnlyList<string>? latestPrinters, bool hasRefreshedPrinters)
+        private void SyncMainWindowPrinterList(IReadOnlyList<string>? latestPrinters, bool hasRefreshedPrinters, bool refreshStatus = true)
         {
             if (!hasRefreshedPrinters) return;
+
+            var wasPendingDiscovery = _isInitialPrinterDiscoveryPending;
+            _isInitialPrinterDiscoveryPending = false;
+            Interlocked.Increment(ref _printerListDiscoveryVersion);
 
             var normalized = (latestPrinters ?? Array.Empty<string>())
                 .Where(p => !string.IsNullOrWhiteSpace(p))
@@ -5358,6 +6097,10 @@ namespace AutoLabel.Desktop
             if (existing.Count == normalized.Count &&
                 existing.SequenceEqual(normalized, StringComparer.OrdinalIgnoreCase))
             {
+                if (refreshStatus && wasPendingDiscovery)
+                {
+                    UpdateSelectedPrinterStatusDisplay();
+                }
                 return;
             }
 
@@ -5389,17 +6132,41 @@ namespace AutoLabel.Desktop
             {
                 _isBindingTemplate = false;
             }
+
+            var newSelected = PrinterCombo.SelectedItem as string;
+            var selectionChanged = !string.Equals(previousSelected, newSelected, StringComparison.OrdinalIgnoreCase);
+            if (refreshStatus && (wasPendingDiscovery || selectionChanged))
+            {
+                UpdateSelectedPrinterStatusDisplay();
+            }
         }
 
         internal void ApplyDesignPrintDialogSelection(string selectedPrinter, int copies)
         {
             if (!string.IsNullOrWhiteSpace(selectedPrinter))
             {
-                if (!PrinterCombo.Items.Contains(selectedPrinter))
+                _isInitialPrinterDiscoveryPending = false;
+                Interlocked.Increment(ref _printerListDiscoveryVersion);
+
+                var matched = PrinterCombo.Items.Cast<object>()
+                    .Select(item => item?.ToString())
+                    .FirstOrDefault(p => string.Equals(p, selectedPrinter, StringComparison.OrdinalIgnoreCase));
+                if (matched == null)
                 {
                     PrinterCombo.Items.Add(selectedPrinter);
+                    matched = selectedPrinter;
                 }
-                PrinterCombo.SelectedItem = selectedPrinter;
+
+                var previousSelected = PrinterCombo.SelectedItem as string;
+                PrinterCombo.SelectedItem = matched;
+                if (string.Equals(previousSelected, matched, StringComparison.Ordinal))
+                {
+                    if (_currentLoaded != null)
+                    {
+                        TryRememberPrinterForTemplate(_currentLoaded.Template.TemplateId.ToString("N"), matched);
+                    }
+                    UpdateSelectedPrinterStatusDisplay();
+                }
             }
 
             if (copies > 0)
@@ -5510,7 +6277,7 @@ namespace AutoLabel.Desktop
                     _templateSessionVersion == templateSession &&
                     string.Equals(_currentFilePath ?? string.Empty, templatePath, StringComparison.OrdinalIgnoreCase);
 
-                var inputs = _manualInputBoxes.ToDictionary(kv => kv.Key, kv => kv.Value.Text ?? string.Empty, StringComparer.Ordinal);
+                var inputs = CollectCurrentManualInputs();
                 var validated = DailyPrintWorkbenchService.TryBuildValidatedPlan(
                     _currentLoaded.Template,
                     ModeSerialRadio.IsChecked == true,
@@ -6611,7 +7378,7 @@ namespace AutoLabel.Desktop
             UpdatePlacementToolButtonsUi();
             if (!_canvasInteraction.IsInteracting && DesignerCanvasSurface != null)
             {
-                DesignerCanvasSurface.Cursor = Cursors.Arrow;
+                SetCanvasCursor(Cursors.Arrow);
             }
 
             if (wasActive && updateStatus && StatusBarText != null)
@@ -6648,9 +7415,9 @@ namespace AutoLabel.Desktop
             UpdatePlacementToolButtonsUi();
             if (DesignerCanvasSurface != null)
             {
-                DesignerCanvasSurface.Cursor = DesignerCanvasSurface.IsMouseOver
+                SetCanvasCursor(DesignerCanvasSurface.IsMouseOver
                     ? CanvasPlacementCursorFactory.GetCursor(tool)
-                    : Cursors.Arrow;
+                    : Cursors.Arrow);
             }
             StatusBarText.Text = SupportsDragDraw(tool)
                 ? $"请在画布上拖拽绘制{GetPlacementToolDisplayName(tool)}大小，或单击按默认尺寸放置（按 Shift 等比/锁角，Esc 或右键取消）"
@@ -6706,9 +7473,9 @@ namespace AutoLabel.Desktop
                 UpdatePlacementToolButtonsUi();
                 if (DesignerCanvasSurface != null)
                 {
-                    DesignerCanvasSurface.Cursor = DesignerCanvasSurface.IsMouseOver
+                    SetCanvasCursor(DesignerCanvasSurface.IsMouseOver
                         ? CanvasPlacementCursorFactory.GetCursor(CanvasPlacementTool.Image)
-                        : Cursors.Arrow;
+                        : Cursors.Arrow);
                 }
                 StatusBarText.Text = $"已选择图片「{Path.GetFileName(imagePath)}」，请在画布上单击指定位置放置（按 Esc 或画布右键取消）";
                 return true;
@@ -7112,9 +7879,9 @@ namespace AutoLabel.Desktop
             UpdatePlacementToolButtonsUi();
             if (DesignerCanvasSurface != null)
             {
-                DesignerCanvasSurface.Cursor = DesignerCanvasSurface.IsMouseOver
+                SetCanvasCursor(DesignerCanvasSurface.IsMouseOver
                     ? CanvasPlacementCursorFactory.GetCursor(CanvasPlacementTool.Rect)
-                    : Cursors.Arrow;
+                    : Cursors.Arrow);
             }
             StatusBarText.Text = $"请在画布上单击指定位置放置{GetPlacementToolDisplayName(CanvasPlacementTool.Rect)}（按 Esc 或画布右键取消）";
         }
@@ -8444,9 +9211,14 @@ namespace AutoLabel.Desktop
         private bool IsAnyOverlayMenuOrPopupOpen()
             => _isFileMenuOpen
                || FileMenuPopup?.IsOpen == true
+               || _isToolsMenuOpen
+               || ToolsMenuPopup?.IsOpen == true
+               || _isHelpMenuOpen
+               || HelpMenuPopup?.IsOpen == true
                || ShapePickerPopup?.IsOpen == true
                || CanvasContextMenu?.IsOpen == true
                || ElementsTreeContextMenu?.IsOpen == true
+               || LayersContextMenu?.IsOpen == true
                || IsAnyComboBoxDropDownOpen(this);
 
         private static bool IsAnyComboBoxDropDownOpen(DependencyObject? root)
@@ -8588,7 +9360,7 @@ namespace AutoLabel.Desktop
 
         private void HandleWindowDeactivated()
         {
-            CloseFileMenuPopup();
+            CloseAllTitleBarMenuPopups();
             ApplyWindowActiveVisualState(isActive: false);
             if (!_isSelectingPlacementImage && _pendingPlacementTool != CanvasPlacementTool.None)
             {
@@ -8596,31 +9368,27 @@ namespace AutoLabel.Desktop
             }
         }
 
-        internal bool DispatchWindowShortcutForTest(Key key, ModifierKeys mods = ModifierKeys.None)
-            => HandleWindowKeyShortcut(this, new RoutedEventArgs(), key, Key.None, mods, textFocused: false);
+        internal bool DispatchWindowShortcutForTest(Key key, ModifierKeys mods = ModifierKeys.None, bool textFocused = false)
+            => HandleWindowKeyShortcut(this, new RoutedEventArgs(), key, Key.None, mods, textFocused, layersListFocused: false);
 
         private void OnWindowKeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key == Key.Escape && (_isFileMenuOpen || FileMenuPopup?.IsOpen == true))
+            if (e.Key == Key.Escape && TryCloseOpenTitleBarMenuOnEscape())
             {
-                CloseFileMenuPopup();
-                FileMenuBtn?.Focus();
                 e.Handled = true;
                 return;
             }
 
-            if (HandleWindowKeyShortcut(sender, e, e.Key, e.SystemKey, Keyboard.Modifiers, IsTextInputFocused()))
+            if (HandleWindowKeyShortcut(sender, e, e.Key, e.SystemKey, Keyboard.Modifiers, IsTextInputFocused(), IsLayersListFocused()))
             {
                 e.Handled = true;
             }
         }
 
-        private bool HandleWindowKeyShortcut(object sender, RoutedEventArgs e, Key key, Key systemKey, ModifierKeys mods, bool textFocused)
+        private bool HandleWindowKeyShortcut(object sender, RoutedEventArgs e, Key key, Key systemKey, ModifierKeys mods, bool textFocused, bool layersListFocused = false)
         {
-            if (key == Key.Escape && (_isFileMenuOpen || FileMenuPopup?.IsOpen == true))
+            if (key == Key.Escape && TryCloseOpenTitleBarMenuOnEscape())
             {
-                CloseFileMenuPopup();
-                FileMenuBtn?.Focus();
                 return true;
             }
 
@@ -8648,6 +9416,10 @@ namespace AutoLabel.Desktop
                 if (_isDesignMode && !textFocused && key == Key.Z && _undoRedo.CanRedo)
                 {
                     OnRedoClick(sender, e);
+                    return true;
+                }
+                if (_isDesignMode && !textFocused && key == Key.D && TryHandleDuplicateActiveLayerShortcut())
+                {
                     return true;
                 }
                 if (key == Key.Tab && _openTabs.Count > 1)
@@ -8736,17 +9508,39 @@ namespace AutoLabel.Desktop
                 {
                     return true;
                 }
-                else if (key == Key.C && TryHandleDesignerCopyKey(isTextInputFocused: false))
+                else if (key == Key.J && TryHandleDuplicateActiveLayerShortcut())
                 {
                     return true;
+                }
+                else if (key == Key.D && layersListFocused && TryHandleDuplicateActiveLayerShortcut())
+                {
+                    return true;
+                }
+                else if (key == Key.C)
+                {
+                    if (layersListFocused)
+                    {
+                        return TryCopyActiveLayerToClipboard();
+                    }
+                    if (TryHandleDesignerCopyKey(isTextInputFocused: false))
+                    {
+                        return true;
+                    }
                 }
                 else if (key == Key.X && TryHandleDesignerCutKey(isTextInputFocused: false))
                 {
                     return true;
                 }
-                else if (key == Key.V && TryHandleDesignerPasteKey(isTextInputFocused: false))
+                else if (key == Key.V)
                 {
-                    return true;
+                    if (layersListFocused)
+                    {
+                        return TryPasteCopiedLayer();
+                    }
+                    if (TryHandleDesignerPasteKey(isTextInputFocused: false))
+                    {
+                        return true;
+                    }
                 }
                 else if (key == Key.Z && _undoRedo.CanUndo)
                 {

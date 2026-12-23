@@ -267,7 +267,7 @@ namespace AutoLabel.Desktop.Tests
                     Assert.Equal(Visibility.Visible, rotationPanel.Visibility);
 
                     var symbologyCombo = RequireControl<ComboBox>(win, "PropBarcodeSymbologyCombo");
-                    Assert.Equal(12, symbologyCombo.Items.Count); // All 12 confirmed symbologies
+                    Assert.Equal(19, symbologyCombo.Items.Count); // All 19 confirmed symbologies
                     SelectComboByStringMatch(symbologyCombo, nameof(BarcodeSymbology.Code39));
                     RequireControl<CheckBox>(win, "PropBarcodeShowHriCheck").IsChecked = true;
                     SelectComboByStringMatch(RequireControl<ComboBox>(win, "PropBarcodeHriPosCombo"), nameof(HriPosition.Top));
@@ -824,7 +824,7 @@ namespace AutoLabel.Desktop.Tests
 
                     foreach (var sym in allSymbologies)
                     {
-                        SelectComboByStringMatch(symbologyCombo, sym.ToString());
+                        symbologyCombo.SelectedItem = ElementPropertyService.SymbologyOptions.First(o => o.Value == sym);
                         Assert.True(win.CommitInspectorChangesForTest());
                         var bc = Assert.IsType<BarcodeElement>(win.CurrentLoaded!.Template.Elements[1]);
                         Assert.Equal(sym, bc.Symbology);

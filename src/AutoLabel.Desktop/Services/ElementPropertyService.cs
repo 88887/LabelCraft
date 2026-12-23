@@ -176,9 +176,16 @@ namespace AutoLabel.Desktop.Services
             new SymbologyOptionItem(BarcodeSymbology.Itf14, "ITF-14 (一维)", false),
             new SymbologyOptionItem(BarcodeSymbology.Gs1_128, "GS1-128 (一维)", false),
             new SymbologyOptionItem(BarcodeSymbology.QrCode, "QR Code (二维)", true),
+            new SymbologyOptionItem(BarcodeSymbology.Gs1QrCode, "GS1 QR Code (二维)", true),
+            new SymbologyOptionItem(BarcodeSymbology.Aztec, "Aztec Code (二维)", true),
             new SymbologyOptionItem(BarcodeSymbology.DataMatrix, "Data Matrix (二维)", true),
             new SymbologyOptionItem(BarcodeSymbology.Gs1DataMatrix, "GS1 DataMatrix (二维)", true),
-            new SymbologyOptionItem(BarcodeSymbology.Pdf417, "PDF417 (二维)", true)
+            new SymbologyOptionItem(BarcodeSymbology.Pdf417, "PDF417 (二维)", true),
+            new SymbologyOptionItem(BarcodeSymbology.Interleaved2Of5, "Interleaved 2-of-5 (一维)", false),
+            new SymbologyOptionItem(BarcodeSymbology.Code93, "Code 93 (一维)", false),
+            new SymbologyOptionItem(BarcodeSymbology.Codabar, "Codabar (一维)", false),
+            new SymbologyOptionItem(BarcodeSymbology.Msi, "MSI Plessey (一维)", false),
+            new SymbologyOptionItem(BarcodeSymbology.Plessey, "UK Plessey (一维)", false)
         };
 
         public static IReadOnlyList<TextAlignmentOptionItem> TextAlignmentOptions { get; } = new[]
@@ -283,6 +290,24 @@ namespace AutoLabel.Desktop.Services
             new Itf14BearerBarOptionItem(Itf14BearerBarMode.TopBottom, "顶部和底部横线"),
             new Itf14BearerBarOptionItem(Itf14BearerBarMode.Rectangle, "矩形保护框")
         };
+
+        public static IReadOnlyList<NullableIntOptionItem> AztecLayersOptions { get; } = BuildAztecLayersOptions();
+
+        public static IReadOnlyList<string> CodabarGuardCharOptions { get; } = new[] { "A", "B", "C", "D" };
+
+        private static IReadOnlyList<NullableIntOptionItem> BuildAztecLayersOptions()
+        {
+            var list = new List<NullableIntOptionItem> { new NullableIntOptionItem(null, "自动") };
+            for (var c = 1; c <= 4; c++)
+            {
+                list.Add(new NullableIntOptionItem(-c, $"紧凑层 {c} (-{c})"));
+            }
+            for (var s = 1; s <= 32; s++)
+            {
+                list.Add(new NullableIntOptionItem(s, $"标准层 {s}"));
+            }
+            return list;
+        }
 
         private static IReadOnlyList<NullableDoubleOptionItem> BuildWideToNarrowRatioOptions()
         {

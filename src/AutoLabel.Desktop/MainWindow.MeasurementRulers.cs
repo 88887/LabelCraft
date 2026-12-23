@@ -110,10 +110,7 @@ public partial class MainWindow
             _isDraggingMeasureRuler = false;
             _draftMeasureRuler = null;
             RebuildMeasureSnapInkCache();
-            if (DesignerCanvasSurface != null)
-            {
-                DesignerCanvasSurface.Cursor = Cursors.Cross;
-            }
+            SetCanvasCursor(Cursors.Cross);
             if (updateStatus && StatusBarText != null)
             {
                 StatusBarText.Text = "测距模式：在画布拖拽拉出临时标尺（自动吸附边框与元素边缘，按 Shift 水平/垂直锁定，Esc 或右键退出；关闭不保存）";
@@ -137,13 +134,13 @@ public partial class MainWindow
         _draftMeasureRuler = null;
         _measureSnapInkCache.Clear();
 
-        if (DesignerCanvasSurface != null && DesignerCanvasSurface.IsMouseCaptured)
+        if (IsCanvasMouseCaptured)
         {
-            DesignerCanvasSurface.ReleaseMouseCapture();
+            ReleaseCanvasMouseCapture();
         }
-        if (DesignerCanvasSurface != null && _pendingPlacementTool == CanvasPlacementTool.None)
+        if (_pendingPlacementTool == CanvasPlacementTool.None)
         {
-            DesignerCanvasSurface.Cursor = Cursors.Arrow;
+            SetCanvasCursor(Cursors.Arrow);
         }
 
         SyncMeasurementToolbarChecks();
@@ -674,7 +671,7 @@ public partial class MainWindow
 
         if (captureMouse)
         {
-            DesignerCanvasSurface?.CaptureMouse();
+            CaptureCanvasMouse();
         }
 
         RefreshManualRulerOverlay();
@@ -727,9 +724,9 @@ public partial class MainWindow
         }
 
         _isDraggingMeasureRuler = false;
-        if (DesignerCanvasSurface != null && DesignerCanvasSurface.IsMouseCaptured)
+        if (IsCanvasMouseCaptured)
         {
-            DesignerCanvasSurface.ReleaseMouseCapture();
+            ReleaseCanvasMouseCapture();
         }
 
         var draft = _draftMeasureRuler;

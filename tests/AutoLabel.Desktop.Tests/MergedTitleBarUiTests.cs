@@ -241,8 +241,9 @@ namespace AutoLabel.Desktop.Tests
                         var interactiveControls = new IInputElement[]
                         {
                             win.FileMenuBtn,
+                            win.ToolsMenuBtn,
+                            win.HelpMenuBtn,
                             win.QuickNewTemplateBtn,
-                            win.QuickBtwConvertBtn,
                             win.SaveTemplateBtn,
                             win.DesignerPrintBtn,
                             win.DesignerPreviewBtn,
@@ -274,7 +275,7 @@ namespace AutoLabel.Desktop.Tests
                         Assert.False(brandIcon.IsHitTestVisible);
                         Assert.False(WindowChrome.GetIsHitTestVisibleInChrome(brandIcon));
 
-                        // 3. Design mode left control order (strict PRD T2.11 + T2.15 order)
+                        // 3. Design mode left control order (strict PRD T2.11 + T2.25 order)
                         var designLeftNames = GetVisibleChildrenInOrder(win.TitleBarLeftPanel)
                             .Select(fe => fe.Name)
                             .ToList();
@@ -283,11 +284,12 @@ namespace AutoLabel.Desktop.Tests
                             {
                                 "TitleBarBrandIcon",
                                 "FileMenuHost",
+                                "ToolsMenuHost",
+                                "HelpMenuHost",
                                 "QuickNewTemplateBtn",
                                 "SaveTemplateBtn",
                                 "DesignerPrintBtn",
                                 "DesignerPreviewBtn",
-                                "QuickBtwConvertBtn",
                                 "TitleBarDividerUndo",
                                 "UndoBtn",
                                 "RedoBtn",
@@ -451,14 +453,16 @@ namespace AutoLabel.Desktop.Tests
                         // Design mode: default Popup has StaysOpen=false (auto-closes on outside click in real window)
                         Assert.False(win.FileMenuPopup.StaysOpen);
 
-                        // Open File dropdown and verify 5 items in exact order
+                        // Open File dropdown and verify 4 core items (BTW/shell moved to Tools dropdown in T2.25)
                         ClickButton(win.FileMenuBtn);
                         Assert.True(win.IsFileMenuOpenForTest);
                         Assert.Equal(Visibility.Visible, win.OpenTemplateMenuBtn.Visibility);
                         Assert.Equal(Visibility.Visible, win.NewTemplateBtn.Visibility);
                         Assert.Equal(Visibility.Visible, win.SaveTemplateMenuBtn.Visibility);
                         Assert.Equal(Visibility.Visible, win.SaveAsBtn.Visibility);
-                        Assert.Equal(Visibility.Visible, win.MigrationWizardBtn.Visibility);
+                        Assert.True(IsDescendantOf(win.OpenTemplateMenuBtn, win.FileMenuPopupContent));
+                        Assert.False(IsDescendantOf(win.MigrationWizardBtn, win.FileMenuPopupContent));
+                        Assert.True(IsDescendantOf(win.MigrationWizardBtn, win.ToolsMenuPopupContent));
 
                         // Invoke New Template from File dropdown -> creates tab & closes popup
                         var tabCountBefore = win.OpenTabCountForTest;
@@ -466,12 +470,12 @@ namespace AutoLabel.Desktop.Tests
                         Assert.False(win.IsFileMenuOpenForTest);
                         Assert.Equal(tabCountBefore + 1, win.OpenTabCountForTest);
 
-                        // Invoke Migration from File dropdown -> increments attempt & closes popup
-                        ClickButton(win.FileMenuBtn);
-                        Assert.True(win.IsFileMenuOpenForTest);
+                        // Invoke Migration from Tools dropdown -> increments attempt & closes popup
+                        ClickButton(win.ToolsMenuBtn);
+                        Assert.True(win.IsToolsMenuOpenForTest);
                         var migBefore = win.MigrationOpenAttemptCountForTest;
                         ClickButton(win.MigrationWizardBtn);
-                        Assert.False(win.IsFileMenuOpenForTest);
+                        Assert.False(win.IsToolsMenuOpenForTest);
                         Assert.Equal(migBefore + 1, win.MigrationOpenAttemptCountForTest);
 
                         // Switch back to opened file tab, make unsaved edit, then switch to Daily Print mode
@@ -892,11 +896,14 @@ namespace AutoLabel.Desktop.Tests
                     var win = CreateWindow(dir, out _);
                     try
                     {
-                        // Design mode: QuickNewTemplateBtn and QuickBtwConvertBtn are visible, ordered right after FileMenuHost, and chrome hit-test visible
+                        // Design mode: QuickNewTemplateBtn is visible, QuickBtwConvertBtn removed in T2.25, Tools/Help menus visible and chrome hit-test visible
                         Assert.Equal(Visibility.Visible, win.QuickNewTemplateBtn.Visibility);
-                        Assert.Equal(Visibility.Visible, win.QuickBtwConvertBtn.Visibility);
+                        Assert.Null(win.FindName("QuickBtwConvertBtn"));
+                        Assert.Equal(Visibility.Visible, win.ToolsMenuBtn.Visibility);
+                        Assert.Equal(Visibility.Visible, win.HelpMenuBtn.Visibility);
                         Assert.True(WindowChrome.GetIsHitTestVisibleInChrome(win.QuickNewTemplateBtn));
-                        Assert.True(WindowChrome.GetIsHitTestVisibleInChrome(win.QuickBtwConvertBtn));
+                        Assert.True(WindowChrome.GetIsHitTestVisibleInChrome(win.ToolsMenuBtn));
+                        Assert.True(WindowChrome.GetIsHitTestVisibleInChrome(win.HelpMenuBtn));
 
                         var designLeftNames = GetVisibleChildrenInOrder(win.TitleBarLeftPanel)
                             .Select(fe => fe.Name)
@@ -906,11 +913,12 @@ namespace AutoLabel.Desktop.Tests
                             {
                                 "TitleBarBrandIcon",
                                 "FileMenuHost",
+                                "ToolsMenuHost",
+                                "HelpMenuHost",
                                 "QuickNewTemplateBtn",
                                 "SaveTemplateBtn",
                                 "DesignerPrintBtn",
                                 "DesignerPreviewBtn",
-                                "QuickBtwConvertBtn",
                                 "TitleBarDividerUndo",
                                 "UndoBtn",
                                 "RedoBtn",
@@ -925,33 +933,31 @@ namespace AutoLabel.Desktop.Tests
                         ClickButton(win.QuickNewTemplateBtn);
                         Assert.Equal(tabsBefore + 1, win.OpenTabCountForTest);
 
-                        // Clicking QuickBtwConvertBtn triggers read-only BarTender migration wizard entry
-                        var migBefore = win.MigrationOpenAttemptCountForTest;
-                        ClickButton(win.QuickBtwConvertBtn);
-                        Assert.Equal(migBefore + 1, win.MigrationOpenAttemptCountForTest);
-
-                        // File dropdown preserves all 5 original items and remains functional
+                        // File dropdown preserves 4 core items and remains functional
                         ClickButton(win.FileMenuBtn);
                         Assert.True(win.IsFileMenuOpenForTest);
                         Assert.Equal(Visibility.Visible, win.OpenTemplateMenuBtn.Visibility);
                         Assert.Equal(Visibility.Visible, win.NewTemplateBtn.Visibility);
                         Assert.Equal(Visibility.Visible, win.SaveTemplateMenuBtn.Visibility);
                         Assert.Equal(Visibility.Visible, win.SaveAsBtn.Visibility);
-                        Assert.Equal(Visibility.Visible, win.MigrationWizardBtn.Visibility);
 
                         ClickButton(win.NewTemplateBtn);
                         Assert.False(win.IsFileMenuOpenForTest);
                         Assert.Equal(tabsBefore + 2, win.OpenTabCountForTest);
 
-                        ClickButton(win.FileMenuBtn);
+                        // Clicking BTW Convert in Tools dropdown triggers read-only BarTender migration wizard entry
+                        var migBefore = win.MigrationOpenAttemptCountForTest;
+                        ClickButton(win.ToolsMenuBtn);
+                        Assert.True(win.IsToolsMenuOpenForTest);
                         ClickButton(win.MigrationWizardBtn);
-                        Assert.False(win.IsFileMenuOpenForTest);
-                        Assert.Equal(migBefore + 2, win.MigrationOpenAttemptCountForTest);
+                        Assert.False(win.IsToolsMenuOpenForTest);
+                        Assert.Equal(migBefore + 1, win.MigrationOpenAttemptCountForTest);
 
-                        // Daily mode: QuickNewTemplateBtn and QuickBtwConvertBtn are hidden and read-only guard blocks invocation
+                        // Daily mode: QuickNewTemplateBtn, ToolsMenuBtn, and HelpMenuBtn are hidden and read-only guard blocks invocation
                         win.SetDesignMode(false);
                         Assert.Equal(Visibility.Collapsed, win.QuickNewTemplateBtn.Visibility);
-                        Assert.Equal(Visibility.Collapsed, win.QuickBtwConvertBtn.Visibility);
+                        Assert.Equal(Visibility.Collapsed, win.ToolsMenuBtn.Visibility);
+                        Assert.Equal(Visibility.Collapsed, win.HelpMenuBtn.Visibility);
 
                         var dailyLeftNames = GetVisibleChildrenInOrder(win.TitleBarLeftPanel)
                             .Select(fe => fe.Name)
@@ -968,7 +974,9 @@ namespace AutoLabel.Desktop.Tests
                         var tabsDaily = win.OpenTabCountForTest;
                         var migDaily = win.MigrationOpenAttemptCountForTest;
                         ClickButton(win.QuickNewTemplateBtn);
-                        ClickButton(win.QuickBtwConvertBtn);
+                        ClickButton(win.ToolsMenuBtn);
+                        ClickButton(win.MigrationWizardBtn);
+                        Assert.False(win.IsToolsMenuOpenForTest);
                         Assert.Equal(tabsDaily, win.OpenTabCountForTest);
                         Assert.Equal(migDaily, win.MigrationOpenAttemptCountForTest);
                     }
@@ -1027,12 +1035,13 @@ namespace AutoLabel.Desktop.Tests
                         Assert.True(win.MergedTitleText.ActualWidth <= centerBounds.Width + 0.5,
                             $"Long title text ({win.MergedTitleText.ActualWidth:F1}) exceeded center host ({centerBounds.Width:F1}).");
 
-                        // Verify quick buttons and right controls have positive non-clipped bounds inside 40px single row
+                        // Verify menu/quick buttons and right controls have positive non-clipped bounds inside 40px single row
                         var checkedButtons = new Button[]
                         {
                             win.FileMenuBtn,
+                            win.ToolsMenuBtn,
+                            win.HelpMenuBtn,
                             win.QuickNewTemplateBtn,
-                            win.QuickBtwConvertBtn,
                             win.SaveTemplateBtn,
                             win.DesignerPrintBtn,
                             win.DesignerPreviewBtn,
@@ -1054,6 +1063,240 @@ namespace AutoLabel.Desktop.Tests
                             Assert.True(b.Left >= -0.5 && b.Right <= 1120.5,
                                 $"Button {btn.Name} clipped horizontally: {b}");
                         }
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                });
+            }
+            finally
+            {
+                SafeDeleteDir(dir);
+            }
+        }
+
+        [Fact]
+        public void TC_UI_59_ToolsAndHelpMenus_Items_MutualExclusion_CloseTriggers_AndArrowNudgeIsolation()
+        {
+            var dir = CreateTempDir();
+            try
+            {
+                var tplPath = SaveSampleTemplate(dir, "tools_help_menus.albl");
+                RunOnStaThread(() =>
+                {
+                    var win = CreateWindow(dir, out _);
+                    try
+                    {
+                        Assert.True(win.OpenTemplateFileAsync(tplPath).GetAwaiter().GetResult());
+                        win.SetDesignMode(true);
+
+                        // 1. StaysOpen=false on all three dropdowns
+                        Assert.False(win.FileMenuPopup.StaysOpen);
+                        Assert.False(win.ToolsMenuPopup.StaysOpen);
+                        Assert.False(win.HelpMenuPopup.StaysOpen);
+
+                        // 2. Verify Tools dropdown hosts 5 expected items and Help dropdown hosts 3 expected items
+                        Assert.True(IsDescendantOf(win.MigrationWizardBtn, win.ToolsMenuPopupContent));
+                        Assert.True(IsDescendantOf(win.ToolsMcpSettingsMenuBtn, win.ToolsMenuPopupContent));
+                        Assert.True(IsDescendantOf(win.ToolsAiSettingsMenuBtn, win.ToolsMenuPopupContent));
+                        Assert.True(IsDescendantOf(win.RegisterShellAssocMenuBtn, win.ToolsMenuPopupContent));
+                        Assert.True(IsDescendantOf(win.UnregisterShellAssocMenuBtn, win.ToolsMenuPopupContent));
+
+                        Assert.True(IsDescendantOf(win.ShortcutGuideMenuBtn, win.HelpMenuPopupContent));
+                        Assert.True(IsDescendantOf(win.OpenLogsFolderMenuBtn, win.HelpMenuPopupContent));
+                        Assert.True(IsDescendantOf(win.AboutVersionMenuBtn, win.HelpMenuPopupContent));
+
+                        // 3. Mutual exclusion between File, Tools, and Help menus
+                        ClickButton(win.FileMenuBtn);
+                        Assert.True(win.IsFileMenuOpenForTest);
+                        Assert.False(win.IsToolsMenuOpenForTest);
+                        Assert.False(win.IsHelpMenuOpenForTest);
+
+                        ClickButton(win.ToolsMenuBtn);
+                        Assert.False(win.IsFileMenuOpenForTest);
+                        Assert.True(win.IsToolsMenuOpenForTest);
+                        Assert.False(win.IsHelpMenuOpenForTest);
+
+                        ClickButton(win.HelpMenuBtn);
+                        Assert.False(win.IsFileMenuOpenForTest);
+                        Assert.False(win.IsToolsMenuOpenForTest);
+                        Assert.True(win.IsHelpMenuOpenForTest);
+
+                        // 4. Esc closes Help and Tools menus cleanly
+                        Assert.True(win.DispatchWindowShortcutForTest(Key.Escape));
+                        Assert.False(win.IsHelpMenuOpenForTest);
+
+                        ClickButton(win.ToolsMenuBtn);
+                        Assert.True(win.IsToolsMenuOpenForTest);
+                        Assert.True(win.DispatchWindowShortcutForTest(Key.Escape));
+                        Assert.False(win.IsToolsMenuOpenForTest);
+
+                        // 5. Window deactivation closes open Tools/Help menus
+                        ClickButton(win.ToolsMenuBtn);
+                        Assert.True(win.IsToolsMenuOpenForTest);
+                        win.SimulateWindowDeactivatedForTest();
+                        Assert.False(win.IsToolsMenuOpenForTest);
+
+                        ClickButton(win.HelpMenuBtn);
+                        Assert.True(win.IsHelpMenuOpenForTest);
+                        win.SimulateWindowDeactivatedForTest();
+                        Assert.False(win.IsHelpMenuOpenForTest);
+
+                        // 6. Tools menu entries: MCP settings & AI settings trigger existing entry points and close popup
+                        var mcpBefore = win.McpSettingsOpenAttemptCountForTest;
+                        ClickButton(win.ToolsMenuBtn);
+                        ClickButton(win.ToolsMcpSettingsMenuBtn);
+                        Assert.False(win.IsToolsMenuOpenForTest);
+                        Assert.Equal(mcpBefore + 1, win.McpSettingsOpenAttemptCountForTest);
+
+                        var aiBefore = win.AiSettingsOpenAttemptCountForTest;
+                        ClickButton(win.ToolsMenuBtn);
+                        ClickButton(win.ToolsAiSettingsMenuBtn);
+                        Assert.False(win.IsToolsMenuOpenForTest);
+                        Assert.Equal(aiBefore + 1, win.AiSettingsOpenAttemptCountForTest);
+
+                        // Existing right-side MCP badge & AI settings button stay intact
+                        Assert.Equal(Visibility.Visible, win.McpStatusBadgeBtn.Visibility);
+                        Assert.Equal(Visibility.Visible, win.AiAssistantToggleBtn.Visibility);
+                        Assert.Equal(Visibility.Visible, win.VersionStatusBtn.Visibility);
+
+                        // 7. Help menu entries: Shortcut Guide, Logs Folder, About AutoLabel
+                        int shortcutDialogOpened = 0;
+                        win.ShowShortcutGuideDialogOverride = (dlg, owner) =>
+                        {
+                            shortcutDialogOpened++;
+                            Assert.Contains("快捷键说明", dlg.Title);
+                            dlg.Close();
+                        };
+                        ClickButton(win.HelpMenuBtn);
+                        ClickButton(win.ShortcutGuideMenuBtn);
+                        Assert.False(win.IsHelpMenuOpenForTest);
+                        Assert.Equal(1, shortcutDialogOpened);
+
+                        string? openedLogsDir = null;
+                        win.OpenLogsDirectoryOverride = path => openedLogsDir = path;
+                        ClickButton(win.HelpMenuBtn);
+                        ClickButton(win.OpenLogsFolderMenuBtn);
+                        Assert.False(win.IsHelpMenuOpenForTest);
+                        Assert.NotNull(openedLogsDir);
+                        Assert.EndsWith(Path.Combine("AutoLabel", "logs"), openedLogsDir!, StringComparison.OrdinalIgnoreCase);
+                        Assert.True(Directory.Exists(openedLogsDir));
+
+                        // Logs folder failure path must sanitize error message without leaking raw exception details or sensitive path
+                        win.OpenLogsDirectoryOverride = _ => throw new UnauthorizedAccessException(@"C:\SecretInternalPath\SensitiveStackTraceToken");
+                        ClickButton(win.HelpMenuBtn);
+                        ClickButton(win.OpenLogsFolderMenuBtn);
+                        Assert.False(win.IsHelpMenuOpenForTest);
+                        Assert.DoesNotContain("SecretInternalPath", win.StatusBarText.Text, StringComparison.OrdinalIgnoreCase);
+                        Assert.DoesNotContain("SensitiveStackTraceToken", win.StatusBarText.Text, StringComparison.OrdinalIgnoreCase);
+                        Assert.Contains("打开诊断日志目录失败", win.StatusBarText.Text);
+                        win.OpenLogsDirectoryOverride = path => openedLogsDir = path;
+
+                        int aboutDialogOpened = 0;
+                        win.ShowAboutVersionDialogOverride = (dlg, owner) =>
+                        {
+                            aboutDialogOpened++;
+                            Assert.Contains("AutoLabel", dlg.Title);
+                            dlg.Close();
+                        };
+                        ClickButton(win.HelpMenuBtn);
+                        ClickButton(win.AboutVersionMenuBtn);
+                        Assert.False(win.IsHelpMenuOpenForTest);
+                        Assert.Equal(1, aboutDialogOpened);
+
+                        // 8. Arrow-key nudge is isolated while ToolsMenuPopup or HelpMenuPopup is open (TC-UI-55/59)
+                        var targetEl = win.CurrentTemplateForTest!.Elements[0];
+                        var origX = targetEl.XMm;
+                        win.SelectElementsForTest(new[] { 0 });
+
+                        ClickButton(win.ToolsMenuBtn);
+                        Assert.True(win.IsToolsMenuOpenForTest);
+                        Assert.False(win.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, win.DesignerCanvasSurface, win.DesignerCanvasSurface));
+                        Assert.Equal(origX, targetEl.XMm);
+
+                        ClickButton(win.HelpMenuBtn);
+                        Assert.True(win.IsHelpMenuOpenForTest);
+                        Assert.False(win.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, win.DesignerCanvasSurface, win.DesignerCanvasSurface));
+                        Assert.Equal(origX, targetEl.XMm);
+
+                        win.DispatchWindowShortcutForTest(Key.Escape);
+                        Assert.False(win.IsHelpMenuOpenForTest);
+                        Assert.True(win.DispatchWindowPreviewArrowKeyForTest(Key.Right, ModifierKeys.None, win.DesignerCanvasSurface, win.DesignerCanvasSurface));
+                        Assert.Equal(origX + 1.0, targetEl.XMm, 3);
+                    }
+                    finally
+                    {
+                        win.Close();
+                    }
+                });
+            }
+            finally
+            {
+                SafeDeleteDir(dir);
+            }
+        }
+
+        [Fact]
+        public void TC_UI_60_ToolsAndHelpMenus_DailyModeHidden_AndReadOnlyGuardBlocksEntries()
+        {
+            var dir = CreateTempDir();
+            try
+            {
+                var tplPath = SaveSampleTemplate(dir, "tools_help_daily_guard.albl");
+                RunOnStaThread(() =>
+                {
+                    var win = CreateWindow(dir, out _);
+                    try
+                    {
+                        Assert.True(win.OpenTemplateFileAsync(tplPath).GetAwaiter().GetResult());
+                        win.SetDesignMode(true);
+
+                        // Open Help menu then switch to daily mode -> popup force-closes and Tools/Help hide
+                        ClickButton(win.HelpMenuBtn);
+                        Assert.True(win.IsHelpMenuOpenForTest);
+                        win.SetDesignMode(false);
+                        Assert.False(win.IsHelpMenuOpenForTest);
+                        Assert.False(win.IsToolsMenuOpenForTest);
+                        Assert.Equal(Visibility.Collapsed, win.ToolsMenuHost.Visibility);
+                        Assert.Equal(Visibility.Collapsed, win.ToolsMenuBtn.Visibility);
+                        Assert.Equal(Visibility.Collapsed, win.HelpMenuHost.Visibility);
+                        Assert.Equal(Visibility.Collapsed, win.HelpMenuBtn.Visibility);
+
+                        // Right-side MCP badge and bottom-right version button stay visible in daily mode
+                        Assert.Equal(Visibility.Visible, win.McpStatusBadgeBtn.Visibility);
+                        Assert.Equal(Visibility.Visible, win.VersionStatusBtn.Visibility);
+
+                        // Direct clicks in daily mode are blocked by guards
+                        int shortcutCalls = 0;
+                        int logCalls = 0;
+                        int aboutViaMenuCalls = 0;
+                        win.ShowShortcutGuideDialogOverride = (d, _) => { shortcutCalls++; d.Close(); };
+                        win.OpenLogsDirectoryOverride = _ => logCalls++;
+                        win.ShowAboutVersionDialogOverride = (d, _) => { aboutViaMenuCalls++; d.Close(); };
+
+                        var mcpBefore = win.McpSettingsOpenAttemptCountForTest;
+                        var aiBefore = win.AiSettingsOpenAttemptCountForTest;
+                        ClickButton(win.ToolsMenuBtn);
+                        ClickButton(win.HelpMenuBtn);
+                        Assert.False(win.IsToolsMenuOpenForTest);
+                        Assert.False(win.IsHelpMenuOpenForTest);
+
+                        ClickButton(win.ToolsMcpSettingsMenuBtn);
+                        ClickButton(win.ToolsAiSettingsMenuBtn);
+                        ClickButton(win.ShortcutGuideMenuBtn);
+                        ClickButton(win.OpenLogsFolderMenuBtn);
+                        ClickButton(win.AboutVersionMenuBtn);
+
+                        Assert.Equal(mcpBefore, win.McpSettingsOpenAttemptCountForTest);
+                        Assert.Equal(aiBefore, win.AiSettingsOpenAttemptCountForTest);
+                        Assert.Equal(0, shortcutCalls);
+                        Assert.Equal(0, logCalls);
+                        Assert.Equal(0, aboutViaMenuCalls);
+
+                        // Bottom-right version status button still works in daily mode
+                        ClickButton(win.VersionStatusBtn);
+                        Assert.Equal(1, aboutViaMenuCalls);
                     }
                     finally
                     {

@@ -1205,6 +1205,169 @@ namespace AutoLabel.Desktop.Tests
         }
 
         [Fact]
+        public void TC_UI_16a_FixedZoomExceedingShrunkViewport_AutoResetsToFit_WhilePreservingNonOverflowAndExpand()
+        {
+            var dir = CreateTempDir();
+            try
+            {
+                RunOnSta(() =>
+                {
+                    var repo = new AlblTemplateRepository();
+                    var tplPath = Path.Combine(dir, "shrink_overflow_auto_fit.albl");
+                    var tpl = new LabelTemplate
+                    {
+                        Name = "T24_RC6_ShrinkOverflow",
+                        Page = new PageSetup { LabelWidthMm = 80.01, LabelHeightMm = 50.01, Columns = 1 },
+                        CalibrationOffset = new PrintOffset(),
+                        Fields = new List<TemplateField>(),
+                        Elements = new List<LabelElement>
+                        {
+                            new TextElement
+                            {
+                                Id = "el_text",
+                                XMm = 8,
+                                YMm = 6,
+                                WidthMm = 32,
+                                HeightMm = 10,
+                                FontSizePt = 11,
+                                Segments = new() { DataSegment.Fixed("SHRINK-AUTO-FIT") }
+                            }
+                        }
+                    };
+                    var loaded = new LoadedTemplate
+                    {
+                        Manifest = new TemplateManifest { TemplateId = tpl.TemplateId },
+                        Template = tpl,
+                        RuntimeState = new TemplateRuntimeState()
+                    };
+                    repo.SaveTemplateAsync(tplPath, loaded).GetAwaiter().GetResult();
+
+                    var window = new MainWindow(
+                        repository: repo,
+                        configService: new LocalAppConfigService(Path.Combine(dir, "cfg_shrink_fit.json")),
+                        backend: new FakePrintBackend(),
+                        installedPrintersProvider: () => new[] { "Zebra" },
+                        clock: new FixedClock(new DateTime(2026, 12, 23, 9, 15, 0)),
+                        logger: new FakeDiagnosticLogger(),
+                        suppressModalDialogs: true);
+
+                    Assert.True(window.OpenTemplateFileAsync(tplPath).GetAwaiter().GetResult());
+                    window.SelectElementsForTest(new[] { 0 });
+                    RequireControl<CheckBox>(window, "ShowGridCheck").IsChecked = true;
+
+                    var root = (FrameworkElement)window.Content;
+                    if (!root.Resources.MergedDictionaries.Contains(window.Resources))
+                    {
+                        root.Resources.MergedDictionaries.Add(window.Resources);
+                    }
+
+                    var scrollViewer = RequireControl<ScrollViewer>(window, "DesignerCanvasScrollViewer");
+                    var canvasImg = RequireControl<Image>(window, "DesignerCanvasImage");
+                    var zoomText = RequireControl<TextBlock>(window, "CanvasZoomPercentText");
+
+                    void DrainBackground()
+                    {
+                        var frame = new DispatcherFrame();
+                        Dispatcher.CurrentDispatcher.BeginInvoke(
+                            DispatcherPriority.Background,
+                            new DispatcherOperationCallback(_ =>
+                            {
+                                frame.Continue = false;
+                                return null;
+                            }),
+                            null);
+                        Dispatcher.PushFrame(frame);
+                    }
+
+                    void LayoutAt(double w, double h)
+                    {
+                        root.Measure(new Size(w, h));
+                        root.Arrange(new Rect(0, 0, w, h));
+                        root.UpdateLayout();
+                        DrainBackground();
+                        root.UpdateLayout();
+                    }
+
+                    // 1) User zooms to 400% in a large viewport, then shrinks the window -> must auto-reset to Fit without clipping
+                    LayoutAt(1800, 1000);
+                    window.SetCanvasZoomForTest(4.0);
+                    DrainBackground();
+                    root.UpdateLayout();
+                    Assert.Equal(4.0, window.CanvasZoomFactorForTest);
+                    Assert.Equal("400%", zoomText.Text);
+
+                    LayoutAt(1120, 680);
+                    Assert.Null(window.CanvasZoomFactorForTest);
+                    Assert.Equal("适应", zoomText.Text);
+                    var outerW1120 = scrollViewer.ActualWidth
+                        - scrollViewer.BorderThickness.Left - scrollViewer.BorderThickness.Right
+                        - scrollViewer.Padding.Left - scrollViewer.Padding.Right;
+                    var outerH680 = scrollViewer.ActualHeight
+                        - scrollViewer.BorderThickness.Top - scrollViewer.BorderThickness.Bottom
+                        - scrollViewer.Padding.Top - scrollViewer.Padding.Bottom;
+                    var (fitW1120, fitH680, _) = MainWindow.ComputeFitCanvasSize(outerW1120, outerH680, 80.01, 50.01);
+                    Assert.True(Math.Abs(canvasImg.Width - fitW1120) <= 1.0);
+                    Assert.True(Math.Abs(canvasImg.Height - fitH680) <= 1.0);
+                    Assert.NotEqual(Visibility.Visible, scrollViewer.ComputedHorizontalScrollBarVisibility);
+                    Assert.NotEqual(Visibility.Visible, scrollViewer.ComputedVerticalScrollBarVisibility);
+                    Assert.True(Math.Abs(window.TopRulerSpanWidthForTest - canvasImg.Width) <= 1.0);
+                    Assert.True(Math.Abs(window.LeftRulerSpanHeightForTest - canvasImg.Height) <= 1.0);
+
+                    // 2) Manual 400% zoom at current fixed window size must stay 400% (no false reset), and expanding window also preserves 400%
+                    window.SetCanvasZoomForTest(4.0);
+                    DrainBackground();
+                    root.UpdateLayout();
+                    Assert.Equal(4.0, window.CanvasZoomFactorForTest);
+                    Assert.Equal("400%", zoomText.Text);
+
+                    LayoutAt(1600, 900);
+                    Assert.Equal(4.0, window.CanvasZoomFactorForTest);
+                    Assert.Equal("400%", zoomText.Text);
+
+                    // 3) Manual 150% fits inside 1120x680 -> preserved on shrink to 1120x680, then auto-resets to Fit on further shrink to 800x500 where it overflows
+                    window.SetCanvasZoomForTest(1.5);
+                    DrainBackground();
+                    root.UpdateLayout();
+                    Assert.Equal(1.5, window.CanvasZoomFactorForTest);
+
+                    LayoutAt(1120, 680);
+                    Assert.Equal(1.5, window.CanvasZoomFactorForTest);
+                    Assert.Equal("150%", zoomText.Text);
+
+                    LayoutAt(800, 500);
+                    Assert.Null(window.CanvasZoomFactorForTest);
+                    Assert.Equal("适应", zoomText.Text);
+                    Assert.NotEqual(Visibility.Visible, scrollViewer.ComputedHorizontalScrollBarVisibility);
+                    Assert.NotEqual(Visibility.Visible, scrollViewer.ComputedVerticalScrollBarVisibility);
+
+                    // 4) Minimized window state must not clear user's fixed zoom factor
+                    LayoutAt(1600, 900);
+                    window.SetCanvasZoomForTest(4.0);
+                    DrainBackground();
+                    root.UpdateLayout();
+                    Assert.Equal(4.0, window.CanvasZoomFactorForTest);
+
+                    window.WindowState = WindowState.Minimized;
+                    LayoutAt(800, 500);
+                    Assert.Equal(4.0, window.CanvasZoomFactorForTest);
+                    Assert.Equal("400%", zoomText.Text);
+                    window.WindowState = WindowState.Normal;
+
+                    // Design coordinates remain untouched throughout
+                    var el = window.CurrentTemplateForTest!.Elements[0];
+                    Assert.Equal(8, el.XMm, 4);
+                    Assert.Equal(6, el.YMm, 4);
+                    Assert.Equal(32, el.WidthMm, 4);
+                    Assert.Equal(10, el.HeightMm, 4);
+                });
+            }
+            finally
+            {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        [Fact]
         public void DesignerLivePreview_DoesNotFreezeOnInvalidSiblingElement_NewlyAddedTextAndBarcodeRender_WhileStrictPrintRemainsFailClosed()
         {
             var dir = CreateTempDir();
