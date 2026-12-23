@@ -7,6 +7,9 @@
 
   <ItemGroup>
     <PackageReference Include="System.Text.Json" Version="9.0.0" />
+    <EmbeddedResource Include="Migration\Resources\NativeBtwPrimitives10_1.bin" />
+    <EmbeddedResource Include="Migration\Resources\NativeBtwPrimitives2016R1.bin" />
     <InternalsVisibleTo Include="AutoLabel.Core.Tests" />
+    <InternalsVisibleTo Include="AutoLabel.Rendering.Tests" />
   </ItemGroup>
 </Project>

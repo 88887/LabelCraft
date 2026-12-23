@@ -92,7 +92,9 @@ namespace AutoLabel.Core.Migration
         public string OutputBtwPath { get; set; } = string.Empty;
         public string OutputSha256 { get; set; } = string.Empty;
         public BarTenderTargetVersion TargetVersion { get; set; } = BarTenderTargetVersion.Version2016R1;
-        public string CompatibleVersionLabel { get; set; } = "2016 R1";
+        public BarTenderTargetVersion RequestedTargetVersion { get; set; } = BarTenderTargetVersion.Version2016R1;
+        public string ActualFormatVersionLabel { get; set; } = "10.1";
+        public string CompatibleVersionLabel { get; set; } = "10.1";
         public int RenderDpi { get; set; } = AlblToBtwExportOptions.DefaultRenderDpi;
         public double LabelWidthMm { get; set; }
         public double LabelHeightMm { get; set; }
@@ -100,12 +102,14 @@ namespace AutoLabel.Core.Migration
         public double ColumnGapMm { get; set; }
         public double RowGapMm { get; set; }
         public string? SpecJsonPath { get; set; }
-        public bool IsStaticRasterImageOnly { get; set; } = true;
+        public bool IsStaticRasterImageOnly { get; set; }
         public List<string> Warnings { get; } = new List<string>();
     }
 
     public sealed class BarTenderBtwExportCommand
     {
+        public LoadedTemplate? LoadedTemplate { get; set; }
+        public IReadOnlyDictionary<string, string>? FieldValues { get; set; }
         public byte[] RenderedPngBytes { get; set; } = Array.Empty<byte>();
         public double LabelWidthMm { get; set; }
         public double LabelHeightMm { get; set; }
@@ -829,7 +833,7 @@ WScript.Quit 0
             ILabelTemplateRepository repository,
             string sourceAlblPath,
             string outputBtwPath,
-            Func<LabelTemplate, IReadOnlyDictionary<string, byte[]>?, int, IReadOnlyDictionary<string, string>?, byte[]> renderPngProvider,
+            Func<LabelTemplate, IReadOnlyDictionary<string, byte[]>?, int, IReadOnlyDictionary<string, string>?, byte[]>? renderPngProvider = null,
             AlblToBtwExportOptions? options = null,
             IBarTenderBtwExporter? exporter = null,
             Action<string>? diagnosticLog = null,
@@ -857,7 +861,7 @@ WScript.Quit 0
             LoadedTemplate loaded,
             string? sourceAlblPath,
             string outputBtwPath,
-            Func<LabelTemplate, IReadOnlyDictionary<string, byte[]>?, int, IReadOnlyDictionary<string, string>?, byte[]> renderPngProvider,
+            Func<LabelTemplate, IReadOnlyDictionary<string, byte[]>?, int, IReadOnlyDictionary<string, string>?, byte[]>? renderPngProvider = null,
             AlblToBtwExportOptions? options = null,
             IBarTenderBtwExporter? exporter = null,
             Action<string>? diagnosticLog = null,
@@ -866,10 +870,6 @@ WScript.Quit 0
             if (loaded == null || loaded.Template == null)
             {
                 throw new AutoLabelException(AutoLabelErrorCode.TemplateCorrupted, "源模板内容为空，无法导出 .btw。");
-            }
-            if (renderPngProvider == null)
-            {
-                throw new ArgumentNullException(nameof(renderPngProvider));
             }
             if (string.IsNullOrWhiteSpace(outputBtwPath))
             {
@@ -932,16 +932,23 @@ WScript.Quit 0
 
             ct.ThrowIfCancellationRequested();
 
-            // Render read-only PNG at target DPI (does not mutate template or advance serial numbers)
-            var rawPng = renderPngProvider(loaded.Template, loaded.Assets, opt.RenderDpi, opt.FieldValues);
-            var pngWithDpi = PngDpiMetadataInjector.InjectDpi(rawPng, opt.RenderDpi);
+            var activeExporter = exporter ?? NativeBarTenderBtwExporter.Instance;
+            bool isNativeEditableExporter = activeExporter is NativeBarTenderBtwExporter;
+
+            byte[] pngWithDpi = Array.Empty<byte>();
+            if (!isNativeEditableExporter && renderPngProvider != null)
+            {
+                var rawPng = renderPngProvider(loaded.Template, loaded.Assets, opt.RenderDpi, opt.FieldValues);
+                pngWithDpi = PngDpiMetadataInjector.InjectDpi(rawPng, opt.RenderDpi);
+            }
 
             ct.ThrowIfCancellationRequested();
 
-            var activeExporter = exporter ?? LocalBarTender2016ComExporter.Instance;
             var outcome = activeExporter.ExportFromRenderedPng(
                 new BarTenderBtwExportCommand
                 {
+                    LoadedTemplate = loaded,
+                    FieldValues = opt.FieldValues,
                     RenderedPngBytes = pngWithDpi,
                     LabelWidthMm = page.LabelWidthMm,
                     LabelHeightMm = page.LabelHeightMm,
@@ -1022,12 +1029,16 @@ WScript.Quit 0
                 throw;
             }
 
+            var actualFormatLabel = opt.TargetVersion.ToCompatibleVersionLabel();
+
             var result = new AlblToBtwExportResult
             {
                 OutputBtwPath = fullOutput,
                 OutputSha256 = ComputeSha256Hex(outcome.BtwBytes),
                 TargetVersion = opt.TargetVersion,
-                CompatibleVersionLabel = opt.TargetVersion.ToCompatibleVersionLabel(),
+                RequestedTargetVersion = opt.TargetVersion,
+                ActualFormatVersionLabel = actualFormatLabel,
+                CompatibleVersionLabel = actualFormatLabel,
                 RenderDpi = opt.RenderDpi,
                 LabelWidthMm = page.LabelWidthMm,
                 LabelHeightMm = page.LabelHeightMm,
@@ -1035,7 +1046,7 @@ WScript.Quit 0
                 ColumnGapMm = colGap,
                 RowGapMm = rowGap,
                 SpecJsonPath = specJsonPath,
-                IsStaticRasterImageOnly = true
+                IsStaticRasterImageOnly = !isNativeEditableExporter
             };
 
             foreach (var w in outcome.Warnings)
@@ -1045,7 +1056,7 @@ WScript.Quit 0
                     result.Warnings.Add(w);
                 }
             }
-            if (result.Warnings.Count == 0)
+            if (!isNativeEditableExporter && result.Warnings.Count == 0)
             {
                 result.Warnings.Add("导出产物为 300 DPI 静态嵌入式底图 .btw，可在 BarTender 中打开与打印，但不可单独编辑原始对象或动态数据源。");
             }
@@ -1072,10 +1083,12 @@ WScript.Quit 0
                 schemaVersion = 1,
                 exportedAtUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
                 targetBtwFileName = Path.GetFileName(outputBtwPath),
+                requestedTargetVersion = opt.TargetVersion.ToCompatibleVersionLabel(),
+                actualFormatVersion = opt.TargetVersion.ToCompatibleVersionLabel(),
                 targetBarTenderVersion = opt.TargetVersion.ToCompatibleVersionLabel(),
                 renderDpi = opt.RenderDpi,
-                isStaticRasterImageOnly = true,
-                note = "BarTender .btw 为 1:1 静态嵌入式底图；本文件记录源 .albl 模板结构以供人工重建参考。",
+                isStaticRasterImageOnly = false,
+                note = $"BarTender .btw 为纯托管原生可编辑 {opt.TargetVersion.ToCompatibleVersionLabel()} 格式；本文件记录源 .albl 模板结构以供核对参考。",
                 template = new
                 {
                     templateId = template.TemplateId,
