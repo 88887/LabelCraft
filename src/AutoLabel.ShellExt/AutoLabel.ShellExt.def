@@ -1,4 +1,0 @@
-LIBRARY AutoLabel.ShellExt
-EXPORTS
-    DllCanUnloadNow PRIVATE
-    DllGetClassObject PRIVATE

@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>LabelCraft.Desktop</RootNamespace>
+    <AssemblyName>LabelCraft.Desktop</AssemblyName>
+    <ApplicationIcon>Assets\Brand\LabelCraft.ico</ApplicationIcon>
+    <StartupObject>LabelCraft.Desktop.Program</StartupObject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LabelCraft.Core\LabelCraft.Core.csproj" />
+    <ProjectReference Include="..\LabelCraft.Rendering\LabelCraft.Rendering.csproj" />
+    <ProjectReference Include="..\LabelCraft.Printing\LabelCraft.Printing.csproj" />
+    <ProjectReference Include="..\LabelCraft.Mcp\LabelCraft.Mcp.csproj" />
+    <ProjectReference Include="..\LabelCraft.Ai\LabelCraft.Ai.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\Brand\LabelCraft.ico" />
+    <EmbeddedResource Include="Resources\Strings.zh-CN.xaml" WithCulture="false" />
+    <EmbeddedResource Include="Resources\Strings.en-US.xaml" WithCulture="false" />
+    <EmbeddedResource Include="Resources\Strings.vi-VN.xaml" WithCulture="false" />
+    <EmbeddedResource Include="Resources\UiPhrases.en-US.json" WithCulture="false" />
+    <EmbeddedResource Include="Resources\UiPhrases.vi-VN.json" WithCulture="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LabelCraft.Desktop.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\THIRD-PARTY-NOTICES.txt" Link="THIRD-PARTY-NOTICES.txt" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\Brand\LabelCraftTemplate.ico" Link="LabelCraftTemplate.ico" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\LabelCraft.ShellExt\build\LabelCraft.ShellExt.dll"
+          Link="LabelCraft.ShellExt.dll"
+          Condition="Exists('..\LabelCraft.ShellExt\build\LabelCraft.ShellExt.dll')"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

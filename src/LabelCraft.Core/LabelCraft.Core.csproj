@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>LabelCraft.Core</RootNamespace>
+    <AssemblyName>LabelCraft.Core</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Text.Json" Version="9.0.0" />
+    <EmbeddedResource Include="Migration\Resources\NativeBtwPrimitives10_1.bin" />
+    <EmbeddedResource Include="Migration\Resources\NativeBtwPrimitives2016R1.bin" />
+    <InternalsVisibleTo Include="LabelCraft.Core.Tests" />
+    <InternalsVisibleTo Include="LabelCraft.Rendering.Tests" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,4 @@
+LIBRARY LabelCraft.ShellExt
+EXPORTS
+    DllCanUnloadNow PRIVATE
+    DllGetClassObject PRIVATE
