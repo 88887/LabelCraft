@@ -13,7 +13,7 @@
 | --- | --- | --- | --- | --- | --- |
 | **UI-01** | 日常打印模式（工业冷灰分层·方案 A） | `screens/cfc0396d0b944c35b1a4e9f6088148d9`（`files/497772d223404db988f3d3be697fb26c`；前序 `screens/8c9b0e061d404202a67439f85cd430dc`、`screens/4fb3a4f0af5b4cea9c28e9443f206f19`；初稿 `screens/29cde38bee8b495cba4c1533d8567b92`） | [UI-01-daily-print.png](ui/UI-01-daily-print.png) | `REQ-AUTH-02`, `REQ-PRT-01`~`04`, `REQ-VER-01` | T2.1, T2.2, T2.1-RC2, T2.1-RC3, T2.11, T2.17, T2.18, T2.19, T2.21 |
 | **UI-02** | 模板设计器主界面（默认启动，左侧 3 段可折叠与层管理，工业冷灰分层·方案 A） | `screens/e0d1338488904404920fa067d38f7429`（`files/ff8440db3aeb494b95463b8d3f088c4c`；前序 `screens/1a3fb6ad91124d7ba9a492b8a839df87`、`screens/bb53c3f4176d4039a20a277135aa5555`、`screens/8eba732b89964d79aff9c4f18c74ebee`、`screens/f16d94ca17d04f7f825bd76a94f0f52b`、`screens/bdcdc989619346ecb087bac72b4653cd`、`screens/60ae3acca3754104acb02e99357fd2c7`、`screens/021a8ee552be464ba1386a5962243be9`、初稿 `screens/1705da7d769b444f9f9ef96371304c41`） | [UI-02-designer.png](ui/UI-02-designer.png) | `REQ-AUTH-01`, `REQ-AUTH-02`, `REQ-DES-02`~`04`, `REQ-DES-10`, `REQ-DES-12`, `REQ-FILE-03`, `REQ-MIG-01`, `REQ-VER-01` | T2.1-RC2, T2.1-RC3, T2.4, T2.4-RC6, T2.4-RC7, T2.4-RC8, T2.7-RC1, T2.7-RC4, T2.8, T2.9, T2.11, T2.15, T2.17, T2.18, T2.19, T2.21, T2.23, T2.25 |
-| **UI-03** | 页面设置与打印偏移校准（工业冷灰单页卡片 + 多行网格/形状/序号/动态标尺与不可打印区风险预览） | `screens/b7aa153c687844cd88251d52e23dab33`（`files/5e7ee6db6faf49eabd803b33e45f9f89`；前序 `screens/766bc32c059047ca9da1fd42fc008c6d`、`screens/b0c50cd502ce4cd0b8ec66d62011bb21`、`screens/4512f4008dd14725a8783f9472750bec`；初稿 `files/05a31281145042da94175e251f6d6b68`） | [UI-03-page-setup.png](ui/UI-03-page-setup.png) | `REQ-DES-01`, `REQ-VAL-01`, `REQ-PRT-05` | T2.5, T2.5-P2, T2.20-P1, T2.20-P2 |
+| **UI-03** | 页面设置与打印偏移校准（工业冷灰单页卡片 + 多行网格/形状/序号/动态标尺、不可打印区风险预览与按通道分层驱动纸张核对） | `screens/5fbec08d58d14ee8ae34b726b28a6480`（`files/f72543132000424890a772550cc33b5e`；前序 `screens/b7aa153c687844cd88251d52e23dab33`、`screens/766bc32c059047ca9da1fd42fc008c6d`、`screens/b0c50cd502ce4cd0b8ec66d62011bb21`、`screens/4512f4008dd14725a8783f9472750bec`；初稿 `files/05a31281145042da94175e251f6d6b68`） | [UI-03-page-setup.png](ui/UI-03-page-setup.png) | `REQ-DES-01`, `REQ-VAL-01`, `REQ-PRT-05` | T2.5, T2.5-P2, T2.20-P1, T2.20-P2, T2.32 |
 | **UI-04** | 数据源与流水号规则管理（含全局数据源与导入导出） | `screens/117bcd3caf3f406c9e108be6ad2643eb`（`files/0a12fa162c614331b6fc8b1ed1ac69c3`；前序 `files/7bd792c1f7f048068e4e83d48057ae06`） | [UI-04-field-rules.png](ui/UI-04-field-rules.png) | `REQ-DES-04`, `REQ-DES-05`, `REQ-DES-11` | T2.6, T2.7-RC1, T2.7-RC4, T2.13 |
 | **UI-05** | 独立逐号打印预览窗口（含纸张/标签边界与设备不可打印区风险提示） | `screens/510c1330a99346d4a141ec28d897de6a`（`files/79667aa23c894964bb64a0cf1c49aa4f`；前序 `screens/35ac2e7fa1a74735bf71ff4e9a8b3d90` / `files/307b2e51821b45c9873c5e6529b353e4`） | [UI-05-serial-preview.png](ui/UI-05-serial-preview.png) | `REQ-PRT-05`, `REQ-DES-01`, `REQ-VAL-01` | T2.3, T2.5-P2 |
 | **UI-06** | 打印前校验拦截与引导 | `files/1eb6c57d031a4e4d847bd1a372d34880` | [UI-06-validation-alerts.png](ui/UI-06-validation-alerts.png) | `REQ-VAL-01`~`03`, `REQ-FILE-04` | T2.3 |
@@ -23,6 +23,8 @@
 | **UI-10** | 模板设计器右侧 AI 标签编辑助手面板（含模型配置弹窗） | `screens/6f89cebbb41943b696f54e0a83c450a5`（`files/1c48d8532aad473bb71e0e36fa302f55`） | [UI-10-ai-assistant.png](ui/UI-10-ai-assistant.png) | `REQ-AI-01`~`05` | T2.12 |
 | **UI-11** | 关于 AutoLabel — 版本信息弹窗（含主窗体底栏右下角版本入口） | `screens/870d6fcb2b554989922eec57d96d7359`（`files/b59871b62c4f4d3f9efca6cbca03a335`） | [UI-11-about-version.png](ui/UI-11-about-version.png) | `REQ-VER-01` | T2.19 |
 | **UI-12** | 层属性与条件打印弹窗（常规/设计态外观、打印选项与 `PrintWhen` 条件规则） | `screens/e2bfb7e622684fb7aa6776857fc313f0`（`files/92ceab1cc8dd4699ae7d84f3f8db25c6`） | [UI-12-layer-properties.png](ui/UI-12-layer-properties.png) | `REQ-DES-12` | T2.23 |
+| **UI-13** | 检查更新与更新源设置弹窗（四态更新源、后台静默检查与重启保护） | 2026-12-23 用户明确授权跳过 Stitch 出图，沿用统一工业冷灰设计系统 | 跳过 Stitch（见下方授权记录） | `REQ-UPD-01`~`03` | T4.5 |
+| **UI-14** | 界面语言选择弹窗（简体中文 / English / Tiếng Việt，安装首次运行及帮助菜单入口） | 2026-12-23 用户明确授权跳过 Stitch 出图，沿用统一工业冷灰设计系统 | 跳过 Stitch（见下方授权记录） | `REQ-LOC-01`~`03` | T2.33 |
 
 > **偏离与待补记录（2026-12-12 ~ 2026-12-15）**：以下布局与交互变更均待 Windows 10/11 真实交互桌面实窗核对（其中 `UI-02` 已于 2026-12-15 经 `T2.7-RC4`、`T2.4-RC8`、`T2.9` 持续通过 Stitch 同步最新设计稿，`UI-08` 已于 2026-12-15 `T2.9` 归档形状属性页原图；`UI-04` 近期变更稿与 `UI-08` 条码/数据源页原图仍待 Stitch 回补）：
 > - **UI-02（模板设计器主界面）**：2026-12-15 已在 Stitch 项目 `projects/958565078278369753` 生成并归档同步稿 `screens/021a8ee552be464ba1386a5962243be9`（`files/6e1e05771a7d4d598f984694d8439bd9`），覆盖三层顶部工具栏（主操作栏含「页面与偏移」「数据源管理」及悬停提示「管理共享数据源、日期/时间与流水号规则」「迁移 (.btw)」、元素创建对齐栏、快捷格式栏）、多模板标签页、边缘固定毫米标尺、左侧「数据源」（含「管理...」）与「画布对象树」上下可拖分隔布局及按类型唯一编号对象树（注：Stitch 渲染视口较窄导致顶部个别按钮文字折行，WPF 实现为单行按钮排版，待交互实窗最终核对）。
@@ -170,7 +172,23 @@ UI-01 与 UI-02 的当前本地图已按交接归档为上表 Stitch 原图，�
 
 用户于 2026-12-22 明确授权本次跳过 Stitch 出图，沿用统一设计系统；现有 UI-02 原图未覆盖本次顶栏变更，不代表已有 Stitch 设计。源码实现与桌面端自动化回归已完成，UI-01 只读边界、UI-11 关于入口、Win10/11 多 DPI 实窗及独立整体测试仍待现场补验。
 
+### T2.25-RC1 UI-02 顶栏移除重复数据源入口（2026-12-23）
+
+响应用户指令移除顶部标题栏中与左侧数据源面板重复的「数据源管理」按钮（`FieldManagerBtn`），保留左侧「数据源」面板「管理...」按钮与双击入口。本项为单控件移除，未新增页面或改变页面主布局，**未出图，沿用设计系统**（任务 `T2.25-RC1`）；Win10/11 多档 DPI 实窗观感与独立整体测试待现场补验。
+
 
 ### T2.26 局部变更（待实现）
 
 UI-04 字段管理窗名称下新增多行描述、左侧列表悬停提示；UI-02 左侧数据源列表悬停提示；UI-04 与 UI-08 名称输入默认大写。2026-12-22 用户明确授权本次局部表单项及原生 ToolTip 跳过 Stitch 出图；此授权仅覆盖上述局部变化，不代表已有缺失设计图已补齐。实窗验证待执行。
+
+### T2.32 按打印通道分层核对驱动纸张状态（UI-03）Stitch 同步说明（2026-12-23）
+
+2026-12-23 响应用户确认的 `T2.32` 方案 A（按预计打印通道分层核对驱动纸张，消除 TSPL/ZPL 原生直发误报黄灯，GDI 区分匹配绿灯 / 大纸容小标中性蓝灰 / 模板超出黄色裁切风险 / 不可读取黄色非阻塞，打印机不可用红灯拦截），已通过 Stitch 项目 `projects/958565078278369753` 与统一设计系统 `assets/d1383cc39e114a84b304d636321230ab` 更新并归档 `UI-03` 高清原图 `screens/5fbec08d58d14ee8ae34b726b28a6480`（`files/f72543132000424890a772550cc33b5e`，覆盖归档为 [UI-03-page-setup.png](ui/UI-03-page-setup.png)）：
+- 左侧卡片 5 呈现 `TSC MF3400 (300 dpi)` 绿灯正常态（`#F0FDF4` 背景 / `#86EFAC` 描边 / `#15803D` 主文），明确提示预计走 TSPL 原生直发通道并按模板整排自动下发尺寸（实现文案已按 R1-01 补充预计通道与零写入安全回退至 Windows 驱动时可能使用驱动纸张的说明），保留「重新核对」与「打开驱动首选项」按钮；
+- 打印确认弹窗与主界面状态栏同步复用同一四级语义色（绿 / 蓝 / 琥珀 / 红）与文案规则；Windows 10/11 多档 DPI 实窗与物理机状态切换待实窗补验（`TC-UI-66`）。
+
+
+### T4.5 自动更新入口与设置弹窗（UI-13；日期 2026-12-23，授权跳过 Stitch）
+
+- **`UI-13`（检查更新与更新设置弹窗 `UpdateSettingsDialog`）**及 **`UI-02` 顶栏「帮助 ▾」/底栏更新提示 / `UI-11` 关于弹窗检查更新入口**：2026-12-23 用户明确授权跳过 Stitch 出图，沿用现行工业冷灰分层配色与统一设计系统（参照 `UI-09` MCP 设置弹窗与 `UI-11` 关于弹窗风格）。本授权仅覆盖 `T4.5` 更新交互，不代表已有缺失设计图已补齐。Windows 10/11 多档 DPI 实窗与实际安装态更新交互待实机补验（`TC-UPD-05`/`TC-UPD-08`）。
+- **`UI-14`（界面语言选择弹窗 `LanguageSelectionDialog`）**及 **`UI-01`/`UI-02` 顶栏「帮助 ▾」语言切换入口**：2026-12-23 用户明确授权跳过 Stitch 出图，沿用现行工业冷灰分层配色与统一设计系统。本授权仅覆盖 `T2.33` 多语言交互，不代表已有缺失设计图已补齐。Windows 10/11 多档 DPI 三语排版目视与 Velopack 安装首次运行选语言待实机补验（`TC-I18N-08`）。

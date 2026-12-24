@@ -348,6 +348,13 @@ foreach ($topFile in @('AGENTS.md', 'CONTEXT.md')) {
         $scanFiles.Add($fp)
     }
 }
+# Project skills (dev-workflow etc.) are part of the process rules; check their links too.
+$skillsDir = Join-Path $RootPath '.agents/skills'
+if (Test-Path -LiteralPath $skillsDir -PathType Container) {
+    Get-ChildItem -LiteralPath $skillsDir -Filter '*.md' -File -Recurse | Sort-Object FullName | ForEach-Object {
+        $scanFiles.Add($_.FullName)
+    }
+}
 if (Test-Path -LiteralPath $docsDir -PathType Container) {
     $refDirPrefix = (Join-Path $docsDir 'reference') + [System.IO.Path]::DirectorySeparatorChar
     Get-ChildItem -LiteralPath $docsDir -Filter '*.md' -File -Recurse | Sort-Object FullName | ForEach-Object {
@@ -417,7 +424,7 @@ foreach ($filePath in $scanFiles) {
                 if (-not (Test-Path -LiteralPath $targetPath)) {
                     $relTarget = Get-RelPath $targetPath
                     # In an isolated docs-only copy without src/, skip historical links to repo src/ or .gitignore
-                    if (-not $HasRepoSrc -and ($relTarget -match '^(src/|\.gitignore$)')) {
+                    if (-not $HasRepoSrc -and ($relTarget -match '^(src/|tests/|scripts/|\.gitignore$|Directory\.Build\.props$|AutoLabel\.sln$)')) {
                         continue
                     }
                     Add-CheckError -FilePath $filePath -LineNumber $lineNo -Category 'BROKEN-LINK' -Message "Target not found: '$rawTarget' (resolved: $relTarget)"
@@ -908,13 +915,88 @@ foreach ($checkDoc in @($taskPlanPath, $uiCoveragePath, $testCasesPath)) {
 }
 
 # ==============================================================================
-# 6. Current task index. Only the rows present before the migration can omit new fields.
+# 6. Current task index.
+#    Two formats are accepted during the transition to the dev-workflow skill:
+#    - V2 (6 columns, see docs/governance/project-profile.md section 8)
+#    - V1 (15 columns, legacy). Only the rows present before the V1 migration can omit new fields.
+$script:TaskStates = '待开始','进行中','已实现','待验证','待复核','需整改','待现场验收','已阻塞','已完成','已取消'
+$script:IndexLegacy = 'T2.9','T2.8-RC1','T3.5','T2.4-RC6','T2.4-RC7','T2.4-RC8','T2.1-RC2','T2.7-RC4','T2.8','T2.7-RC3','T2.7-RC2','T2.7-RC1','T3 Code 协作优化第一阶段'
+$script:IndexV2Columns = '任务|状态|下一步|执行记录|级别|复核'
+
+function Get-IndexFields([string]$Line) {
+    return @(($Line.Trim() -replace '^\||\|$','') -split '\|' | ForEach-Object { $_.Trim().Trim([char]96) })
+}
+
 function Test-TaskIndex {
     $path = Join-Path $RootPath 'docs/governance/status-now.md'
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) {
         Add-CheckError $path 0 'INDEX-FORMAT' 'Missing task index'
         return
     }
+    foreach ($line in (Read-LinesUtf8 $path)) {
+        if ($line -match '^\s*\|' -and ((Get-IndexFields $line) -join '|') -ceq $script:IndexV2Columns) {
+            Test-TaskIndexV2 $path
+            return
+        }
+    }
+    Test-TaskIndexV1 $path
+}
+
+function Test-TaskIndexV2([string]$path) {
+    $seen = @{}
+    $unknown = @()
+    $header = $false
+    $n = 0
+    $link = '\[[^\]]+\]\((?![a-z]+:)[^)]+\.md(?:#[^)]+)?\)'
+    $execLink = '\]\(\.\./testing/executions/exec-\d{4}-\d{2}-\d{2}-[^/)]+\.md(?:#[^)]+)?\)'
+    $verdicts = '通过','降级通过','待复核','需整改','豁免','不适用'
+    foreach ($line in (Read-LinesUtf8 $path)) {
+        $n++
+        if ($line -notmatch '^\s*\|') { continue }
+        $fields = Get-IndexFields $line
+        if (($fields -join '|') -ceq $script:IndexV2Columns) { $header = $true; continue }
+        if ($line -match '^[\s|:-]+$') { continue }
+        $id = $fields[0]
+        if ($fields.Count -ne 6) {
+            Add-CheckError $path $n 'INDEX-FORMAT' "Expected 6 fields: $id"
+            continue
+        }
+        $id,$state,$next,$entry,$level,$verdict = $fields
+        $old = $id -in $script:IndexLegacy
+        if ($seen.ContainsKey($id)) { Add-CheckError $path $n 'TASK-01' "Duplicate $id (line $($seen[$id]))" }
+        $seen[$id] = $n
+        if (!$mainTaskDefs.ContainsKey($id) -and !$subTaskDefs.ContainsKey($id) -and !$governanceDefs.ContainsKey($id)) {
+            Add-CheckError $path $n 'TASK-02' "No exact plan definition: $id"
+        }
+        if ($state -eq '进行中' -and $next -match '^(|无|-|待核对)$') { Add-CheckError $path $n 'TASK-03' "$id missing next action" }
+        if ($entry -notmatch $link) { Add-CheckError $path $n 'TASK-04' "$id missing record link" }
+        foreach ($m in [regex]::Matches($entry, '\]\(([^)#]+\.md)(?:#[^)]+)?\)')) {
+            if (!(Test-Path -LiteralPath (Join-Path (Split-Path $path) $m.Groups[1].Value) -PathType Leaf)) {
+                Add-CheckError $path $n 'TASK-04' "$id missing record file: $($m.Groups[1].Value)"
+            }
+        }
+        if ($state -notin $script:TaskStates) { Add-CheckError $path $n 'TASK-05' "$id invalid state: $state" }
+        $legacyGap = $old -and ($level -in '','待核对' -or $verdict -in '','待核对')
+        if ($legacyGap) { $unknown += $id }
+        if ($level -cnotin 'L1','L2','L3' -and !($old -and $level -in '','待核对')) {
+            Add-CheckError $path $n 'PLAN-02' "$id invalid complexity: $level"
+        }
+        if ($verdict -notin $verdicts -and !($old -and $verdict -in '','待核对')) {
+            Add-CheckError $path $n 'REVIEW-01' "$id invalid review verdict: $verdict"
+        }
+        if ($verdict -eq '不适用' -and $level -ne 'L1') {
+            Add-CheckError $path $n 'REVIEW-02' "$id review '不适用' is only allowed for L1"
+        }
+        if ($state -in '已完成','待现场验收') {
+            if ($entry -notmatch $execLink) { Add-CheckError $path $n 'DONE-01' "$id missing execution evidence" }
+            if ($verdict -notin '通过','降级通过','豁免','不适用') { Add-CheckError $path $n 'DONE-02' "$id incomplete independent review: $verdict" }
+        }
+    }
+    if (!$header -or !$seen.Count) { Add-CheckError $path 1 'INDEX-FORMAT' 'Missing task index header or rows' }
+    if ($unknown.Count) { Write-Warning "[INDEX-LEGACY] 待核对存量任务：$($unknown -join ', ')" }
+}
+
+function Test-TaskIndexV1([string]$path) {
     $legacy = 'T2.9','T2.8-RC1','T3.5','T2.4-RC6','T2.4-RC7','T2.4-RC8','T2.1-RC2','T2.7-RC4','T2.8','T2.7-RC3','T2.7-RC2','T2.7-RC1','T3 Code 协作优化第一阶段'
     $columns = '任务|状态|下一动作|主线程|交接入口|复杂度|阶段|方案依据|执行模型|例外依据|开发委派|复核委派|复核|案例|文档'
     $models = @{ '协调'='主线'; '拆解'='Terra'; '开发'='Neon'; '整改'='Neon'; '复核'='Terra'; '复验'='Terra' }
@@ -950,7 +1032,7 @@ function Test-TaskIndex {
                 Add-CheckError $path $n 'TASK-04' "$id missing handoff file: $($m.Groups[1].Value)"
             }
         }
-        if ($state -notin '待开始','进行中','已实现','待验证','待复核','需整改','已阻塞','已完成','已取消') {
+        if ($state -notin $script:TaskStates) {
             Add-CheckError $path $n 'TASK-05' "$id invalid state: $state"
         }
         if ($thread -match '^t3-thread://v2/[^/\s]+/[^/\s]+$') {

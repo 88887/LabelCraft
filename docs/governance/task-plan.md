@@ -906,3 +906,85 @@ L3：涉及持久化兼容、桌面 UI、SDK 与 MCP；用户于 2026-12-22 确�
 | T2.31-c 回归与独立复核 | 全量受影响自动化回归 + Terra Medium 独立复核 + 意见处理复验 + 文档与状态三件套同步 | 自动化全通过；Win10/11 实窗观感与滚动条手感及 `TC-E2E-01/02` 单列待补验 |
 
 **文档同步矩阵**：任务计划、测试案例、执行记录、用户手册（草稿）及状态三件套同步；PRD/架构/ADR/UI 覆盖/SDK 指南/部署迁移无契约、持久化格式或页面清单变更，无影响。
+
+
+<a id="t2-32"></a>
+## T2.32 打印通道与驱动纸张状态
+
+- **分级与授权**：L3，跨 Core、Printing、Desktop 且涉及 SDK 兼容及打印交互。方案 A 已于 2026-12-23 经主线对话用户明确确认；按实际路由分层核对，不改变打印输出或安全回退规则。关联 `REQ-VAL-01`、`REQ-DES-01`；依赖现有路由及页面总纸张几何、T4.2 打印通道；基线 HEAD `7eb81f2cd71a4481fee5b6edd74045c842a7108b`，保留工作区未提交改动。
+- **P1 契约与路由**：`AutoLabel.Core` 的 `PrinterMediaInfo` 增加通道枚举属性，默认值保持旧调用者的 GDI 行为；保留既有 API 与 .NET Framework 4.7.2、.NET 10 兼容。`AutoLabel.Printing` 的 `AutoRoutingPrintBackend` 查询按与提交相同的 `ResolveRoute`、配置及安全排除得到通道；`ZebraZplPrintBackend`、`TsplPrintBackend` 的直接查询分别标记对应 RAW 通道，保留可用性与 DPI 处理。RAW 安全回退仍可能在提交时转 GDI，提示表述不得保证最终提交通道；不改变零写入回退、防重打及路由行为。验收：旧调用、GDI、自动与直接 RAW、配置覆盖和安全排除均有测试。
+- **P2 判定与三处显示**：`PageSetupService.EvaluateDriverPaperMatch` 先判未选择/不可用，红灯且拦截；可用 TSPL/ZPL 直发正常绿灯，不按驱动纸张警告；GDI 按 `EffectivePaperWidthMm/HeightMm` 和现有容差逐维比较：两维均在容差内绿灯；任一维超出驱动尺寸加容差为黄色裁切风险；否则大纸容小标为中性信息；不可读取为黄色非阻塞。`PageSetupDialog`、`PrintOptionsDialog`、`MainWindow` 同步状态、视觉等级及刷新，保留首选项入口，尺寸提示不阻塞；不得泄露敏感路径。验收 `TC-VAL-03`、`TC-UI-18/47/66`，含容差边界、切换与不可用。
+- **P3 验证与复核**：先补测试后实施，运行 Core、Desktop、Rendering、路由相关测试及 SDK net472 x86/x64、.NET 10 兼容；回归 `TC-HW-04c/04d/04h`、`TC-PAGE-01/02` 和 `TC-E2E-01/02`。独立复核逐项处理并复验；Win10/11 实窗与真实 GDI/TSPL/ZPL 设备、实打另记环境和结果，不以模拟替代。
+
+### 文档同步矩阵（工作流第 6 节，待主线执行）
+
+| 项目 | 评估与动作 |
+| --- | --- |
+| AGENTS / workflow、reference、CONTEXT | 无制度或原始资料变更；核对术语与引用，不改无关文件。 |
+| PRD | 按已确认方案同步 REQ-VAL-01 / REQ-DES-01 行为，实施前完成。 |
+| architecture / ADR | 核对通道字段、路由与兼容；按影响同步架构，评估是否需 ADR。 |
+| ui-coverage / Stitch | 三处视觉状态变更须使用 Stitch 并同步页面覆盖；不可用则登记阻塞，不冒充设计结果。 |
+| task-plan / test-cases / traceability | 本节与 TC-VAL-03、TC-UI-18/47/66 已拆解；主线实施前补双向追溯。 |
+| executions | 主线登记版本、实际命令、环境、结果及未执行原因，整体测试独立记录。 |
+| user-manual / sdk-guide | 操作提示及公开字段变化分别同步手册和 SDK 指南；草稿单列待验，正式内容仅含已验证行为。 |
+| deployment-and-migration | 无预期部署或迁移变化；实施后核实。 |
+| status-now / task-status / changelog | 由主线按固定顺序串行回写；本拆解无权修改。 |
+
+本节是实施计划，不代表实现、测试、Stitch 或独立复核已通过。
+
+
+<a id="t4-5"></a>
+## T4.5 桌面端自动更新与发布流水线（Velopack 方案 A）
+
+**分级与授权**：L3，跨安装生命周期、更新源、桌面交互及发布流水线，存在兼容与部署风险。方案 A 已于 2026-12-23 经主线对话用户明确确认；用户授权跳过 Stitch 出图，沿用现行工业冷灰设计系统。确认依据为主线对话，须由主线登记可追溯入口。本章节为开发前拆解，未表示实现或验收通过。
+
+**关联需求（待主线同步 PRD）**：`REQ-UPD-01` 更新源为 GitHub Releases、内网 HTTP、局域网共享目录、关闭四态；`REQ-UPD-02` 默认启动后台静默检查，有更新时温和提示，绝不强制重启；`REQ-UPD-03` 安装、升级及卸载维护当前用户 ShellExt 注册，保护未保存模板及正在进行的打印；`REQ-UPD-04` 使用 GitHub Actions 发布及本地离线打包，版本以 `Directory.Build.props` 四段版本为单一真相。编号及正文须在开发前同步并核对。
+
+**依赖与范围**：现有桌面启动、配置持久化、ShellExt 和发布构建；远程仓库 `https://github.com/88887/AutoLabel.git`。SDK 不新增依赖，保持 net472 x86/x64、net10.0 无 UI；内网离线可用，错误与日志不得泄露敏感路径或堆栈。版本映射与升级顺序须以实际 Velopack 打包验证，不擅自改变版本语义。
+
+| 阶段 | 范围与依赖 | 验收条件及案例 |
+| --- | --- | --- |
+| P1 | 配置与更新源服务；先同步需求和案例 | 四态解析、校验与配置兼容；离线、断网及非安装态安全降级；`TC-UPD-01`～`03`。 |
+| P2 | Velopack 启动钩子与 ShellExt 注册；依赖 P1 | 安装和更新后调用 `RegisterCurrentUser()`，卸载前调用 `UnregisterCurrentUser()`；未保存或打印中阻止重启，失败安全提示；`TC-UPD-04/06`。 |
+| P3 | 桌面菜单、底栏提示及更新设置弹窗 `UI-13`；依赖 P1、P2 | 默认静默后台检查、温和提示及用户选择；四态设置可用，采用现行工业冷灰；`TC-UPD-04/05`。 |
+| P4 | GitHub Actions 发布流水线与本地离线打包脚本；依赖 P1–P3 | 单一版本源、产物可安装升级、离线打包与发布流程可复现；实机及真实流水线分别取证；`TC-UPD-06`～`08`。 |
+
+**验收与回归**：`TC-UPD-01`～`08` 全部按环境执行；回归 `TC-SHL-01`～`08`、模板保存与原子替换、打印和流水号、`TC-SDK-01`～`16`、菜单及 `TC-E2E-01/02`。Win10/11 实机、实际 Actions 与本地源安装升级分别取证，不以模拟替代。适用案例未通过、独立复核未收口或文档未同步不得结项。
+
+**文档同步矩阵（工作流第 6 节；本次仅拆解，主线负责余项）**：
+
+| 项目 | 状态与处理 |
+| --- | --- |
+| AGENTS / workflow、reference、CONTEXT | 无影响：未改协作制度、原始资料或术语边界；主线实施前复核。 |
+| PRD | 待补充：开发前登记 `REQ-UPD-01`～`04` 正文与异常规则。 |
+| architecture / ADR | 待补充：开发前记录更新源、生命周期、版本与兼容方案；评估是否需要 ADR，未预分配编号。 |
+| ui-coverage / Stitch | 待补充：登记 `UI-13` 及交互；用户已授权跳过 Stitch 出图，保留授权依据。 |
+| task-plan / test-cases | 本次追加计划和 `TC-UPD-01`～`08`；实施前复核一致性。 |
+| traceability | 待补充：开发前建立需求、任务、页面与案例双向映射。 |
+| executions | 待补充：分别登记实际环境、版本指纹、结果、证据及未执行项。 |
+| user-manual / deployment-and-migration | 待补充：实现并验证后同步操作、安装升级和配置；待验内容单列草稿。 |
+| sdk-guide | 暂无影响：SDK 契约和依赖不变；实施后核对。 |
+| status-now / task-status / changelog | 待主线按规定顺序回写；本次无权修改。 |
+
+<a id="t2-25-rc1"></a>
+## T2.25-RC1 移除顶栏重复的数据源管理按钮（2026-12-23）
+
+- **分级**：`L2`（标准）——单模块（`AutoLabel.Desktop` 顶栏控件去重与测试/文档同步），不涉及 `.albl` 格式、SDK 契约、打印路径、流水号落盘、锁机制或权限模型变更。
+- **关联需求与页面**：`REQ-DES-03`、`REQ-DES-04`；页面 `UI-02`（关联 `UI-04`）。
+- **范围与验收**：移除 `MainWindow.xaml` 顶栏中与左侧面板重复的 `FieldManagerBtn`（「数据源管理」按钮）、`MainWindow.xaml.cs` 中对应显隐赋值及 `FluentLight.xaml` 中未再使用的 `TitleBarDataSourceButtonStyle`；为左侧「数据源」面板「管理...」按钮补充 `x:Name="LeftDataSourceManageBtn"` 与悬停提示「管理共享数据源、日期/时间与流水号规则」，保留 `OnOpenFieldManagerClick` 及日常模式只读拦截。同步更新 `MergedTitleBarUiTests`、`DesignModeAndTemplateSaveTests`、`FieldConfigurationTests`（`TC-UI-19a`）与文档（`prd.md`、`ui-coverage.md`、`test-cases.md`、`traceability.md`、`user-manual.md`）。验收：桌面端全量自动化回归全通过、独立复核通过；Win10/11 实窗观感与 `TC-E2E-01/02` 单独登记待现场补验。
+
+<a id="t2-33"></a>
+## T2.33 桌面端多语言支持（简体中文 / 英文 / 越南语，方案 A）
+
+**分级与授权**：L3 复杂（跨 `AutoLabel.Core` 本地配置与错误/校验消息本地化、`AutoLabel.Desktop` 主窗体与 14 个弹窗全量三语化及 Velopack 安装首次运行语言选择）。用户于 2026-12-23 在主线对话中明确确认方案 A 及全部 5 项决策：① 方案 A（WPF 动态资源字典 + 无重启即时切换）；② 安装/首次运行时可选择语言（含 `--lang` 静默参数）；③ 切换入口放在「帮助 ▾」菜单内；④ 同步对 Core 校验/错误提示做三语本地化；⑤ 用户明确授权跳过 Stitch 出图，沿用统一工业冷灰设计系统。基线 HEAD `740a2a4`，保护工作区已有未提交改动。
+
+**关联需求与页面**：`REQ-LOC-01`、`REQ-LOC-02`、`REQ-LOC-03`、`REQ-LOC-04`；页面 `UI-14`（语言选择弹窗，关联 `UI-01`~`UI-13`）。
+
+| 阶段 | 范围与依赖 | 验收条件与案例 |
+| --- | --- | --- |
+| T2.33-a 底座、持久化与 Core 本地化 | `LocalAppConfig.UiLanguage` 读写与容错回退；`AutoLabel.Core` 校验/错误消息三语本地化映射（`LocalizedErrorMessages` / `CultureInfo` 同步，保持 `AutoLabelErrorCode` 与 SDK 契约不变）；`AutoLabel.Desktop` 的 `LocalizationService`、三语 `ResourceDictionary`（`Strings.zh-CN.xaml` / `Strings.en-US.xaml` / `Strings.vi-VN.xaml`）、`UI-14` `LanguageSelectionDialog`、Velopack `OnFirstRun` 与 `--lang` 命令行参数接入 | `TC-I18N-01`、`TC-I18N-02`、`TC-I18N-03`、`TC-I18N-06`；旧 `config.json` 兼容、`net472` x64/x86 无破坏 |
+| T2.33-b 主窗体与高频弹窗三语化 | `MainWindow`（设计模式顶栏「帮助 ▾」语言切换入口，沿用 `T2.25` 顶栏契约、工具栏、左侧面板、底栏、动态标题与右键菜单）、`PrintOptionsDialog`、`PageSetupDialog`、`ValidationAlertWindow`、`AboutVersionDialog`、`UpdateSettingsDialog` 全量三语化及字体回退 `"Segoe UI, Microsoft YaHei UI"` | `TC-I18N-04`、`TC-I18N-05`；无重启即时切换、不丢未保存编辑、现有 281+ 中文回归测试零破坏 |
+| T2.33-c 其余专业弹窗与完整性校验 | `ElementPropertiesDialog`、`FieldManagementDialog`、`LayerPropertiesDialog`、`BarcodePrintMethodDialog`、`MigrationWizardDialog`、`AiSettingsDialog`、`McpSettingsDialog`、`SerialPreviewWindow`、`ShortcutGuideDialog` 全量三语化；新增三语字典 Key 100% 对齐与无空值自动化校验测试 | `TC-I18N-05`、`TC-I18N-07`；三套字典 Key 集合完全一致、无硬编码遗漏 |
+| T2.33-d 收口门禁与独立复核 | 全量收口门禁（Core/Rendering/Desktop/Mcp/Ai + SDK `net472` x64/x86）+ Terra（或额度不足降级 Carbon）独立复核与意见复验 + 文档与状态回写 | 自动化全通过、独立复核通过；Win10/11 多档 DPI 三语排版目视与 Velopack 实机安装 `TC-I18N-08` 单列待现场补验 |
+
+**文档同步矩阵（工作流第 6 节）**：PRD、architecture、ui-coverage（记录 `UI-14` 及用户授权跳过 Stitch）、task-plan、test-cases、traceability、executions、user-manual、deployment-and-migration、status-now、changelog 同步；`AGENTS.md`/`workflow`/`CONTEXT`/`sdk-guide`（SDK 契约不变）无影响。

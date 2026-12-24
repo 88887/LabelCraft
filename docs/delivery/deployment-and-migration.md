@@ -82,3 +82,24 @@
 
 - **不触发 `.albl` 升版与旧版混用边界**：数据源「描述」为可选纯备注元数据（纯空白归一化为 `null` 并省略 JSON 属性），填写描述**不提升 `.albl` `SchemaVersion`**，旧版软件默认忽略未知 `description` 字段可正常打开并打印；但若使用旧版软件重新保存该模板，新添加的 `description` 备注字段会被丢弃（不影响打印内容、校验与流水号进度）。
 - **待验证范围**：旧版真实二进制打开与重存实测（`TC-DS-28`）及 Windows 10/11 实窗悬停与输入大写观感（`TC-DS-29`/`TC-DS-30`）待补验。
+
+
+## 8. 桌面端自动更新与发布部署（T4.5 草稿，待 GitHub Actions 与 Win10/11 实机安装升级补验）
+
+- **四态更新源与离线内网支持**：
+  - `AutoLabel.Desktop` 支持 4 种更新源模式：`GitHub`（默认 `https://github.com/88887/AutoLabel` Releases）、`Http`（内网静态 HTTP/HTTPS 目录）、`LocalDirectory`（本机或局域网 UNC 共享目录如 `\\fileserver\AutoLabel\updates`）以及 `Disabled`（关闭/纯离线）。
+  - 配置保存于 `%LocalAppData%\AutoLabel\config.json` 的可选 `update` 节点（不写入 `.albl` 模板），向下兼容旧版配置文件；离线或断网时静默记录脱敏日志至 `%LocalAppData%\AutoLabel\logs\updater-YYYYMMDD.log`，绝不阻断设计与打印。
+- **单一版本源与打包发布**：
+  - 版本单一真相为 `Directory.Build.props` 中的 `VersionPrefix`（四段格式 `Major.Schema.Patch1.Patch2`）；Velopack 打包自动将末位为 `0` 的四段版本映射为三段 SemVer（如 `0.14.0.0` → `0.14.0`）。
+  - **GitHub 自动发布**：修改 `VersionPrefix` 并推送匹配标签（如 `0.14.0.0`，不带 `v` 前缀）后，`.github/workflows/release.yml` 自动构建 `AutoLabel.Desktop`（含 `AutoLabel.Mcp.exe`、`AutoLabel.ShellExt.dll`、`AutoLabelTemplate.ico`）Velopack 安装包（`AutoLabelApp-win-Setup.exe`，安装于 `%LocalAppData%\AutoLabelApp`，与用户数据目录 `%LocalAppData%\AutoLabel` 物理隔离，避免首次安装误判已安装及卸载误删配置/日志）与增量包、独立 `AutoLabel.Sdk-<ver>.zip` 及 `SHA256SUMS.txt` 并发布至 GitHub Releases。
+  - **内网离线打包与分发**：在预缓存依赖的构建机上运行 `pwsh -File scripts/Publish-VelopackRelease.ps1 -Offline -IncludeSdk` 生成更新包目录，将其中的 `releases.win.json`、`RELEASES`、`*.nupkg` 与 `AutoLabelApp-win-Setup.exe` 拷贝至内网 HTTP 目录或局域网共享文件夹即可。
+- **`AutoLabel.ShellExt.dll` 升级重注册**：安装与增量升级完成后 Velopack 生命周期钩子自动调用 `WindowsShellAssociationService.RegisterCurrentUser()` 将 `HKCU` 关联指向新版本目录；卸载前自动调用 `UnregisterCurrentUser()` 清理注册表。
+- **SDK 零依赖红线**：`AutoLabel.Sdk` 不引入 Velopack 或任何 UI/网络更新组件，继续保持 `net472`（x86/x64）与 `net10.0` 无 UI 兼容，随 Release 附件按需手动升级。
+- **待验证范围**：真实 GitHub Actions 打 Tag 云端发布、Windows 10/11 实机 `Setup.exe` 安装 → 增量升级 → 资源管理器 `.albl` 缩略图关联与卸载清理（`TC-UPD-06`/`TC-UPD-08`）待补验。
+
+## 9. 多语言部署与命令行静默预置（T2.33 草稿，待实机安装补验）
+
+- **内置离线三语资源**：简体中文（`zh-CN`）、英文（`en-US`）、越南语（`vi-VN`）全部随安装包离线内置，无需联网下载语言包。
+- **安装首次启动与静默预置**：安装完成后首次启动自动弹出语言选择框（`UI-14`）；产线批量部署或快捷方式启动可通过命令行参数 `--lang zh-CN`、`--lang en-US` 或 `--lang vi-VN`（也支持 `--lang=en-US`）静默写入 `%LocalAppData%\AutoLabel\config.json` 的 `uiLanguage` 字段并跳过首次弹窗。
+- **配置与模板隔离**：界面语言仅保存于本机 `config.json`，不写入 `.albl` 模板文件，多语言工位可无缝共用同一份产线 `.albl` 模板与全局数据源。
+- **待验证范围**：Windows 10/11 实机 `Setup.exe` 安装后首次运行语言选择弹窗及多档 DPI 英文/越南语排版（`TC-I18N-08`）待实机补验。

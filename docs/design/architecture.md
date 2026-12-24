@@ -197,6 +197,7 @@ public interface IPrintBackend
 ```
 - **锁内流水号规则确认契约**：`PrintExecutionPlan.ManualSerialStarts` 仅表示调用方传入的起始号，不得视为对规则变更的人工确认；当锁内重载的模板与进度需要人工核实（前缀/后缀变更、位数缩短或待确认标记）时，须同时提供与锁内当前规则（`Prefix`/`Suffix`/`DigitLength`）及进度状态（`LastUsedNumber`、规则快照与待确认标记）完全匹配的 `PrintExecutionPlan.SerialRuleConfirmations`；在途进度或规则变动后旧确认自动失效并触发 `SERIAL_CONFIRMATION_REQUIRED`（失败前不写进度、不提交队列）。`SdkFixedSerial` 仍按 `REQ-SDK-03` 沿用当前值、不递增不写回。
 - **共享页面几何与设备不可打印区评估层（`PageLayoutGeometry`，T2.5-P2 P2/P3）**：在 `AutoLabel.Core.Models` 提供无 UI 依赖的 `PageLayoutGeometry`，统一封装毫米到设备像素转换、旋转后有效四边距（`0°` 与顺时针 `90°`）、含末行/末列防 1px 裁切兜底的整页纸张与有效标签网格尺寸、8 种打印顺序槽位在整页纸张中的毫米矩形及基于 `PrinterMediaInfo` 的可靠不可打印区风险评估；由 `SkiaLabelRenderer`、Windows GDI、Zebra ZPL、TSC TSPL、`AutoLabel.Sdk` 与桌面预览（`UI-03`/`UI-05`）共同复用，各打印后端仅叠加自身设备原点与指令语义，杜绝重复旋转或边距叠加。
+- **打印通道透传与分层核对（`PrintChannelKind`，T2.32）**：`AutoLabel.Core.Validation.PrinterMediaInfo` 新增向后兼容枚举属性 `PrintChannel`（默认 `PrintChannelKind.WindowsDriver`，兼容 `net472` 与 `.NET 10` 旧调用方）；`AutoRoutingPrintBackend.QueryPrinterMedia` 复用与 `SubmitAsync` 完全一致的 `ResolveRoute`（含配置覆盖与虚拟/文件端口安全排除）回填预计路由通道，`ZebraZplPrintBackend` / `TsplPrintBackend` 直接查询分别标记 `ZplRaw` / `TsplRaw`。桌面端 `PageSetupService` 按预计通道分层核对（预计 TSPL/ZPL 原生直发显示正常绿灯并说明零写入安全回退至 Windows 驱动时可能使用驱动纸张；GDI 按总纸张尺寸区分匹配、大纸容小标中性信息、模板超出裁切风险与不可读取），不改变 RAW 零写入安全回退与防重打规则。
 
 ---
 
@@ -344,3 +345,25 @@ Desktop 系统保存对话框和 MCP 双通道调用 Core 导出服务；服务�
 - **模型、校验与 Schema v12 按需升版（`AutoLabel.Core`）**：`BarcodeSymbology` 追加 `Gs1QrCode(12)`、`Aztec(13)`、`Interleaved2Of5(14)`、`Code93(15)`、`Codabar(16)`、`Msi(17)`、`Plessey(18)`，共支持 19 种码制；`Is2DSymbology` 纳入 `Gs1QrCode` 与 `Aztec`。新增缺省省略序列化的可选属性 `AztecErrorCorrectionPercent`（默认 23，5..95）、`AztecLayers`（`null`=自动，`-4..-1` 紧凑、`1..32` 标准）、`CodabarStartChar`/`CodabarStopChar`（默认 `'A'`，允许 `A-D`）、`ItfIncludeCheckDigit`（默认 `false`）。`TemplateManifest.ExtendedBarcodesSchemaVersion = 12`、`MaxSupportedSchemaVersion = 12`，`Directory.Build.props` 升至 `0.12.0.0`；仅使用新码制或新属性时按需升 v12，旧 v1～v11 零漂移，v13+ fail-closed。
 - **编码、1bpp 渲染与通道回退（`AutoLabel.Rendering` / `AutoLabel.Printing`）**：复用现有 `ZXing.Net 0.16.9`（零新增第三方包），`ZXingBarcodeEncoder` 补齐 7 种码制编码、非法字符/长度/参数预校验与 UK Plessey 5x 网格归一化为 1X 模块矩阵；`Interleaved2Of5` 复用双宽条渲染与 `WideToNarrowRatio (2.0..3.0)`；`Gs1QrCode` 启用 `GS1_FORMAT` 与 GS1 括号 HRI；`BarcodeHriFormatter` 同步分段 HRI；ZPL/TSPL 原生通道无法完全等效时按 ADR-0004 统一整对象 1bpp 光栅回退。
 - **桌面 UI、MCP、AI 与迁移兼容**：沿用 `UI-08` BarTender 2016 属性窗风格（用户授权跳过 Stitch 新稿），`ElementPropertyService.SymbologyOptions` 扩充至 19 项，`ElementPropertiesDialog` 增量展示 Aztec / Interleaved 2-of-5 / Codabar 专属面板并复用 QR 面板承接 GS1 QR；`McpToolSchemas`、`LabelSchemaBuilder`、`TemplateEditingHelper`、`ReferenceImageBarcodeScanner`、`BtwXmlMigrationAnalyzer` 与 `NativeBarTenderBtwWriter`（`Gs1QrCode` 按原生 QR 导出并告警，其余 6 种明确跳过告警不产出损坏 `.btw`）全链路同步。
+
+
+## T4.5 桌面端自动更新与发布流水线架构（2026-12-23）
+
+- **依赖边界**：仅 `AutoLabel.Desktop` 引入 `Velopack`（MIT 协议）；`AutoLabel.Core` 仅保存无依赖的纯 POCO 配置模型（`AppUpdateConfig`、`AppUpdateSourceMode`）及配置读写兼容逻辑；`AutoLabel.Sdk`、`AutoLabel.Rendering`、`AutoLabel.Printing`、`AutoLabel.Mcp`、`AutoLabel.Ai` 零更新依赖。
+- **启动入口与生命周期**：`AutoLabel.Desktop` 采用显式 `Program.Main` 入口，在 WPF `App` 启动前运行 `VelopackApp.Build()`，挂接 `OnAfterInstallFastCallback` / `OnAfterUpdateFastCallback`（调用 `WindowsShellAssociationService.RegisterCurrentUser()`）与 `OnBeforeUninstallFastCallback`（调用 `WindowsShellAssociationService.UnregisterCurrentUser()`），确保版本目录切换后资源管理器缩略图扩展 `AutoLabel.ShellExt.dll` 正确指向新目录，避免旧目录被 `explorer.exe` 占用导致覆盖失败。
+- **四态更新源解析与离线降级**：`AppUpdateService` 将配置映射为 Velopack `IUpdateSource`（`GithubSource`、`SimpleWebSource`、`SimpleFileSource` 或 `Disabled`），在发起网络/目录访问前先校验协议与路径合法性；非 Velopack 安装态（`!UpdateManager.IsInstalled`）明确识别为非安装版，不抛未处理异常；网络/IO 失败统一脱敏记录日志，不阻断启动、设计与打印。
+- **版本映射与发布流水线**：`Directory.Build.props` 的四段 `VersionPrefix`（如 `0.14.0.0`）作为软件与 SDK 单一真相；Velopack 遵循 SemVer 3 段主版本规范时，发布脚本与工作流按明确规则映射（四段末位为 `0` 时映射为 `Major.Schema.Patch1`，非 `0` 时映射为 `Major.Schema.Patch1-r.<Patch2>` 或等价严格单调递增 SemVer，以实际 `vpk pack` 验证结果为准）并在发布说明中保留完整四段版本与 `SHA256SUMS.txt`。
+- **重启保护**：点击「立即重启并更新」前在主窗口执行统一守卫（存在未保存模板或打印任务进行中时阻断重启并给出温和引导），绝不静默强杀或自动重启。
+
+## T2.33 桌面端多语言架构（简体中文 / 英文 / 越南语，方案 A，2026-12-23）
+
+- **核心层本地化与配置兼容（`AutoLabel.Core`）**：
+  - `LocalAppConfig` 新增可选 `UiLanguage` 字段（`zh-CN` / `en-US` / `vi-VN`，仅保存于本机 `%LocalAppData%\AutoLabel\config.json`，不写入 `.albl` 模板，不触发 Schema 升版）；缺失或非法语言码容错归一为 `null` 并默认回退 `zh-CN`。
+  - `CoreLocalization` 提供零第三方依赖的语言码归一化、文化信息同步与全量 25 个 `AutoLabelErrorCode` 三语标题/消息脱敏映射，保持 `AutoLabelErrorCode` 枚举与 `AutoLabel.Sdk`（`net472` x86/x64 与 `net10.0`）公开契约完全不变。
+- **桌面端动态热切换与离线资源（`AutoLabel.Desktop`）**：
+  - 内置 `Resources/Strings.zh-CN.xaml`、`Strings.en-US.xaml`、`Strings.vi-VN.xaml` 三套离线 UTF-8 `ResourceDictionary`（无外网依赖）；`LocalizationService` 负责热替换 `Application.Current.Resources.MergedDictionaries`（并在无 `Application.Current` 的无头测试环境下通过 `AttachWindow(Window)` 自动挂载和热替换），同步 `CoreLocalization.CurrentLanguage`、`CultureInfo.CurrentUICulture` 并广播 `LanguageChanged` 事件刷新窗口标题、模式标签与状态栏，实现**零重启即时切换**。
+  - 主窗口及全部 14 个弹窗字体回退链调整为 `"Segoe UI, Microsoft YaHei UI"`，确保越南语拉丁扩展重音字符与简体中文混排清晰无缺字。
+  - `ValidationAlertService` 在非中文模式下通过 `CoreLocalization` 对全部前置校验拦截卡片做三语本地化包装，`zh-CN` 下保持原有精确中文消息零变更。
+- **安装首次运行语言选择与帮助菜单入口**：
+  - `Program.Main` 在 `VelopackApp.Build()` 中接入 `.OnFirstRun(...)` 标记安装首次运行；`App.OnStartup` 结合 `ShellCommandLineService` 的 `--lang zh-CN|en-US|vi-VN` 参数与本地 `UiLanguage` 配置判定是否弹出 `UI-14` `LanguageSelectionDialog`（首次弹窗期间临时切换 `ShutdownMode.OnExplicitShutdown` 防止关闭弹窗误退出进程）。
+  - 主窗体顶栏「帮助 ▾」菜单内新增 `LanguageMenuBtn`（「语言 / Language / Ngôn ngữ...」），打开 `UI-14` 支持实时预览、确认持久化与取消自动回滚。

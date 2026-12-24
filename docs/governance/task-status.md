@@ -1115,3 +1115,29 @@ T2.5-P2 P1 由 Gemini 4 Neon Medium 开发 `t3-thread://v2/0869c7e8-7143-46f6-bd
 - **方案与授权**：L3 复杂；用户于 `2026-12-23` 确认推荐方案并选定选项 **A**（100% 不透明原样显示画布外内容，仅靠白纸与阴影区分可打印区）；不新增或重构页面，跳过 Stitch。
 - **验证与复核**：`AutoLabel.Rendering.Tests`（Release）**139/139**、`AutoLabel.Desktop.Tests`（Release）**277/277** 全部通过；因 `2026-12-23 09:20` Codex 6.1 Terra 明确返回额度上限（`usage limit` 至 `11:24 AM`），按既定规则降级至 **Gemini 4 Carbon（Medium）** 执行 R1（4 阻断 3 建议全整改）、R2（2 阻断 1 建议全整改）与 R3 终审 **通过**（`t2-31-review-carbon-r3`）。
 - **交接四要素**：① 做到哪一步：渲染外扩与单格裁切、ZPL 越界回退、桌面画布外显示与全套鼠标交互、全量自动化回归、Carbon R3 终审通过及文档状态三件套回写完成；② 证据在哪：[exec-2026-12-23-t2-31.md](../testing/executions/exec-2026-12-23-t2-31.md)；③ 下一步唯一动作：关闭旧运行的 Debug 进程并重新启动编译后的 `AutoLabel.Desktop`，在 Win10/11 多档 DPI 实窗补验 `TC-UI-65` 与独立整体 `TC-E2E-01/02`；④ 阻塞与恢复条件：无自动化阻塞，实窗手测待补验。
+
+### 2026-12-23｜T4.2 补充：修复 TSC 打印机 TSPL RAW 通道不自动到撕纸位置（待验证 → 待验证，对齐 Zebra 传感器保留策略）
+- **变化原因**：响应用户反馈「TSC 的打印机不会自动到撕纸位置，zebra 没这个问题」并经用户确认参照 Zebra 策略修改（L1 轻量缺陷修复，单模块 `AutoLabel.Printing`）：`TsplCommandGenerator.GenerateFullFidelityJob` 原逻辑在单行默认 `RowGapMm == 0`（或多行无覆盖）时会主动下发 `GAP 0 mm, 0 mm`，强制将 TSC 打印机覆盖为连续纸模式并关闭间隙传感器，且未下发 `SET TEAR ON`。修改后：① 仅在显式配置 `gapMmOverride`（含 `0` 表示显式连续纸）或单行模板显式设置 `RowGapMm > 0` 时下发 `GAP`；否则省略 `GAP`，保留打印机自身校准的间隙/黑标传感器（与 `ZplCommandGenerator` 不发 `^MN`/`^LL` 一致）；② 指令头统一补发 `SET TEAR ON`，确保打印完成后自动进纸到撕纸位置。
+- **影响范围**：`src/AutoLabel.Printing/Backends/TsplCommandGenerator.cs`、`tests/AutoLabel.Rendering.Tests/TsplAndPrinterProfileTests.cs`、`tests/AutoLabel.Rendering.Tests/PageLayoutP2PipelineAndMigrationTests.cs`；同步 `docs/testing/test-cases.md`（`TC-HW-04f`）及治理三件套。
+- **案例与结果**：`AutoLabel.Rendering.Tests` **139/139 通过**；`AutoLabel.Sdk.Net472Tests` **x64 / x86 均全量通过**（25/25 + TC-LYR-08 / TC-MIG-06 / TC-GDS-12 / TC-BC-24）；TSC 物理机实打撕纸位用户实测通过。
+- **未完成项**：本缺陷项已通过实机验证；T4.2 其余尺测对齐与连打速度项待后续统一补验。
+
+
+## 2026-12-23 — T2.32 按预计打印通道分层核对驱动纸张状态（L3 复杂，方案 A，Terra R5/R6 终审通过，待实窗与实机补验）
+
+- **变化原因与确认依据**：用户反馈 TSC MF3400（300 dpi，默认驱动纸张 104.1×152.4 mm）在 80×50 mm 模板下仍弹出黄色「驱动纸张与模板整排不一致」警告而实际可直接打印；经第一性原理分析并由用户确认 **方案 A**（`AutoLabel.Core` 透传打印通道枚举、`AutoLabel.Printing` 查询侧复用提交路由、`AutoLabel.Desktop` 按预计打印通道分层判定并统一页面设置/打印弹窗/主界面状态栏三处 UI）。
+- **分工与复核闭环**：
+  - 拆解：**Codex 6.1 Terra (Medium)**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3Aeb43c932-6fb6-42ae-8260-8ee464265211%3Adelegate-task%3At2-32-decompose-terra-01`）；
+  - 实现与整改：**Gemini 4 Neon (Medium)**（主线实施，同步 `UI-03` Stitch 原图 `screens/5fbec08d58d14ee8ae34b726b28a6480`）；
+  - 独立复核：**Codex 6.1 Terra (Medium)** 经 R1～R6 逐轮闭环（R1-01 补充预计通道与 RAW 零写入安全回退说明、R1-02 重构为逐维自适应精度 + `.NET 10` 最短精确往返格式 `"R"`、R5 独立确认构建 0/0 与受影响 58/58 + 3/3 全通过、R6 终审确认四份文档措辞与 Token 统计表收口，最终结论 **通过**）。
+- **验证与未完成项**：`Core.Tests` **152/152**、`Rendering.Tests` **142/142**、`Desktop.Tests` **281/281**、`Sdk.Net472Tests`（`win-x64` & `win-x86`）各 **25/25 + 4 项专项** 通过，证据见 [exec-2026-12-23-t2-32.md](../testing/executions/exec-2026-12-23-t2-32.md)。Windows 10/11 多档 DPI 实窗 `TC-UI-66`、TSC MF3400/Zebra/GDI 物理机实打及独立整体 `TC-E2E-01/02` 待补验。
+
+
+## 2026-12-23 — T4.5 桌面端自动更新与发布流水线（Velopack 方案 A，L3 复杂，Terra R3 终审通过，待云端发布与实机补验）
+
+- **变化原因与确认依据**：响应用户需求为 `AutoLabel.Desktop` 建立从 Git 自动更新能力，经方案评审并由用户明确确认 **方案 A**（GitHub Actions + Velopack，支持 GitHub Releases / 内网 HTTP / 局域网共享目录 / 关闭四态；启动默认后台静默检查，发现新版本仅温和提示不强制重启；授权跳过 Stitch 出图并沿用现行工业冷灰设计系统；在当前工作区保护既有 `T2.32` 未提交改动）。
+- **分工与复核闭环**：
+  - 拆解：**Codex 6.1 Terra (Medium)**（`t3-thread://v2/0869c7e8-7143-46f6-bd2a-c80a0c5d20a0/thread:delegated-task:command%3Amcp%3A8876fc34-23ef-4d4c-bfce-b44e2ebc11c2%3Adelegate-task%3At4-5-plan-terra-01`）；
+  - 实现与整改：**Gemini 4 Neon (Medium)**（主线实施）；
+  - 独立复核：**Codex 6.1 Terra (Medium)** 经 R1～R3 逐轮闭环（R1 提出 4 项阻断：CI 退出码检查、ShellExt 缺失 fail-closed、移除 `VersionOverride` 锁定单一版本源、诊断日志 5 MB 轮转与 14 天清理；R2 查出 `dotnet tool install` 漏检退出码并明确历史差分与当前脚本边界；R3 终审结论 **通过**，0 阻断）。
+- **验证与未完成项**：`Core.Tests` **152/152**、`AutoUpdateServiceAndUiTests` **7/7** + `IndustrialCoolGrayThemeTests`（含新弹窗 Scheme A 配色校验）全通过、`Sdk.Net472Tests`（x64 & x86）双位数全通过（确认 `AutoLabel.Sdk` 零更新依赖）、本地离线打包脚本 `Publish-VelopackRelease.ps1 -Offline -IncludeSdk` 通过，证据见 [exec-2026-12-23-t4-5.md](../testing/executions/exec-2026-12-23-t4-5.md)。正式双版本增量包生成、GitHub Actions 云端发布、Win10/11 实机安装升级卸载及 `TC-E2E-01/02` 待补验。

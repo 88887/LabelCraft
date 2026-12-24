@@ -65,3 +65,6 @@
 - **19 种支持码制**：在原有 12 种基线码制基础上新增 7 种 `ZXing.Net` 开箱码制：`Gs1QrCode`、`Aztec`、`Interleaved2Of5`、`Code93`、`Codabar`、`Msi`、`Plessey`；SDK 无 UI 进程内在 `.NET Framework 4.7.2`（x86 与 x64）及 `.NET 10` 下均可直接渲染与预览。
 - **兼容与按需升版**：仅当模板使用上述 7 种新码制或新增专属属性（`AztecErrorCorrectionPercent` / `AztecLayers` / `CodabarStartChar` / `CodabarStopChar` / `ItfIncludeCheckDigit`）时，保存按需升至 **Schema v12**（软件版本 `0.12.0.0`）；既有 v1～v11 模板零漂移，v13+ 模板 fail-closed 返回 `TemplateVersionUnsupported`。
 - **待验证范围**：物理热敏打印机实打与实体扫码枪逐码实测待现场补验，正式交付前须完成实机验证。
+
+### T2.32 打印通道字段增量（向后兼容，草稿待实机补验）
+- `AutoLabel.Core.Validation.PrinterMediaInfo` 新增公开枚举属性 `PrintChannel`（类型 `PrintChannelKind`：`WindowsDriver = 0` / `ZplRaw = 1` / `TsplRaw = 2`），默认值为 `WindowsDriver`，完全向后兼容 `.NET Framework 4.7.2`（x86/x64）与 `.NET 10` 既有调用方，不改变既有打印提交或 RAW 零写入安全回退行为。
