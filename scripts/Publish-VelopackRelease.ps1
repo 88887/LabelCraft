@@ -34,30 +34,14 @@ if ([string]::IsNullOrWhiteSpace($versionPrefix)) {
     throw "无法从 Directory.Build.props 读取 VersionPrefix。"
 }
 
-$effectiveFourPartVersion = $versionPrefix
+$effectiveVersion = $versionPrefix
 
-if ($effectiveFourPartVersion -notmatch '^\d+\.\d+\.\d+(\.\d+)?$') {
-    throw "版本号格式无效：$effectiveFourPartVersion（须为 Major.Schema.Patch1.Patch2 或三段版本号）。"
+if ($effectiveVersion -notmatch '^\d+\.\d+\.\d+$') {
+    throw "Directory.Build.props VersionPrefix '$effectiveVersion' 必须为三段 SemVer 版本号（Major.Schema.Patch，例如 0.14.0）。"
 }
 
-function ConvertTo-VelopackSemVer([string]$rawVersion) {
-    $parts = $rawVersion.Split('.')
-    if ($parts.Length -eq 3) {
-        return $rawVersion
-    }
-    if ($parts.Length -eq 4) {
-        if ([int]$parts[3] -eq 0) {
-            return "$($parts[0]).$($parts[1]).$($parts[2])"
-        }
-        # Velopack 要求严格单调递增的 SemVer 3 段主版本；末位非 0 时保留前 3 段并报错提示改用 Patch1 递增或显式 SemVer。
-        throw "四段版本号 '$rawVersion' 末位非 0，Velopack SemVer 不支持 4 段主版本。请将 Patch1 递增（例如 $($parts[0]).$($parts[1]).$([int]$parts[2] + 1).0）以保证严格单调升级顺序。"
-    }
-    throw "不支持的版本号格式：$rawVersion"
-}
-
-$velopackVersion = ConvertTo-VelopackSemVer $effectiveFourPartVersion
+$velopackVersion = $effectiveVersion
 Write-Host "[LabelCraft Release] Directory.Build.props VersionPrefix = $versionPrefix"
-Write-Host "[LabelCraft Release] Effective Version = $effectiveFourPartVersion -> Velopack SemVer = $velopackVersion"
 
 $vpkCmd = Get-Command vpk -ErrorAction SilentlyContinue
 if (-not $vpkCmd) {
@@ -93,7 +77,7 @@ $publishArgs = @(
     "-r", $Runtime,
     "--self-contained", $selfContainedArg,
     "-o", $stageDir,
-    "-p:VersionPrefix=$effectiveFourPartVersion",
+    "-p:VersionPrefix=$effectiveVersion",
     "-p:DebugType=None",
     "-p:DebugSymbols=false"
 ) + $restoreArgs
@@ -111,7 +95,7 @@ $mcpPublishArgs = @(
     "-r", $Runtime,
     "--self-contained", $selfContainedArg,
     "-o", $mcpStageDir,
-    "-p:VersionPrefix=$effectiveFourPartVersion",
+    "-p:VersionPrefix=$effectiveVersion",
     "-p:DebugType=None",
     "-p:DebugSymbols=false"
 ) + $restoreArgs
@@ -189,7 +173,7 @@ if ($IncludeSdk) {
             "-c", $Configuration,
             "-f", $tfm,
             "-o", $tfmOut,
-            "-p:VersionPrefix=$effectiveFourPartVersion"
+            "-p:VersionPrefix=$effectiveVersion"
         ) + $restoreArgs
         & dotnet @sdkArgs
         if ($LASTEXITCODE -ne 0) {
@@ -204,7 +188,7 @@ if ($IncludeSdk) {
         }
     }
 
-    $sdkZipPath = Join-Path $resolvedOutputDir "LabelCraft.Sdk-$effectiveFourPartVersion.zip"
+    $sdkZipPath = Join-Path $resolvedOutputDir "LabelCraft.Sdk-$effectiveVersion.zip"
     if (Test-Path $sdkZipPath) { Remove-Item -Path $sdkZipPath -Force }
     Compress-Archive -Path (Join-Path $sdkStageDir "*") -DestinationPath $sdkZipPath -Force
     Remove-Item -Path $sdkStageDir -Recurse -Force

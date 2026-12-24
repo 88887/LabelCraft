@@ -42,19 +42,20 @@ namespace LabelCraft.Core.Tests
             Assert.Equal(TemplateManifest.TypographyV14SchemaVersion, TemplateManifest.MaxSupportedSchemaVersion);
             Assert.Equal(new Version(0, TemplateManifest.MaxSupportedSchemaVersion, 0, 0), asmVer);
 
-            var expectedVer = $"0.{TemplateManifest.MaxSupportedSchemaVersion}.0.0";
+            var expectedDisplayVer = $"0.{TemplateManifest.MaxSupportedSchemaVersion}.0";
+            var expectedPeVer = $"0.{TemplateManifest.MaxSupportedSchemaVersion}.0.0";
             var fileVer = coreAsm.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version;
-            Assert.Equal(expectedVer, fileVer);
+            Assert.Equal(expectedPeVer, fileVer);
 
             var snapshot = AppVersionInfo.GetSnapshot(coreAsm);
-            Assert.Equal(expectedVer, snapshot.DisplayVersion);
-            Assert.Equal(expectedVer, snapshot.ShortTag);
+            Assert.Equal(expectedDisplayVer, snapshot.DisplayVersion);
+            Assert.Equal(expectedDisplayVer, snapshot.ShortTag);
             Assert.False(snapshot.ShortTag.StartsWith("v", StringComparison.OrdinalIgnoreCase));
-            Assert.Equal(expectedVer, snapshot.FileVersion);
-            Assert.Equal(expectedVer, snapshot.AssemblyVersion);
+            Assert.Equal(expectedPeVer, snapshot.FileVersion);
+            Assert.Equal(expectedPeVer, snapshot.AssemblyVersion);
             Assert.Equal(TemplateManifest.MaxSupportedSchemaVersion, snapshot.TemplateSchemaVersion);
-            Assert.Contains($"LabelCraft {expectedVer}", snapshot.ToClipboardSummary());
-            Assert.DoesNotContain($": v{expectedVer}", snapshot.ToClipboardSummary());
+            Assert.Contains($"LabelCraft {expectedDisplayVer}", snapshot.ToClipboardSummary());
+            Assert.DoesNotContain($": v{expectedDisplayVer}", snapshot.ToClipboardSummary());
         }
 
         [Fact]

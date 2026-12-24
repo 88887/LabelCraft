@@ -44,28 +44,18 @@ jobs:
         run: |
           [xml]$props = Get-Content -Path "Directory.Build.props" -Raw -Encoding UTF8
           $versionPrefix = ($props.Project.PropertyGroup.VersionPrefix | Select-Object -First 1).Trim()
-          if ([string]::IsNullOrWhiteSpace($versionPrefix)) {
-            throw "Directory.Build.props 缺少 VersionPrefix。"
+          if ($versionPrefix -notmatch '^\d+\.\d+\.\d+$') {
+            throw "Directory.Build.props VersionPrefix '$versionPrefix' 必须为三段 SemVer 版本号（Major.Schema.Patch，例如 0.14.0）。"
           }
-          echo "four_part=$versionPrefix" >> $env:GITHUB_OUTPUT
-
-          $parts = $versionPrefix.Split('.')
-          if ($parts.Length -eq 4 -and [int]$parts[3] -eq 0) {
-            $semver = "$($parts[0]).$($parts[1]).$($parts[2])"
-          } elseif ($parts.Length -eq 3) {
-            $semver = $versionPrefix
-          } else {
-            throw "VersionPrefix '$versionPrefix' 无法映射为严格单调的 Velopack SemVer（末位须为 0）。"
-          }
-          echo "semver=$semver" >> $env:GITHUB_OUTPUT
+          echo "semver=$versionPrefix" >> $env:GITHUB_OUTPUT
 
           if ($env:GITHUB_REF_TYPE -eq "tag") {
             $tag = $env:GITHUB_REF_NAME
-            if ($tag -ne "$versionPrefix" -and $tag -ne "$semver") {
-              throw "Git Tag '$tag' 与 Directory.Build.props VersionPrefix '$versionPrefix' 不一致（请使用不带 v 前缀的版本号，如 $versionPrefix）。"
+            if ($tag -ne $versionPrefix) {
+              throw "Git Tag '$tag' 与 Directory.Build.props VersionPrefix '$versionPrefix' 不一致（请使用不带 v 前缀的三段版本号，如 $versionPrefix）。"
             }
           }
-          Write-Host "Validated VersionPrefix=$versionPrefix (Velopack SemVer=$semver)"
+          Write-Host "Validated Version=$versionPrefix"
 
       - name: Build LabelCraft.ShellExt (x64 native COM DLL)
         shell: pwsh
@@ -125,10 +115,10 @@ jobs:
           $notesPath = "artifacts/release-notes.md"
           New-Item -ItemType Directory -Path "artifacts" -Force | Out-Null
           @"
-          ## LabelCraft ${{ steps.version.outputs.four_part }}
+          ## LabelCraft ${{ steps.version.outputs.semver }}
 
-          - 软件与 SDK 统一版本：`${{ steps.version.outputs.four_part }}`（Velopack 包版本：`${{ steps.version.outputs.semver }}`）
-          - 包含桌面端安装程序（`LabelCraftApp-win-Setup.exe`）、增量更新包（`*.nupkg`）、更新清单（`releases.win.json`）与独立 SDK 压缩包（`LabelCraft.Sdk-${{ steps.version.outputs.four_part }}.zip`）。
+          - 软件与 SDK 统一版本：`${{ steps.version.outputs.semver }}`
+          - 包含桌面端安装程序（`LabelCraftApp-win-Setup.exe`）、增量更新包（`*.nupkg`）、更新清单（`releases.win.json`）与独立 SDK 压缩包（`LabelCraft.Sdk-${{ steps.version.outputs.semver }}.zip`）。
           - 离线/内网部署可将本 Release 下的 `releases.win.json`、`RELEASES` 及 `*.nupkg` 拷贝至内网 HTTP 目录或局域网共享文件夹。
           "@ | Set-Content -Path $notesPath -Encoding UTF8
 
@@ -144,15 +134,15 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: labelcraft-release-${{ steps.version.outputs.four_part }}
+          name: labelcraft-release-${{ steps.version.outputs.semver }}
           path: artifacts/releases/*
 
       - name: Publish GitHub Release
         if: github.ref_type == 'tag' || inputs.publish_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || steps.version.outputs.four_part }}
-          name: LabelCraft ${{ steps.version.outputs.four_part }}
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || steps.version.outputs.semver }}
+          name: LabelCraft ${{ steps.version.outputs.semver }}
           body_path: artifacts/release-notes.md
           prerelease: ${{ inputs.prerelease == 'true' }}
           files: |

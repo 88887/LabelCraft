@@ -6,17 +6,17 @@
     <Deterministic>true</Deterministic>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
 
-    <!-- Single Source of Truth for LabelCraft Software & SDK Versioning (REQ-VER-01: Major.Schema.Patch1.Patch2) -->
+    <!-- Single Source of Truth for LabelCraft Software & SDK Versioning (REQ-VER-01: 3-part SemVer Major.Schema.Patch, e.g. 0.14.0 -> 0.14.1) -->
     <Company>LabelCraft</Company>
     <Product>LabelCraft</Product>
     <Copyright>Copyright © 2026 LabelCraft</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <VersionPrefix>0.14.0.0</VersionPrefix>
+    <VersionPrefix>0.14.0</VersionPrefix>
     <VersionSuffix></VersionSuffix>
     <Version Condition="'$(VersionSuffix)' == ''">$(VersionPrefix)</Version>
     <Version Condition="'$(VersionSuffix)' != ''">$(VersionPrefix)-$(VersionSuffix)</Version>
-    <AssemblyVersion>$(VersionPrefix)</AssemblyVersion>
-    <FileVersion>$(VersionPrefix)</FileVersion>
+    <AssemblyVersion>$(VersionPrefix).0</AssemblyVersion>
+    <FileVersion>$(VersionPrefix).0</FileVersion>
     <InformationalVersion>$(Version)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>

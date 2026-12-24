@@ -40,13 +40,14 @@ namespace LabelCraft.Core.Tests
             Assert.Equal(TemplateManifest.MaxSupportedSchemaVersion, asmVer!.Minor);
             Assert.Equal(new Version(0, TemplateManifest.MaxSupportedSchemaVersion, 0, 0), asmVer);
 
-            var expectedVerStr = $"0.{TemplateManifest.MaxSupportedSchemaVersion}.0.0";
+            var expectedDisplayVer = $"0.{TemplateManifest.MaxSupportedSchemaVersion}.0";
+            var expectedPeVer = $"0.{TemplateManifest.MaxSupportedSchemaVersion}.0.0";
             var fileVer = coreAsm.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version;
-            Assert.Equal(expectedVerStr, fileVer);
+            Assert.Equal(expectedPeVer, fileVer);
 
             var snap = AppVersionInfo.GetSnapshot(coreAsm);
-            Assert.Equal(expectedVerStr, snap.DisplayVersion);
-            Assert.Equal(expectedVerStr, snap.ShortTag);
+            Assert.Equal(expectedDisplayVer, snap.DisplayVersion);
+            Assert.Equal(expectedDisplayVer, snap.ShortTag);
             Assert.Equal(TemplateManifest.MaxSupportedSchemaVersion, snap.TemplateSchemaVersion);
 
             // Guard failure check when an injected mismatched minor version is compared
