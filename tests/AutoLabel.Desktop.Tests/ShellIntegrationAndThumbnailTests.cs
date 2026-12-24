@@ -610,6 +610,16 @@ namespace AutoLabel.Desktop.Tests
                     Assert.Equal("Apartment", inprocKey?.GetValue("ThreadingModel"));
                 }
 
+                // 若同目录存在独立模板文件图标 AutoLabelTemplate.ico，DefaultIcon 应优先指向独立文档图标以区分软件快捷方式
+                var fakeTemplateIcon = Path.Combine(Path.GetDirectoryName(fakeExe2)!, WindowsShellAssociationService.TemplateFileIconFileName);
+                File.WriteAllBytes(fakeTemplateIcon, new byte[] { 0, 0, 1, 0 });
+                var rWithIcon = WindowsShellAssociationService.RegisterCurrentUser(fakeExe2, shellExtDllPath: fakeDll, classesRootSubKey: classesRoot, notifyShell: false);
+                Assert.True(rWithIcon.Succeeded);
+                using (var iconKey2 = Registry.CurrentUser.OpenSubKey($@"{classesRoot}\{WindowsShellAssociationService.ProgId}\DefaultIcon"))
+                {
+                    Assert.Equal($"\"{fakeTemplateIcon}\",0", iconKey2?.GetValue(null));
+                }
+
                 // 取消关联后彻底清理本应用键（含 .albl 空键无 PerceivedType 残留，R2-01）
                 var u = WindowsShellAssociationService.UnregisterCurrentUser(classesRootSubKey: classesRoot, notifyShell: false);
                 Assert.True(u.Succeeded);

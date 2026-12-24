@@ -1,0 +1,165 @@
+name: Release AutoLabel (Velopack + SDK)
+
+on:
+  push:
+    tags:
+      - '[0-9]*.[0-9]*.[0-9]*'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: '是否发布到 GitHub Releases（false 为仅构建验证）'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+      prerelease:
+        description: '是否标记为预发布版本 (Prerelease)'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Validate version against Directory.Build.props
+        id: version
+        shell: pwsh
+        run: |
+          [xml]$props = Get-Content -Path "Directory.Build.props" -Raw -Encoding UTF8
+          $versionPrefix = ($props.Project.PropertyGroup.VersionPrefix | Select-Object -First 1).Trim()
+          if ([string]::IsNullOrWhiteSpace($versionPrefix)) {
+            throw "Directory.Build.props 缺少 VersionPrefix。"
+          }
+          echo "four_part=$versionPrefix" >> $env:GITHUB_OUTPUT
+
+          $parts = $versionPrefix.Split('.')
+          if ($parts.Length -eq 4 -and [int]$parts[3] -eq 0) {
+            $semver = "$($parts[0]).$($parts[1]).$($parts[2])"
+          } elseif ($parts.Length -eq 3) {
+            $semver = $versionPrefix
+          } else {
+            throw "VersionPrefix '$versionPrefix' 无法映射为严格单调的 Velopack SemVer（末位须为 0）。"
+          }
+          echo "semver=$semver" >> $env:GITHUB_OUTPUT
+
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $tag = $env:GITHUB_REF_NAME
+            if ($tag -ne "$versionPrefix" -and $tag -ne "$semver") {
+              throw "Git Tag '$tag' 与 Directory.Build.props VersionPrefix '$versionPrefix' 不一致（请使用不带 v 前缀的版本号，如 $versionPrefix）。"
+            }
+          }
+          Write-Host "Validated VersionPrefix=$versionPrefix (Velopack SemVer=$semver)"
+
+      - name: Build AutoLabel.ShellExt (x64 native COM DLL)
+        shell: pwsh
+        run: |
+          cmake -S src/AutoLabel.ShellExt -B src/AutoLabel.ShellExt/build -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build src/AutoLabel.ShellExt/build --config Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Restore solution
+        shell: pwsh
+        run: |
+          dotnet restore AutoLabel.sln
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run AutoLabel.Core.Tests
+        shell: pwsh
+        run: |
+          dotnet test tests/AutoLabel.Core.Tests/AutoLabel.Core.Tests.csproj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run AutoLabel.Rendering.Tests
+        shell: pwsh
+        run: |
+          dotnet test tests/AutoLabel.Rendering.Tests/AutoLabel.Rendering.Tests.csproj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run AutoLabel.Mcp.Tests
+        shell: pwsh
+        run: |
+          dotnet test tests/AutoLabel.Mcp.Tests/AutoLabel.Mcp.Tests.csproj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Run AutoLabel.Desktop.Tests
+        shell: pwsh
+        run: |
+          dotnet test tests/AutoLabel.Desktop.Tests/AutoLabel.Desktop.Tests.csproj -c Release --no-restore
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Install Velopack CLI (vpk)
+        shell: pwsh
+        run: |
+          dotnet tool install -g vpk --version 1.2.161
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          echo "$env:USERPROFILE\.dotnet\tools" >> $env:GITHUB_PATH
+
+      - name: Download previous GitHub Release for delta generation (best effort)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          New-Item -ItemType Directory -Path "artifacts/releases" -Force | Out-Null
+          vpk download github --repoUrl "https://github.com/${{ github.repository }}" --outputDir "artifacts/releases" --token "${{ secrets.GITHUB_TOKEN }}"
+
+      - name: Pack Velopack installer, delta updates, and SDK zip
+        shell: pwsh
+        run: |
+          $notesPath = "artifacts/release-notes.md"
+          New-Item -ItemType Directory -Path "artifacts" -Force | Out-Null
+          @"
+          ## AutoLabel ${{ steps.version.outputs.four_part }}
+
+          - 软件与 SDK 统一版本：`${{ steps.version.outputs.four_part }}`（Velopack 包版本：`${{ steps.version.outputs.semver }}`）
+          - 包含桌面端安装程序（`AutoLabelApp-win-Setup.exe`）、增量更新包（`*.nupkg`）、更新清单（`releases.win.json`）与独立 SDK 压缩包（`AutoLabel.Sdk-${{ steps.version.outputs.four_part }}.zip`）。
+          - 离线/内网部署可将本 Release 下的 `releases.win.json`、`RELEASES` 及 `*.nupkg` 拷贝至内网 HTTP 目录或局域网共享文件夹。
+          "@ | Set-Content -Path $notesPath -Encoding UTF8
+
+          pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/Publish-VelopackRelease.ps1 `
+            -OutputDir "artifacts/releases" `
+            -Configuration "Release" `
+            -Runtime "win-x64" `
+            -SelfContained:$true `
+            -IncludeSdk `
+            -ReleaseNotesPath $notesPath
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: autolabel-release-${{ steps.version.outputs.four_part }}
+          path: artifacts/releases/*
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag' || inputs.publish_release == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || steps.version.outputs.four_part }}
+          name: AutoLabel ${{ steps.version.outputs.four_part }}
+          body_path: artifacts/release-notes.md
+          prerelease: ${{ inputs.prerelease == 'true' }}
+          files: |
+            artifacts/releases/releases.win.json
+            artifacts/releases/RELEASES
+            artifacts/releases/assets.win.json
+            artifacts/releases/AutoLabelApp-win-Setup.exe
+            artifacts/releases/*.nupkg
+            artifacts/releases/AutoLabel.Sdk-*.zip
+            artifacts/releases/SHA256SUMS.txt

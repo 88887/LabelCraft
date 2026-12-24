@@ -34,6 +34,11 @@ SECTION 1: SUMMARY OF DIRECT AND TRANSITIVE RUNTIME COMPONENTS
    Project: https://github.com/dotnet/runtime
    Copyright: Copyright (c) .NET Foundation and Contributors / Microsoft Corporation. All rights reserved.
 
+5. Velopack (v1.2.161, Desktop-only; not referenced by AutoLabel.Sdk)
+   License: MIT
+   Project: https://github.com/velopack/velopack
+   Copyright: Copyright (c) Caelan Sayler and Velopack Contributors. All rights reserved.
+
 Note: Test-only packages (such as xunit.v3, xunit.analyzers, and Microsoft.Testing.Platform)
 are used solely during development and automated testing and are not distributed with
 AutoLabel binaries or SDK packages.

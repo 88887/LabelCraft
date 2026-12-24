@@ -26,6 +26,7 @@ namespace AutoLabel.Desktop.Services
         public const string ThumbnailProviderClsid = "{8B4F2C1E-7A3D-4E91-9C65-2F1A8D3E4B70}";
         public const string ThumbnailProviderDisplayName = "AutoLabel .albl Thumbnail Provider";
         public const string ShellExtDllFileName = "AutoLabel.ShellExt.dll";
+        public const string TemplateFileIconFileName = "AutoLabelTemplate.ico";
 
         private const uint SHCNE_ASSOCCHANGED = 0x08000000;
         private const uint SHCNF_IDLIST = 0x0000;
@@ -60,11 +61,27 @@ namespace AutoLabel.Desktop.Services
             return File.Exists(candidate) ? Path.GetFullPath(candidate) : null;
         }
 
+        public static string? ResolveDefaultTemplateIconPath(string? executablePath = null)
+        {
+            var baseDir = !string.IsNullOrWhiteSpace(executablePath)
+                ? Path.GetDirectoryName(Path.GetFullPath(executablePath))
+                : AppContext.BaseDirectory;
+
+            if (string.IsNullOrWhiteSpace(baseDir))
+            {
+                return null;
+            }
+
+            var candidate = Path.Combine(baseDir, TemplateFileIconFileName);
+            return File.Exists(candidate) ? Path.GetFullPath(candidate) : null;
+        }
+
         public static ShellAssociationResult RegisterCurrentUser(
             string? executablePath = null,
             string? shellExtDllPath = null,
             string classesRootSubKey = DefaultClassesRootSubKey,
-            bool notifyShell = true)
+            bool notifyShell = true,
+            string? templateIconPath = null)
         {
             if (string.IsNullOrWhiteSpace(classesRootSubKey))
             {
@@ -92,6 +109,13 @@ namespace AutoLabel.Desktop.Services
                 ? Path.GetFullPath(shellExtDllPath)
                 : ResolveDefaultShellExtDllPath(resolvedExe);
             var hasDll = !string.IsNullOrWhiteSpace(resolvedDll) && File.Exists(resolvedDll);
+
+            var resolvedIcon = !string.IsNullOrWhiteSpace(templateIconPath)
+                ? Path.GetFullPath(templateIconPath)
+                : ResolveDefaultTemplateIconPath(resolvedExe);
+            var defaultIconValue = !string.IsNullOrWhiteSpace(resolvedIcon) && File.Exists(resolvedIcon)
+                ? $"\"{resolvedIcon}\",0"
+                : $"\"{resolvedExe}\",0";
 
             try
             {
@@ -136,7 +160,7 @@ namespace AutoLabel.Desktop.Services
 
                     using (var iconKey = progKey.CreateSubKey("DefaultIcon", writable: true))
                     {
-                        iconKey.SetValue(null, $"\"{resolvedExe}\",0", RegistryValueKind.String);
+                        iconKey.SetValue(null, defaultIconValue, RegistryValueKind.String);
                     }
 
                     using (var cmdKey = progKey.CreateSubKey(@"shell\open\command", writable: true))
