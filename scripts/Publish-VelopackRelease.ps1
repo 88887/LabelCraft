@@ -1,9 +1,9 @@
 ﻿<#
 .SYNOPSIS
-    构建并打包 AutoLabel 桌面端 Velopack 安装/增量更新包（支持离线内网）及可选 SDK 交付包。
+    构建并打包 LabelCraft 桌面端 Velopack 安装/增量更新包（支持离线内网）及可选 SDK 交付包。
 .DESCRIPTION
     从 Directory.Build.props 读取唯一真相版本号（VersionPrefix，四段 Major.Schema.Patch1.Patch2），
-    发布 AutoLabel.Desktop、AutoLabel.Mcp 与 AutoLabel.ShellExt.dll，调用 Velopack (vpk) 生成
+    发布 LabelCraft.Desktop、LabelCraft.Mcp 与 LabelCraft.ShellExt.dll，调用 Velopack (vpk) 生成
     Setup 安装包、.nupkg 全量/增量更新包与 releases.win.json，并输出 SHA256SUMS.txt。
     产出的 Releases 目录可直接上传至 GitHub Releases、内网 HTTP 静态目录或局域网共享目录（UNC）。
 #>
@@ -56,8 +56,8 @@ function ConvertTo-VelopackSemVer([string]$rawVersion) {
 }
 
 $velopackVersion = ConvertTo-VelopackSemVer $effectiveFourPartVersion
-Write-Host "[AutoLabel Release] Directory.Build.props VersionPrefix = $versionPrefix"
-Write-Host "[AutoLabel Release] Effective Version = $effectiveFourPartVersion -> Velopack SemVer = $velopackVersion"
+Write-Host "[LabelCraft Release] Directory.Build.props VersionPrefix = $versionPrefix"
+Write-Host "[LabelCraft Release] Effective Version = $effectiveFourPartVersion -> Velopack SemVer = $velopackVersion"
 
 $vpkCmd = Get-Command vpk -ErrorAction SilentlyContinue
 if (-not $vpkCmd) {
@@ -79,14 +79,14 @@ New-Item -ItemType Directory -Path $resolvedOutputDir -Force | Out-Null
 $restoreArgs = @()
 if ($Offline) {
     $restoreArgs += "--no-restore"
-    Write-Host "[AutoLabel Release] 离线模式已启用（--no-restore），依赖须预先缓存于本机 NuGet 缓存。"
+    Write-Host "[LabelCraft Release] 离线模式已启用（--no-restore），依赖须预先缓存于本机 NuGet 缓存。"
 }
 
-$desktopProj = Join-Path $repoRoot "src\AutoLabel.Desktop\AutoLabel.Desktop.csproj"
-$mcpProj = Join-Path $repoRoot "src\AutoLabel.Mcp\AutoLabel.Mcp.csproj"
+$desktopProj = Join-Path $repoRoot "src\LabelCraft.Desktop\LabelCraft.Desktop.csproj"
+$mcpProj = Join-Path $repoRoot "src\LabelCraft.Mcp\LabelCraft.Mcp.csproj"
 $selfContainedArg = if ($SelfContained) { "true" } else { "false" }
 
-Write-Host "[AutoLabel Release] 发布 AutoLabel.Desktop ($Runtime, SelfContained=$selfContainedArg)..."
+Write-Host "[LabelCraft Release] 发布 LabelCraft.Desktop ($Runtime, SelfContained=$selfContainedArg)..."
 $publishArgs = @(
     "publish", $desktopProj,
     "-c", $Configuration,
@@ -99,10 +99,10 @@ $publishArgs = @(
 ) + $restoreArgs
 & dotnet @publishArgs
 if ($LASTEXITCODE -ne 0) {
-    throw "AutoLabel.Desktop 发布失败（退出码 $LASTEXITCODE）。"
+    throw "LabelCraft.Desktop 发布失败（退出码 $LASTEXITCODE）。"
 }
 
-Write-Host "[AutoLabel Release] 发布 AutoLabel.Mcp ($Runtime)..."
+Write-Host "[LabelCraft Release] 发布 LabelCraft.Mcp ($Runtime)..."
 $mcpStageDir = Join-Path $repoRoot "artifacts\velopack-mcp-stage-$velopackVersion"
 if (Test-Path $mcpStageDir) { Remove-Item -Path $mcpStageDir -Recurse -Force }
 $mcpPublishArgs = @(
@@ -117,9 +117,9 @@ $mcpPublishArgs = @(
 ) + $restoreArgs
 & dotnet @mcpPublishArgs
 if ($LASTEXITCODE -ne 0) {
-    throw "AutoLabel.Mcp 发布失败（退出码 $LASTEXITCODE）。"
+    throw "LabelCraft.Mcp 发布失败（退出码 $LASTEXITCODE）。"
 }
-foreach ($mcpFile in @("AutoLabel.Mcp.exe", "AutoLabel.Mcp.dll", "AutoLabel.Mcp.deps.json", "AutoLabel.Mcp.runtimeconfig.json")) {
+foreach ($mcpFile in @("LabelCraft.Mcp.exe", "LabelCraft.Mcp.dll", "LabelCraft.Mcp.deps.json", "LabelCraft.Mcp.runtimeconfig.json")) {
     $srcPath = Join-Path $mcpStageDir $mcpFile
     if (Test-Path $srcPath) {
         Copy-Item -Path $srcPath -Destination (Join-Path $stageDir $mcpFile) -Force
@@ -129,8 +129,8 @@ Remove-Item -Path $mcpStageDir -Recurse -Force
 
 # 强制附带原生 C++ COM 缩略图扩展（fail-closed：缺失则阻断发布，避免静默产出无法注册缩略图的安装包）
 $shellExtCandidates = @(
-    (Join-Path $repoRoot "src\AutoLabel.ShellExt\build\Release\AutoLabel.ShellExt.dll"),
-    (Join-Path $repoRoot "src\AutoLabel.ShellExt\build\AutoLabel.ShellExt.dll")
+    (Join-Path $repoRoot "src\LabelCraft.ShellExt\build\Release\LabelCraft.ShellExt.dll"),
+    (Join-Path $repoRoot "src\LabelCraft.ShellExt\build\LabelCraft.ShellExt.dll")
 )
 $shellExtSource = $null
 foreach ($candidate in $shellExtCandidates) {
@@ -140,24 +140,24 @@ foreach ($candidate in $shellExtCandidates) {
     }
 }
 if ([string]::IsNullOrWhiteSpace($shellExtSource)) {
-    throw "未找到原生缩略图扩展 AutoLabel.ShellExt.dll（请先构建 src\AutoLabel.ShellExt）。为避免安装包缺失缩略图关联，已中止打包。"
+    throw "未找到原生缩略图扩展 LabelCraft.ShellExt.dll（请先构建 src\LabelCraft.ShellExt）。为避免安装包缺失缩略图关联，已中止打包。"
 }
-$shellExtDest = Join-Path $stageDir "AutoLabel.ShellExt.dll"
+$shellExtDest = Join-Path $stageDir "LabelCraft.ShellExt.dll"
 Copy-Item -Path $shellExtSource -Destination $shellExtDest -Force
 if (-not (Test-Path $shellExtDest)) {
-    throw "复制 AutoLabel.ShellExt.dll 到发布暂存目录失败：$shellExtDest"
+    throw "复制 LabelCraft.ShellExt.dll 到发布暂存目录失败：$shellExtDest"
 }
-Write-Host "[AutoLabel Release] 已核验并纳入 AutoLabel.ShellExt.dll ($shellExtSource)"
+Write-Host "[LabelCraft Release] 已核验并纳入 LabelCraft.ShellExt.dll ($shellExtSource)"
 
-$iconPath = Join-Path $repoRoot "src\AutoLabel.Desktop\Assets\Brand\AutoLabel.ico"
+$iconPath = Join-Path $repoRoot "src\LabelCraft.Desktop\Assets\Brand\LabelCraft.ico"
 $vpkArgs = @(
     "pack",
-    "--packId", "AutoLabelApp",
-    "--packTitle", "AutoLabel",
-    "--packAuthors", "AutoLabel",
+    "--packId", "LabelCraftApp",
+    "--packTitle", "LabelCraft",
+    "--packAuthors", "LabelCraft",
     "--packVersion", $velopackVersion,
     "--packDir", $stageDir,
-    "--mainExe", "AutoLabel.Desktop.exe",
+    "--mainExe", "LabelCraft.Desktop.exe",
     "--outputDir", $resolvedOutputDir,
     "--runtime", $Runtime,
     "--channel", $Channel
@@ -169,15 +169,15 @@ if (-not [string]::IsNullOrWhiteSpace($ReleaseNotesPath) -and (Test-Path $Releas
     $vpkArgs += @("--releaseNotes", (Resolve-Path $ReleaseNotesPath).Path)
 }
 
-Write-Host "[AutoLabel Release] 调用 vpk pack 生成 Velopack 安装包与更新清单..."
+Write-Host "[LabelCraft Release] 调用 vpk pack 生成 Velopack 安装包与更新清单..."
 & vpk @vpkArgs
 if ($LASTEXITCODE -ne 0) {
     throw "vpk pack 失败（退出码 $LASTEXITCODE）。"
 }
 
 if ($IncludeSdk) {
-    Write-Host "[AutoLabel Release] 打包 AutoLabel.Sdk (net472 x86/x64 + net10.0)..."
-    $sdkProj = Join-Path $repoRoot "src\AutoLabel.Sdk\AutoLabel.Sdk.csproj"
+    Write-Host "[LabelCraft Release] 打包 LabelCraft.Sdk (net472 x86/x64 + net10.0)..."
+    $sdkProj = Join-Path $repoRoot "src\LabelCraft.Sdk\LabelCraft.Sdk.csproj"
     $sdkStageDir = Join-Path $repoRoot "artifacts\velopack-sdk-stage-$velopackVersion"
     if (Test-Path $sdkStageDir) { Remove-Item -Path $sdkStageDir -Recurse -Force }
     New-Item -ItemType Directory -Path $sdkStageDir -Force | Out-Null
@@ -193,7 +193,7 @@ if ($IncludeSdk) {
         ) + $restoreArgs
         & dotnet @sdkArgs
         if ($LASTEXITCODE -ne 0) {
-            throw "AutoLabel.Sdk ($tfm) 构建失败（退出码 $LASTEXITCODE）。"
+            throw "LabelCraft.Sdk ($tfm) 构建失败（退出码 $LASTEXITCODE）。"
         }
     }
 
@@ -204,11 +204,11 @@ if ($IncludeSdk) {
         }
     }
 
-    $sdkZipPath = Join-Path $resolvedOutputDir "AutoLabel.Sdk-$effectiveFourPartVersion.zip"
+    $sdkZipPath = Join-Path $resolvedOutputDir "LabelCraft.Sdk-$effectiveFourPartVersion.zip"
     if (Test-Path $sdkZipPath) { Remove-Item -Path $sdkZipPath -Force }
     Compress-Archive -Path (Join-Path $sdkStageDir "*") -DestinationPath $sdkZipPath -Force
     Remove-Item -Path $sdkStageDir -Recurse -Force
-    Write-Host "[AutoLabel Release] 已生成 SDK 交付包：$sdkZipPath"
+    Write-Host "[LabelCraft Release] 已生成 SDK 交付包：$sdkZipPath"
 }
 
 # 生成 SHA256SUMS.txt
@@ -222,8 +222,8 @@ $hashLines = Get-ChildItem -Path $resolvedOutputDir -File |
     }
 [System.IO.File]::WriteAllLines($shaPath, $hashLines, (New-Object System.Text.UTF8Encoding($false)))
 
-Write-Host "[AutoLabel Release] 打包完成！输出目录：$resolvedOutputDir"
-foreach ($requiredFile in @("releases.win.json", "AutoLabelApp-win-Setup.exe", "AutoLabelApp-$velopackVersion-full.nupkg", "SHA256SUMS.txt")) {
+Write-Host "[LabelCraft Release] 打包完成！输出目录：$resolvedOutputDir"
+foreach ($requiredFile in @("releases.win.json", "LabelCraftApp-win-Setup.exe", "LabelCraftApp-$velopackVersion-full.nupkg", "SHA256SUMS.txt")) {
     $requiredPath = Join-Path $resolvedOutputDir $requiredFile
     if (-not (Test-Path $requiredPath)) {
         throw "打包后产物核验失败，缺少必需文件：$requiredFile"

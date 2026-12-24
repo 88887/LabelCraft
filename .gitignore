@@ -27,11 +27,11 @@ project.lock.json
 project.fragment.lock.json
 artifacts/
 
-# AutoLabel local runtime / test evidence scratch
+# LabelCraft local runtime / test evidence scratch
 .run/
 *.albl.tmp
 *.log
-src/AutoLabel.ShellExt/build/
+src/LabelCraft.ShellExt/build/
 
 # Local BarTender proprietary sample templates and probe outputs (do not push)
 docs/reference/samples/

@@ -1,4 +1,4 @@
-name: Release AutoLabel (Velopack + SDK)
+name: Release LabelCraft (Velopack + SDK)
 
 on:
   push:
@@ -67,42 +67,42 @@ jobs:
           }
           Write-Host "Validated VersionPrefix=$versionPrefix (Velopack SemVer=$semver)"
 
-      - name: Build AutoLabel.ShellExt (x64 native COM DLL)
+      - name: Build LabelCraft.ShellExt (x64 native COM DLL)
         shell: pwsh
         run: |
-          cmake -S src/AutoLabel.ShellExt -B src/AutoLabel.ShellExt/build -A x64
+          cmake -S src/LabelCraft.ShellExt -B src/LabelCraft.ShellExt/build -A x64
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build src/AutoLabel.ShellExt/build --config Release
+          cmake --build src/LabelCraft.ShellExt/build --config Release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Restore solution
         shell: pwsh
         run: |
-          dotnet restore AutoLabel.sln
+          dotnet restore LabelCraft.sln
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run AutoLabel.Core.Tests
+      - name: Run LabelCraft.Core.Tests
         shell: pwsh
         run: |
-          dotnet test tests/AutoLabel.Core.Tests/AutoLabel.Core.Tests.csproj -c Release --no-restore
+          dotnet test tests/LabelCraft.Core.Tests/LabelCraft.Core.Tests.csproj -c Release --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run AutoLabel.Rendering.Tests
+      - name: Run LabelCraft.Rendering.Tests
         shell: pwsh
         run: |
-          dotnet test tests/AutoLabel.Rendering.Tests/AutoLabel.Rendering.Tests.csproj -c Release --no-restore
+          dotnet test tests/LabelCraft.Rendering.Tests/LabelCraft.Rendering.Tests.csproj -c Release --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run AutoLabel.Mcp.Tests
+      - name: Run LabelCraft.Mcp.Tests
         shell: pwsh
         run: |
-          dotnet test tests/AutoLabel.Mcp.Tests/AutoLabel.Mcp.Tests.csproj -c Release --no-restore
+          dotnet test tests/LabelCraft.Mcp.Tests/LabelCraft.Mcp.Tests.csproj -c Release --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Run AutoLabel.Desktop.Tests
+      - name: Run LabelCraft.Desktop.Tests
         shell: pwsh
         run: |
-          dotnet test tests/AutoLabel.Desktop.Tests/AutoLabel.Desktop.Tests.csproj -c Release --no-restore
+          dotnet test tests/LabelCraft.Desktop.Tests/LabelCraft.Desktop.Tests.csproj -c Release --no-restore
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install Velopack CLI (vpk)
@@ -125,10 +125,10 @@ jobs:
           $notesPath = "artifacts/release-notes.md"
           New-Item -ItemType Directory -Path "artifacts" -Force | Out-Null
           @"
-          ## AutoLabel ${{ steps.version.outputs.four_part }}
+          ## LabelCraft ${{ steps.version.outputs.four_part }}
 
           - 软件与 SDK 统一版本：`${{ steps.version.outputs.four_part }}`（Velopack 包版本：`${{ steps.version.outputs.semver }}`）
-          - 包含桌面端安装程序（`AutoLabelApp-win-Setup.exe`）、增量更新包（`*.nupkg`）、更新清单（`releases.win.json`）与独立 SDK 压缩包（`AutoLabel.Sdk-${{ steps.version.outputs.four_part }}.zip`）。
+          - 包含桌面端安装程序（`LabelCraftApp-win-Setup.exe`）、增量更新包（`*.nupkg`）、更新清单（`releases.win.json`）与独立 SDK 压缩包（`LabelCraft.Sdk-${{ steps.version.outputs.four_part }}.zip`）。
           - 离线/内网部署可将本 Release 下的 `releases.win.json`、`RELEASES` 及 `*.nupkg` 拷贝至内网 HTTP 目录或局域网共享文件夹。
           "@ | Set-Content -Path $notesPath -Encoding UTF8
 
@@ -144,7 +144,7 @@ jobs:
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: autolabel-release-${{ steps.version.outputs.four_part }}
+          name: labelcraft-release-${{ steps.version.outputs.four_part }}
           path: artifacts/releases/*
 
       - name: Publish GitHub Release
@@ -152,14 +152,14 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || steps.version.outputs.four_part }}
-          name: AutoLabel ${{ steps.version.outputs.four_part }}
+          name: LabelCraft ${{ steps.version.outputs.four_part }}
           body_path: artifacts/release-notes.md
           prerelease: ${{ inputs.prerelease == 'true' }}
           files: |
             artifacts/releases/releases.win.json
             artifacts/releases/RELEASES
             artifacts/releases/assets.win.json
-            artifacts/releases/AutoLabelApp-win-Setup.exe
+            artifacts/releases/LabelCraftApp-win-Setup.exe
             artifacts/releases/*.nupkg
-            artifacts/releases/AutoLabel.Sdk-*.zip
+            artifacts/releases/LabelCraft.Sdk-*.zip
             artifacts/releases/SHA256SUMS.txt

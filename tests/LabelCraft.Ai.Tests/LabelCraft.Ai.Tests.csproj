@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>LabelCraft.Ai.Tests</RootNamespace>
+    <UseMicrosoftTestingPlatformRunner>true</UseMicrosoftTestingPlatformRunner>
+    <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\LabelCraft.Ai\LabelCraft.Ai.csproj" />
+    <ProjectReference Include="..\..\src\LabelCraft.Core\LabelCraft.Core.csproj" />
+    <ProjectReference Include="..\..\src\LabelCraft.Rendering\LabelCraft.Rendering.csproj" />
+    <ProjectReference Include="..\..\src\LabelCraft.Sdk\LabelCraft.Sdk.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" Version="2.0.3" />
+  </ItemGroup>
+</Project>

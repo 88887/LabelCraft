@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    Read-only documentation consistency checker for AutoLabel (T2.7-RC1-g).
+    Read-only documentation consistency checker for LabelCraft (T2.7-RC1-g).
 
 .DESCRIPTION
     Validates Markdown relative links, heading/HTML anchors, referenced execution
@@ -34,7 +34,7 @@ if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
 
 $RootPath = (Resolve-Path -LiteralPath $Root).Path
 $HasRepoSrc = (Test-Path -LiteralPath (Join-Path $RootPath 'src') -PathType Container) -or
-              (Test-Path -LiteralPath (Join-Path $RootPath 'AutoLabel.sln') -PathType Leaf)
+              (Test-Path -LiteralPath (Join-Path $RootPath 'LabelCraft.sln') -PathType Leaf)
 
 $errors = [System.Collections.Generic.List[string]]::new()
 
@@ -424,7 +424,7 @@ foreach ($filePath in $scanFiles) {
                 if (-not (Test-Path -LiteralPath $targetPath)) {
                     $relTarget = Get-RelPath $targetPath
                     # In an isolated docs-only copy without src/, skip historical links to repo src/ or .gitignore
-                    if (-not $HasRepoSrc -and ($relTarget -match '^(src/|tests/|scripts/|\.gitignore$|Directory\.Build\.props$|AutoLabel\.sln$)')) {
+                    if (-not $HasRepoSrc -and ($relTarget -match '^(src/|tests/|scripts/|\.gitignore$|Directory\.Build\.props$|LabelCraft\.sln$)')) {
                         continue
                     }
                     Add-CheckError -FilePath $filePath -LineNumber $lineNo -Category 'BROKEN-LINK' -Message "Target not found: '$rawTarget' (resolved: $relTarget)"
@@ -1088,7 +1088,7 @@ Test-TaskIndex
 # ==============================================================================
 # 7. Summary & Exit
 # ==============================================================================
-Write-Output "AutoLabel Documentation Check"
+Write-Output "LabelCraft Documentation Check"
 Write-Output "Root: $RootPath"
 Write-Output ("Scanned Markdown files: {0}" -f $scanFiles.Count)
 Write-Output ("Counts: REQ={0}, MainTasks={1}, UI={2}, ProductMainTC={3}, GovernanceTC={4}, Substeps={5}" -f `

@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $checker = Join-Path $PSScriptRoot 'check-docs.ps1'
 $source = Split-Path $PSScriptRoot
-$fixture = Join-Path ([IO.Path]::GetTempPath()) ("AutoLabel-docs-" + [guid]::NewGuid().ToString('N'))
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ("LabelCraft-docs-" + [guid]::NewGuid().ToString('N'))
 $folder = New-Item -ItemType Directory -Path $fixture
 function Test-DocMutation($file, $before, $after, $expected, $exitCode = 1) {
     $path = Join-Path $fixture $file
@@ -113,7 +113,7 @@ try {
 } finally {
     if ($folder.FullName -eq [IO.Path]::GetFullPath($fixture) -and
         $folder.Parent.FullName -eq [IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetTempPath()) -and
-        $folder.Name -match '^AutoLabel-docs-[0-9a-f]{32}$') {
+        $folder.Name -match '^LabelCraft-docs-[0-9a-f]{32}$') {
         Remove-Item -LiteralPath $folder.FullName -Recurse -Force
     }
 }
