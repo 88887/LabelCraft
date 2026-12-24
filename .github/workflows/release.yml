@@ -75,25 +75,41 @@ jobs:
         shell: pwsh
         run: |
           dotnet test tests/LabelCraft.Core.Tests/LabelCraft.Core.Tests.csproj -c Release --no-restore
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-ChildItem tests/LabelCraft.Core.Tests/bin/Release -Recurse -Filter "*.log" | ForEach-Object { Write-Host "=== $($_.FullName) ==="; Get-Content $_.FullName }
+            exit $code
+          }
 
       - name: Run LabelCraft.Rendering.Tests
         shell: pwsh
         run: |
           dotnet test tests/LabelCraft.Rendering.Tests/LabelCraft.Rendering.Tests.csproj -c Release --no-restore
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-ChildItem tests/LabelCraft.Rendering.Tests/bin/Release -Recurse -Filter "*.log" | ForEach-Object { Write-Host "=== $($_.FullName) ==="; Get-Content $_.FullName }
+            exit $code
+          }
 
       - name: Run LabelCraft.Mcp.Tests
         shell: pwsh
         run: |
           dotnet test tests/LabelCraft.Mcp.Tests/LabelCraft.Mcp.Tests.csproj -c Release --no-restore
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-ChildItem tests/LabelCraft.Mcp.Tests/bin/Release -Recurse -Filter "*.log" | ForEach-Object { Write-Host "=== $($_.FullName) ==="; Get-Content $_.FullName }
+            exit $code
+          }
 
       - name: Run LabelCraft.Desktop.Tests
         shell: pwsh
         run: |
           dotnet test tests/LabelCraft.Desktop.Tests/LabelCraft.Desktop.Tests.csproj -c Release --no-restore
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            Get-ChildItem tests/LabelCraft.Desktop.Tests/bin/Release -Recurse -Filter "*.log" | ForEach-Object { Write-Host "=== $($_.FullName) ==="; Get-Content $_.FullName }
+            exit $code
+          }
 
       - name: Install Velopack CLI (vpk)
         shell: pwsh
