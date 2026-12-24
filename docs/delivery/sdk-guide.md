@@ -68,3 +68,9 @@
 
 ### T2.32 打印通道字段增量（向后兼容，草稿待实机补验）
 - `AutoLabel.Core.Validation.PrinterMediaInfo` 新增公开枚举属性 `PrintChannel`（类型 `PrintChannelKind`：`WindowsDriver = 0` / `ZplRaw = 1` / `TsplRaw = 2`），默认值为 `WindowsDriver`，完全向后兼容 `.NET Framework 4.7.2`（x86/x64）与 `.NET 10` 既有调用方，不改变既有打印提交或 RAW 零写入安全回退行为。
+
+
+## T4.6 `LabelCraft.Sdk` 全量命名空间更名与 `.lcf`/`.albl` 兼容说明（2026-12-24 草稿）
+
+- **命名空间与类型变更**：原 `AutoLabel.Sdk` / `AutoLabelClient` / `AutoLabelErrorCode` / `AutoLabelException` 全量更名为 **`LabelCraft.Sdk`** / **`LabelCraftClient`** / **`LabelCraftErrorCode`** / **`LabelCraftException`**；继续保持零 UI、零 Velopack 依赖，完整兼容 `.NET Framework 4.7.2`（x86 & x64 双原生 `libSkiaSharp.dll`）与 `.NET 10`。
+- **模板路径兼容**：SDK 所有加载、预览、缩略图与打印接口同时支持 `.lcf` 与旧版 `.albl` 模板文件，原有 `.albl` 产线模板无需转换即可继续调用。

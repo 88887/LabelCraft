@@ -1141,3 +1141,13 @@ T2.5-P2 P1 由 Gemini 4 Neon Medium 开发 `t3-thread://v2/0869c7e8-7143-46f6-bd
   - 实现与整改：**Gemini 4 Neon (Medium)**（主线实施）；
   - 独立复核：**Codex 6.1 Terra (Medium)** 经 R1～R3 逐轮闭环（R1 提出 4 项阻断：CI 退出码检查、ShellExt 缺失 fail-closed、移除 `VersionOverride` 锁定单一版本源、诊断日志 5 MB 轮转与 14 天清理；R2 查出 `dotnet tool install` 漏检退出码并明确历史差分与当前脚本边界；R3 终审结论 **通过**，0 阻断）。
 - **验证与未完成项**：`Core.Tests` **152/152**、`AutoUpdateServiceAndUiTests` **7/7** + `IndustrialCoolGrayThemeTests`（含新弹窗 Scheme A 配色校验）全通过、`Sdk.Net472Tests`（x64 & x86）双位数全通过（确认 `AutoLabel.Sdk` 零更新依赖）、本地离线打包脚本 `Publish-VelopackRelease.ps1 -Offline -IncludeSdk` 通过，证据见 [exec-2026-12-23-t4-5.md](../testing/executions/exec-2026-12-23-t4-5.md)。正式双版本增量包生成、GitHub Actions 云端发布、Win10/11 实机安装升级卸载及 `TC-E2E-01/02` 待补验。
+
+
+## 2026-12-24 — T4.6 LabelCraft 全量品牌重命名、`.lcf` 后缀兼容与品牌图标焕新（L3 复杂，Terra R3 终审通过，待实机补验）
+
+- **变化原因与确认依据**：用户选定新品牌名 **LabelCraft** 并明确确认 L3 方案：先按功能原子提交建立干净基线 `2f8ebd8`（不 push），全量深度更名 `AutoLabel.*` → `LabelCraft.*`；启用 `.lcf` 为主后缀并全面向下兼容 `.albl`；默认更新源改为 `https://github.com/88887/LabelCraft`；先用 Stitch 生成 LabelCraft 主图标与 `.lcf` 文件图标再落地。
+- **分工与复核闭环**：
+  - 拆解：**Codex 6.1 Terra (Medium)**（`t4-6-plan-terra-01`）；
+  - 设计与实现：**Gemini 4 Neon (Medium)**（主线实施，Stitch 生成并归档 `screens/c39fe8fca533479d903e8b509577cf8b` → `labelcraft-icon-preview.png`）；
+  - 独立复核：**Codex 6.1 Terra (Medium)** 经 R1～R3 闭环（R1 提出跨版本锁协议、迁移 fail-closed、旧默认更新源迁移、文档同步矩阵与双后缀文案 5 项意见；R2 提出去除 `File.Exists` 直接只读打开旧文件与补充 SHA-256 指纹证据 2 项阻断；R3 终审全部通过，0 阻断，源码与打包产物 SHA-256 指纹 100% 核对一致）。
+- **验证与未完成项**：`Core.Tests` **155/155**、`Rendering.Tests` **146/146**（含 `net10.0-windows` SDK 集成测试）、`Desktop.Tests` **305/305**、`Mcp.Tests`、`Ai.Tests`、`LabelCraft.ShellExt.Tests.exe`、`LabelCraft.Sdk.Net472Tests`（x64 & x86）及 `Publish-VelopackRelease.ps1 -SelfContained:$true -IncludeSdk`（产出 `LabelCraftApp-win-Setup.exe` 与 `LabelCraft.Sdk-0.14.0.0.zip`）全部通过，证据见 [exec-2026-12-24-t4-6.md](../testing/executions/exec-2026-12-24-t4-6.md)。新旧版本跨进程互斥实测、Win10/11 实机安装与图标/缩略图观感、GitHub Actions 云端发布与独立整体 `TC-E2E-01/02` 待补验。

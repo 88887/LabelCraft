@@ -116,7 +116,7 @@ Y00001_33.albl (标准 ZIP)
 1. **跨进程串行锁（T1.3 实施规格）**：所有桌面端与 SDK 的模板保存和流水号读—修改—落盘均遵循同一协议，从读取最新文件前持锁至临时文件刷盘和原子替换结束；失败或取消时不提交打印队列。
    - 本机固定磁盘 NTFS 是本轮可实施的锁基线；UNC、映射驱动器、非 NTFS 或无法确认类型时，未证明相同的互斥和原子替换能力前必须拒绝写入。现有需求涉及共享目录断开，不能据此删减共享场景：共享存储支持范围、跨机协调及两机断网验证仍是 T1.3 开发前未解除的门禁。
    - 以 `Path.GetFullPath` 消除相对路径及 `.`/`..`，用 Windows 长路径解析统一短文件名及大小写，去除等价扩展路径前缀，以 Invariant 大写的 UTF-8 路径计算 SHA-256。路径任一组件为重解析点时拒绝；已有模板的硬链接数大于 1 或无法确认时拒绝。新文件使用已存在的父目录及文件名规范化。操作期间外部不得重命名或替换目录及祖先目录，无法确保的部署不支持；检测到关键操作期间身份改变须安全失败。
-   - 按顺序取得进程内锁、命名 Mutex、统一后台锁目录（生产环境固定为 `%LocalAppData%\AutoLabel\locks\<路径SHA256>.lock`，自定义锁目录仅限 `internal` 自动化测试隔离）的 `FileShare.None` 独占句柄，不在模板同目录生成 `.lock` 文件。Mutex 优先 `Global\AutoLabel_Tpl_<hash>`，仅权限拒绝时降级 `Local\AutoLabel_Tpl_<hash>`；**同用户、同版本（新锁协议）下的两种模式均取得同一个后台文件锁**，以覆盖同用户跨进程与同用户混合权限（含 UAC 提权）并发。**明确不支持的部署边界**：新旧版本混跑并发写入同一 `.albl`（升级时须统一版本）、以及跨不同 Windows 登录账号/系统服务并发写入同一 `.albl`（因各账号 `%LocalAppData%` 隔离）。锁路径在打开前校验全祖先链无重解析点，打开后在 Windows 上以 `GetFinalPathNameByHandleW` 核验内核句柄最终路径一致以防 TOCTOU 替换；只读模式（`AcquireReadOnlyAsync`）使用 `FileMode.Open` 且缺失模板/锁目录/锁文件时不创建任何目录或 `.lock` 文件（零磁盘副作用）。锁文件保持存在，不删除或重命名；异常退出由系统释放句柄。锁失败、取消或超时释放已持资源并安全失败；遗弃 Mutex 恢复后重新读取和校验文件。同时编辑同一模板时，依赖桌面端单实例复用、跨进程写锁串行及保存期设计态指纹冲突校验（fail-closed 报错拒绝覆盖）。
+   - 按顺序取得进程内锁、命名 Mutex、统一后台锁目录（生产环境固定为 `%LocalAppData%\AutoLabel\locks\<路径SHA256>.lock`，自定义锁目录仅限 `internal` 自动化测试隔离）的 `FileShare.None` 独占句柄，不在模板同目录生成 `.lock` 文件。Mutex 优先 `Global\AutoLabel_Tpl_<hash>`，仅权限拒绝时降级 `Local\AutoLabel_Tpl_<hash>`；**同用户、同锁协议（`LabelCraft` 与采用后台锁目录协议的 `T1.3-RC1+` 旧版 `AutoLabel`）下的两种模式均取得同一个后台文件锁与命名 Mutex**，以覆盖同用户跨进程、过渡期同协议新旧版本及同用户混合权限（含 UAC 提权）并发。**明确不支持的部署边界**：早于 `T1.3-RC1` 使用同目录 `.lock` 协议的旧版本混跑并发写入同一 `.albl`、以及跨不同 Windows 登录账号/系统服务并发写入同一 `.albl`/`.lcf`（因各账号 `%LocalAppData%` 隔离）。锁路径在打开前校验全祖先链无重解析点，打开后在 Windows 上以 `GetFinalPathNameByHandleW` 核验内核句柄最终路径一致以防 TOCTOU 替换；只读模式（`AcquireReadOnlyAsync`）使用 `FileMode.Open` 且缺失模板/锁目录/锁文件时不创建任何目录或 `.lock` 文件（零磁盘副作用）。锁文件保持存在，不删除或重命名；异常退出由系统释放句柄。锁失败、取消或超时释放已持资源并安全失败；遗弃 Mutex 恢复后重新读取和校验文件。同时编辑同一模板时，依赖桌面端单实例复用、跨进程写锁串行及保存期设计态指纹冲突校验（fail-closed 报错拒绝覆盖）。
    - 同进程同模板请求使用显式 FIFO 队列；跨进程或会话不承诺 FIFO。替换后下一次持锁重新读取最新状态；外部非合作程序不受协议约束。同目录临时文件刷盘后原子替换，失败时停止并报告错误，不假设所有文件系统均支持原子性。
    - **设计器保存与另存合并/冲突协议**：设计器覆盖保存与同路径「另存为」须在取得模板锁后重新读取磁盘最新 `.albl`；若文件缺失、损坏或 `schemaVersion` 高于当前支持版本，或 `TemplateId` / 设计态指纹（`template.json` 与内嵌资源）发生外部变更，均 fail-closed 阻止盲覆并保持磁盘原文件不变；若仅运行态（`runtime-state.json`）被其他打印进程更新，则以磁盘最新运行态为权威按当前字段定义裁剪合并（保留最新 `LastUsedNumber`（含手改更低值，禁止取最大值替代业务语义）、规则快照与 `LastManualValues`，剔除已删或改型字段陈旧键）后原子落盘并刷新界面。不同路径「另存为」在源路径仍存在且同 `TemplateId` 时在锁内读取最新已保存运行态合并继承（源损坏或高版本时 fail-closed），并生成全新独立 `TemplateId` 以隔离后续进度与本机打印机记忆。
    - 验收覆盖多进程、不同会话及 Global/Local 混合权限竞争，路径归一、重解析点/硬链接/共享路径拒绝、异常退出及失败不提交。跨会话环境不可用时明确记录未执行。
@@ -367,3 +367,11 @@ Desktop 系统保存对话框和 MCP 双通道调用 Core 导出服务；服务�
 - **安装首次运行语言选择与帮助菜单入口**：
   - `Program.Main` 在 `VelopackApp.Build()` 中接入 `.OnFirstRun(...)` 标记安装首次运行；`App.OnStartup` 结合 `ShellCommandLineService` 的 `--lang zh-CN|en-US|vi-VN` 参数与本地 `UiLanguage` 配置判定是否弹出 `UI-14` `LanguageSelectionDialog`（首次弹窗期间临时切换 `ShutdownMode.OnExplicitShutdown` 防止关闭弹窗误退出进程）。
   - 主窗体顶栏「帮助 ▾」菜单内新增 `LanguageMenuBtn`（「语言 / Language / Ngôn ngữ...」），打开 `UI-14` 支持实时预览、确认持久化与取消自动回滚。
+
+
+## T4.6 LabelCraft 全量品牌重命名与 `.lcf`/`.albl` 双后缀兼容架构（2026-12-24）
+
+- **全量命名空间与模块映射**：`AutoLabel.*` → `LabelCraft.*`，`AutoLabelErrorCode` → `LabelCraftErrorCode`，`AutoLabelException` → `LabelCraftException`，`AutoLabelClient` → `LabelCraftClient`；`Directory.Build.props` 同步 `Company=LabelCraft`、`Product=LabelCraft`。
+- **双后缀兼容策略**：`TemplateFileExtensions` 统一定义主扩展名 `.lcf` 与兼容扩展名 `.albl`；保存/另存为/新建草稿默认 `.lcf`；读取、拖放、命令行、SDK、MCP 与 `LabelCraft.ShellExt.dll` 缩略图扩展对 `.lcf` 与 `.albl` 一视同仁（同一 ZIP 容器与 Schema 校验逻辑）。
+- **无损配置迁移**：`LocalAppConfigService` 与 `FileGlobalDataSourceStore` 默认路径迁至 `%LocalAppData%\LabelCraft\`，首次读取前若目标文件不存在且旧 `%LocalAppData%\AutoLabel\` 存在合法文件，通过原子临时文件只读复制迁移，绝不修改或删除旧目录，确保回退安全。
+- **安装包隔离**：Velopack `--packId LabelCraftApp` 安装至 `%LocalAppData%\LabelCraftApp`，与数据目录 `%LocalAppData%\LabelCraft` 物理隔离，避免首次安装误判已安装及卸载误删配置。

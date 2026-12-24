@@ -65,6 +65,9 @@
 | **REQ-UPD-02** | 默认启动后台静默检查与底栏温和提示（绝不强制重启） | UI-02, UI-11, UI-13 | T4.5 | `TC-UPD-02`, `TC-UPD-04`, `TC-UPD-05`, `TC-UPD-08` | 部分通过（自动化通过，Win10/11 实窗待验） |
 | **REQ-UPD-03** | Velopack 生命周期 `ShellExt` 重注册与未保存/打印中重启保护 | UI-13 | T4.5 | `TC-UPD-04`, `TC-UPD-06`, `TC-UPD-08` | 部分通过（自动化与打包入口校验通过，实机安装升级待验） |
 | **REQ-UPD-04** | 单一版本源、GitHub Actions 自动发布与本地离线打包（SDK 零更新依赖） | — | T4.5 | `TC-UPD-06`~`08` | 部分通过（本地离线全量+增量打包与 SDK 双位数回归通过，云端 Actions 待验） |
+| **REQ-BRD-01** | LabelCraft 全量品牌、项目、命名空间、SDK、更新源与安装包重命名 | UI-01, UI-02, UI-11, UI-13 | T4.6 | `TC-BRD-01`, `TC-BRD-05`, `TC-BRD-06` | 实施中 |
+| **REQ-BRD-02** | `.lcf` 主后缀、`.albl` 向下兼容、双后缀 Shell 关联与旧配置无损迁移 | UI-02 | T4.6 | `TC-BRD-02`, `TC-BRD-03`, `TC-BRD-04`, `TC-BRD-06` | 实施中 |
+| **REQ-BRD-03** | Stitch 驱动 LabelCraft 主图标与 `.lcf` 文档图标多尺寸交付 | UI-02, UI-11 | T4.6 | `TC-BRD-04`, `TC-BRD-06` | 实施中 |
 | **REQ-LOC-01** | 简体中文 / 英文 / 越南语内置离线三语资源、本机配置持久化与字体回退 | UI-14, UI-01~UI-13 | T2.33 | `TC-I18N-01`, `TC-I18N-05`, `TC-I18N-07`, `TC-I18N-08` | 部分通过（自动化与 Carbon R4 降级通过；待实机与 Terra 抽查） |
 | **REQ-LOC-02** | Velopack 安装首次运行选语言、`UI-14` 语言弹窗与 `--lang` 静默预置 | UI-14 | T2.33 | `TC-I18N-02`, `TC-I18N-03`, `TC-I18N-08` | 部分通过（自动化与 Carbon R4 降级通过；待实机安装补验） |
 | **REQ-LOC-03** | 帮助菜单语言切换入口与 WPF 动态资源零重启即时切换 | UI-01, UI-02, UI-14 | T2.33 | `TC-I18N-04`, `TC-I18N-05`, `TC-I18N-08` | 部分通过（自动化与 Carbon R4 降级通过；待实窗补验） |

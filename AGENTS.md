@@ -26,7 +26,7 @@
 ## 工程标准与技术红线
 
 - **命名与编号规范**：统一编号前缀 `REQ-*`（需求）、`T<阶段>.<序号>`（任务）、`TC-*`（测试案例）、`UI-NN`（页面）、`ADR-NNNN`（架构决策）；正文文档一律小写 `kebab-case.md`，执行记录固定 `docs/testing/executions/exec-YYYY-MM-DD-<scope>.md`；禁止在 `docs/` 根目录堆放零散或重复文件。
-- **SDK 兼容红线**：`AutoLabel.Sdk` 必须同时兼容 `.NET Framework 4.7.2`（打包携带 **x86 与 x64** 双原生 `libSkiaSharp.dll`）与 `.NET 10`，且无 UI 进程内运行。
+- **SDK 兼容红线**：`LabelCraft.Sdk` 必须同时兼容 `.NET Framework 4.7.2`（打包携带 **x86 与 x64** 双原生 `libSkiaSharp.dll`）与 `.NET 10`，且无 UI 进程内运行。
 - **打印保真与数据安全红线**：打印路径按设备原生 DPI 做 1:1 像素对齐与 1bpp 纯黑白二值输出；`.albl` 写入须经跨进程命名 `Mutex` + 临时文件原子替换；流水号先原子落盘再提交队列，队列失败不自动回退；损坏或高版本 `.albl` 必须 fail-closed 拒绝。
-- **错误码与脱敏红线**：校验与运行失败统一返回稳定 `AutoLabelErrorCode`，严禁向界面或调用方直接暴露内部堆栈或敏感路径；诊断日志按滚动策略写入 `%LocalAppData%\AutoLabel\logs\`。
+- **错误码与脱敏红线**：校验与运行失败统一返回稳定 `LabelCraftErrorCode`，严禁向界面或调用方直接暴露内部堆栈或敏感路径；诊断日志按滚动策略写入 `%LocalAppData%\LabelCraft\logs\`。
 - **依赖、样本与版本控制边界**：第三方依赖须许可合规且支持离线内网部署；严禁修改原始 `.btw` 存量样本（迁移工具仅只读解析副本）；未经用户明确指令，不执行 `git commit`、`git push` 或删除历史证据；提交时须按功能/模块拆分为独立原子 commit，禁止一次性提交所有内容。

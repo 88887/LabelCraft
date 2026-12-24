@@ -259,3 +259,18 @@ UI-02「参考底图」旁提供「标尺」开关、「测距」工具和「清
   - 切换语言通过 WPF 动态资源字典（`{DynamicResource Str.*}`）与 `LocalizationService.LanguageChanged` 事件即时生效，**无需重启软件**，不丢失当前未保存模板编辑状态或打印队列状态。
 - **REQ-LOC-04（Core 校验与错误提示三语本地化及 SDK 兼容）**：
   - `AutoLabel.Core` / `AutoLabel.Desktop` 面向桌面用户展示的校验失败提示、业务错误消息与告警弹窗文本均支持按当前语言（`zh-CN` / `en-US` / `vi-VN`）三语本地化展示；保持 `AutoLabelErrorCode` 枚举值与 `AutoLabel.Sdk`（`net472` x86/x64 与 `net10.0`）公开契约完全不变，不泄露内部堆栈或敏感路径。
+
+
+## T4.6 LabelCraft 全量品牌重命名、`.lcf` 后缀兼容与品牌图标焕新（2026-12-24）
+
+- **REQ-BRD-01（全量品牌、项目、命名空间与 SDK 重命名）**：
+  - 解决方案、项目、命名空间与公开契约全量由 `AutoLabel.*` 迁至 `LabelCraft.*`（`LabelCraft.sln`、`LabelCraft.Core`、`LabelCraft.Rendering`、`LabelCraft.Printing`、`LabelCraft.Sdk`、`LabelCraft.Mcp`、`LabelCraft.Ai`、`LabelCraft.Desktop`、`LabelCraft.ShellExt`；公开类型 `LabelCraftClient`、`LabelCraftErrorCode`、`LabelCraftException`）。
+  - `LabelCraft.Sdk` 保持零 UI、零 Velopack 依赖，继续兼容 `.NET Framework 4.7.2`（x86/x64 双原生 `libSkiaSharp.dll`）与 `.NET 10`。
+  - 默认自动更新 GitHub Releases 仓库地址更新为 `https://github.com/88887/LabelCraft`，安装包 `--packId` 调整为 `LabelCraftApp`（安装目录 `%LocalAppData%\LabelCraftApp`，桌面快捷方式名 `LabelCraft`），MCP 环境变量优先读取 `LABELCRAFT_MCP_ROOT` 并向下兼容 `AUTOLABEL_MCP_ROOT`。
+- **REQ-BRD-02（`.lcf` 主后缀、`.albl` 向下兼容与旧配置无损迁移）**：
+  - 模板默认保存、另存为与迁移向导草稿输出扩展名切换为 **`.lcf`**（内部 ZIP 结构与 Schema 版本契约完全保持不变）。
+  - 打开、拖放、命令行、单实例、SDK、MCP 与原生 C++ COM 缩略图扩展均**全面向下兼容 `.albl`** 存量模板，零破坏读取与保存。
+  - `WindowsShellAssociationService` 同时注册 `.lcf`（主）与 `.albl`（兼容）当前用户级文件关联与缩略图 Handler，并在卸载时按归属安全清理。
+  - 本机用户数据目录迁至 `%LocalAppData%\LabelCraft\`；首次启动时若新目录缺失 `config.json` 或 `global-data-sources.json` 且旧 `%LocalAppData%\AutoLabel\` 对应文件存在，自动执行只读复制迁移至新目录，严禁删除或修改旧目录文件。
+- **REQ-BRD-03（Stitch 驱动品牌主图标与 `.lcf` 文件图标焕新）**：
+  - 经 Stitch（`screens/c39fe8fca533479d903e8b509577cf8b`）设计并归档 `LabelCraft` 主图标（品牌蓝 `#0066CC` 圆角方块 + 白色几何 `LC` + 右上定位角标 + 左下极简条码）与 `.lcf` 文档图标（白底折角文档 + 工业冷灰描边 + 一维条码 + 底部品牌蓝 `LCF` 胶囊），产出多尺寸 `.ico` 并应用于桌面端主程序、安装包、快捷方式与 `.lcf`/`.albl` 文件关联。

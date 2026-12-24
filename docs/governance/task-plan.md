@@ -988,3 +988,40 @@ L3：涉及持久化兼容、桌面 UI、SDK 与 MCP；用户于 2026-12-22 确�
 | T2.33-d 收口门禁与独立复核 | 全量收口门禁（Core/Rendering/Desktop/Mcp/Ai + SDK `net472` x64/x86）+ Terra（或额度不足降级 Carbon）独立复核与意见复验 + 文档与状态回写 | 自动化全通过、独立复核通过；Win10/11 多档 DPI 三语排版目视与 Velopack 实机安装 `TC-I18N-08` 单列待现场补验 |
 
 **文档同步矩阵（工作流第 6 节）**：PRD、architecture、ui-coverage（记录 `UI-14` 及用户授权跳过 Stitch）、task-plan、test-cases、traceability、executions、user-manual、deployment-and-migration、status-now、changelog 同步；`AGENTS.md`/`workflow`/`CONTEXT`/`sdk-guide`（SDK 契约不变）无影响。
+
+
+<a id="t4-6"></a>
+## T4.6 LabelCraft 全量品牌重命名、.lcf 后缀兼容与品牌图标焕新
+
+**分级与授权**：L3 复杂，跨解决方案、公开 SDK、持久化兼容、Shell 注册、安装更新和品牌设计。主线说明用户已于 2026-12-24 明确确认全量深度改名、双后缀兼容、更新源及先用 Stitch 出图；基线 HEAD `2f8ebd8ea99ded2d3c44fbde8271fa8826c4adb5`。本节为开发前拆解，不代表实现、设计或验证完成。
+
+**已确认需求（待主线实施前同步 PRD 和追溯）**：
+
+- `REQ-BRD-01`：将 AutoLabel 全量深度更名为 LabelCraft，覆盖品牌、解决方案、项目、命名空间及 SDK 等；默认 GitHub 更新源迁至 `https://github.com/88887/LabelCraft`，并核对多语言及关于信息。
+- `REQ-BRD-02`：`.lcf` 为默认模板后缀，全面向下兼容旧 `.albl` 的打开、保存及既有数据；首次从旧 `%LocalAppData%\AutoLabel` 只读、无损复制配置及全局数据源至新位置，保留旧目录与数据。损坏或高版本文件仍须 fail-closed，原子写入和流水号安全规则不变。
+- `REQ-BRD-03`：先使用 Stitch 生成遵循统一设计系统的 LabelCraft 主图标与 `.lcf` 文件图标设计稿，再替换资源；双后缀注册并使用独立文件图标 `LabelCraftTemplate.ico`。Stitch 不可用时登记阻塞及恢复条件。
+
+| 阶段 | 需求、依赖与范围 | 验收条件 |
+| --- | --- | --- |
+| P1 契约、案例与设计 | `REQ-BRD-01`～`03`；先同步需求、架构、追溯和案例，梳理项目、接口、资源及存储入口；先以 Stitch 出品牌及文件图标设计稿并登记页面覆盖。 | `TC-BRD-01`～`06` 与需求双向追溯；设计稿可追溯，缺稿阻塞图标替换。 |
+| P2 全量更名与兼容 | 依赖 P1；解决方案、项目、命名空间、SDK 和品牌文本更名，`.lcf` 默认及 `.albl` 读写兼容，旧配置与全局数据源只读复制迁移；维持现有安全和打印约束。 | `TC-BRD-01`～`03`；新旧文件往返、旧目录完整及 SDK 双目标双位数均验证。 |
+| P3 图标、关联与发布 | 依赖 P1 设计稿及 P2；替换主图标和文件图标，注册双后缀；更新三语、关于、默认更新源和本地安装包。 | `TC-BRD-04`～`06`；图标及注册可验证，本地生成 `LabelCraftApp-win-Setup.exe`。 |
+| P4 回归、独立复核与交付 | 依赖 P2、P3；执行受影响案例及独立整体测试，独立复核、逐项处理及复验；同步文档与状态。 | 适用案例通过、复核收口、文档一致；Win10/11 实机分别取证，未执行不得记为通过。 |
+
+**验收与回归**：`TC-BRD-01`～`06`；回归模板新旧文件打开保存、原子替换、损坏及高版本拒绝、流水号先落盘与队列失败不回退、打印原生 DPI/1bpp、`TC-SDK-01`～`16`、`TC-SHL-01`～`08`、`TC-UPD-01`～`08`、`TC-I18N-01`～`08` 及独立整体 `TC-E2E-01/02`。记录 SDK `net472` x86/x64、`net10.0` 实际构建运行及原生依赖，实机与自动化分开记证；适用案例、独立复核或必要文档未收口不得结项。
+
+**文档同步矩阵（工作流第 6 节；本次仅追加计划和案例，余项由主线负责）**：
+
+| 项目 | 状态与处理 |
+| --- | --- |
+| AGENTS / workflow | 已同步：`AGENTS.md` 品牌与 SDK/日志路径同步为 `LabelCraft`，协作制度无变化。 |
+| reference | 无影响：原始资料只读，核对引用，不改历史证据。 |
+| CONTEXT | 已同步：品牌与项目命名已同步为 `LabelCraft`。 |
+| PRD | 已同步：已登记 `REQ-BRD-01`～`03` 及双后缀兼容与无损迁移规则。 |
+| architecture / ADR | 已同步：已同步 `LabelCraft.*` 命名空间、双后缀、无损迁移、跨版本锁协议兼容与 `LabelCraftApp` 安装包隔离。 |
+| ui-coverage / Stitch | 已同步：已通过 Stitch 生成并归档 `screens/c39fe8fca533479d903e8b509577cf8b`（[labelcraft-icon-preview.png](../design/ui/labelcraft-icon-preview.png)）。 |
+| task-plan / test-cases | 已同步本次拆解与 `TC-BRD-01`～`06`；实施前核对与正文一致。 |
+| traceability | 已同步：RTM 主表已建立 `REQ-BRD-01`～`03` ↔ `T4.6` ↔ `TC-BRD-01`～`06` 映射。 |
+| executions | 已同步：已登记 [exec-2026-12-24-t4-6.md](../testing/executions/exec-2026-12-24-t4-6.md)（含 R1 整改全量复验与待补验边界）。 |
+| user-manual / sdk-guide / deployment-and-migration | 已同步（草稿）：三份手册均已同步 `T4.6` 内容并单列实机待验边界。 |
+| status-now / task-status / changelog | 待主线按固定顺序串行回写；本次无权修改。 |

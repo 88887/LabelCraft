@@ -103,3 +103,11 @@
 - **安装首次启动与静默预置**：安装完成后首次启动自动弹出语言选择框（`UI-14`）；产线批量部署或快捷方式启动可通过命令行参数 `--lang zh-CN`、`--lang en-US` 或 `--lang vi-VN`（也支持 `--lang=en-US`）静默写入 `%LocalAppData%\AutoLabel\config.json` 的 `uiLanguage` 字段并跳过首次弹窗。
 - **配置与模板隔离**：界面语言仅保存于本机 `config.json`，不写入 `.albl` 模板文件，多语言工位可无缝共用同一份产线 `.albl` 模板与全局数据源。
 - **待验证范围**：Windows 10/11 实机 `Setup.exe` 安装后首次运行语言选择弹窗及多档 DPI 英文/越南语排版（`TC-I18N-08`）待实机补验。
+
+
+## 9. LabelCraft 品牌重命名与 `.lcf` / `.albl` 双后缀升级说明（T4.6 草稿，待实机安装与双后缀关联补验）
+
+- **全量命名空间与安装包切换**：自 `T4.6` 起，产品正式更名为 **LabelCraft**（解决方案 `LabelCraft.sln`，安装包 `LabelCraftApp-win-Setup.exe`，安装目录 `%LocalAppData%\LabelCraftApp`，桌面快捷方式 `LabelCraft`，默认 GitHub 更新源 `https://github.com/88887/LabelCraft`）。旧版 `AutoLabelApp` 安装包不能跨 `packId` 自动升级，现场首次升级需运行一次 `LabelCraftApp-win-Setup.exe`，之后恢复正常增量自动更新。
+- **用户数据无损迁移**：本地数据目录迁至 `%LocalAppData%\LabelCraft\`（日志位于 `%LocalAppData%\LabelCraft\logs\`）。首次启动时若新目录无 `config.json` 或 `global-data-sources.json` 且旧 `%LocalAppData%\AutoLabel\` 对应文件存在，软件以只读方式自动复制迁移至新目录，**绝不修改或删除旧目录文件**。
+- **`.lcf` 主后缀与 `.albl` 兼容**：新建保存、另存为与迁移向导默认输出 `.lcf`，打开、拖放、命令行、SDK、MCP 及原生 `LabelCraft.ShellExt.dll` 缩略图扩展均同时兼容 `.lcf` 与 `.albl`；`WindowsShellAssociationService` 同时注册 `.lcf`（主）与 `.albl`（兼容）并指向独立白底折角 `LCF` 文件图标（`LabelCraftTemplate.ico`），与蓝底 `LC` 软件图标明确区分。
+- **待补验边界**：Win10/11 实机安装 `LabelCraftApp-win-Setup.exe`、桌面快捷方式与 `.lcf`/`.albl` 文件图标区分观感、资源管理器缩略图与卸载清理（`TC-BRD-06`）待实机补验。
