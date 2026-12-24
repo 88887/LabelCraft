@@ -4,7 +4,7 @@
         Title="空白模板 · 模板设计" Width="1380" Height="840" MinWidth="1120" MinHeight="680"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource SurfacePanelBrush}"
-        FontFamily="Microsoft YaHei UI, Segoe UI"
+        FontFamily="Segoe UI, Microsoft YaHei UI"
         TextOptions.TextFormattingMode="Display"
         PreviewKeyDown="OnWindowPreviewKeyDown"
         KeyDown="OnWindowKeyDown"
@@ -69,11 +69,11 @@
                             Height="28" Padding="10,0" FontSize="11.5"
                             Visibility="Collapsed"
                             WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="打开 .albl 模板文件 (Ctrl+O)"
+                            ToolTip="{DynamicResource Str.Main.OpenTemplateTip}"
                             Click="OnOpenTemplateClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="M 2,4 H 8 L 10,6 H 18 V 16 H 2 Z" Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="打开模板" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Str.Main.OpenTemplate}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
@@ -85,10 +85,10 @@
                                 FontWeight="SemiBold"
                                 Margin="0,0,1,0"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
-                                ToolTip="文件菜单（打开、新建、保存、另存为）"
+                                ToolTip="{DynamicResource Str.Main.MenuFileTip}"
                                 Click="OnFileMenuButtonClick">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="文件" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Str.Main.MenuFile}" VerticalAlignment="Center"/>
                                 <TextBlock Text="▾" FontSize="10" Foreground="#475569" Margin="2,1,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
@@ -113,40 +113,40 @@
                                     <DropShadowEffect Color="#0F172A" BlurRadius="14" ShadowDepth="4" Opacity="0.14"/>
                                 </Border.Effect>
                                 <StackPanel>
-                                    <Button x:Name="OpenTemplateMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="打开 .albl 模板文件 (Ctrl+O)" Click="OnFileMenuOpenTemplateClick">
+                                    <Button x:Name="OpenTemplateMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.OpenTemplateTip}" Click="OnFileMenuOpenTemplateClick">
                                         <DockPanel>
                                             <TextBlock DockPanel.Dock="Right" Text="Ctrl+O" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="16,0,0,0"/>
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Path Data="M 2,4 H 8 L 10,6 H 18 V 16 H 2 Z" Stroke="#0066CC" StrokeThickness="1.5" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                <TextBlock Text="打开模板" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{DynamicResource Str.Main.OpenTemplate}" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </DockPanel>
                                     </Button>
-                                    <Button x:Name="NewTemplateBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="新建空白标签模板 (Ctrl+N)" Click="OnFileMenuNewTemplateClick">
+                                    <Button x:Name="NewTemplateBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.NewTip}" Click="OnFileMenuNewTemplateClick">
                                         <DockPanel>
                                             <TextBlock DockPanel.Dock="Right" Text="Ctrl+N" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="16,0,0,0"/>
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 9.5,9 V 14 M 7,11.5 H 12" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                <TextBlock Text="新建" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{DynamicResource Str.Main.New}" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </DockPanel>
                                     </Button>
                                     <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
-                                    <Button x:Name="SaveTemplateMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="覆盖保存当前模板 (Ctrl+S)" Click="OnFileMenuSaveTemplateClick">
+                                    <Button x:Name="SaveTemplateMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.SaveTip}" Click="OnFileMenuSaveTemplateClick">
                                         <DockPanel>
                                             <TextBlock DockPanel.Dock="Right" Text="Ctrl+S" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="16,0,0,0"/>
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Path Data="M 3,2 H 14 L 17,5 V 17 H 3 Z M 6,2 V 7 H 13 V 2 M 6,17 V 11 H 14 V 17" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                <TextBlock Text="保存" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{DynamicResource Str.Common.Save}" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </DockPanel>
                                     </Button>
-                                    <Button x:Name="SaveAsBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="另存为新 .albl 模板 (Ctrl+Shift+S)" Click="OnFileMenuSaveAsTemplateClick">
+                                    <Button x:Name="SaveAsBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.SaveAsTip}" Click="OnFileMenuSaveAsTemplateClick">
                                         <DockPanel>
                                             <TextBlock DockPanel.Dock="Right" Text="Ctrl+Shift+S" FontSize="11" Foreground="#64748B" VerticalAlignment="Center" Margin="16,0,0,0"/>
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <Path Data="M 3,2 H 14 L 17,5 V 17 H 3 Z M 6,2 V 7 H 13 V 2 M 7,13 H 13 M 10,10 V 16" Stroke="#334155" StrokeThickness="1.35" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                <TextBlock Text="另存为" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{DynamicResource Str.Common.SaveAs}" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </DockPanel>
                                     </Button>
@@ -163,10 +163,10 @@
                                 FontWeight="SemiBold"
                                 Margin="0,0,1,0"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
-                                ToolTip="工具菜单（BTW 转换、MCP 与 AI 设置、.albl 文件关联）"
+                                ToolTip="{DynamicResource Str.Main.MenuToolsTip}"
                                 Click="OnToolsMenuButtonClick">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="工具" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Str.Main.MenuTools}" VerticalAlignment="Center"/>
                                 <TextBlock Text="▾" FontSize="10" Foreground="#475569" Margin="2,1,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
@@ -191,36 +191,36 @@
                                     <DropShadowEffect Color="#0F172A" BlurRadius="14" ShadowDepth="4" Opacity="0.14"/>
                                 </Border.Effect>
                                 <StackPanel>
-                                    <Button x:Name="MigrationWizardBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="BarTender 2016 存量模板 (.btw / .xml) 只读迁移转换" Click="OnToolsMenuMigrationWizardClick">
+                                    <Button x:Name="MigrationWizardBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.BtwConvertTip}" Click="OnToolsMenuMigrationWizardClick">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Data="M 2,8 H 14 M 10,4 L 14,8 L 10,12 M 4,3 H 2 V 13 H 4" Stroke="#334155" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="BTW 转换" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource Str.Main.BtwConvert}" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
                                     <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
-                                    <Button x:Name="ToolsMcpSettingsMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="打开本机 MCP 服务状态与设置弹窗" Click="OnToolsMenuMcpSettingsClick">
+                                    <Button x:Name="ToolsMcpSettingsMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.McpSettingsTip}" Click="OnToolsMenuMcpSettingsClick">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Data="M 3,5 H 15 M 3,10 H 15 M 3,15 H 15 M 6,5 A 1.5,1.5 0 1 0 6,5.01 M 12,10 A 1.5,1.5 0 1 0 12,10.01 M 8,15 A 1.5,1.5 0 1 0 8,15.01" Stroke="#0066CC" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="MCP 服务设置" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource Str.Main.McpSettings}" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
-                                    <Button x:Name="ToolsAiSettingsMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="打开 AI 标签助手模型与连接配置弹窗" Click="OnToolsMenuAiSettingsClick">
+                                    <Button x:Name="ToolsAiSettingsMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.AiSettingsTip}" Click="OnToolsMenuAiSettingsClick">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Data="M 9,2 L 10.6,6.4 L 15,8 L 10.6,9.6 L 9,14 L 7.4,9.6 L 3,8 L 7.4,6.4 Z" Stroke="#0066CC" StrokeThickness="1.4" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="AI 模型与连接设置" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource Str.Main.AiSettings}" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
                                     <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
-                                    <Button x:Name="RegisterShellAssocMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="将 .albl 文件与本程序关联并注册资源管理器缩略图（当前用户，免管理员）" Click="OnToolsMenuRegisterShellAssocClick">
+                                    <Button x:Name="RegisterShellAssocMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.RegisterShellTip}" Click="OnToolsMenuRegisterShellAssocClick">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 7,12 L 9,14 L 13,9.5" Stroke="#0066CC" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="注册/修复 .albl 文件关联" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource Str.Main.RegisterShell}" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
-                                    <Button x:Name="UnregisterShellAssocMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="取消当前用户的 .albl 文件关联与缩略图注册" Click="OnToolsMenuUnregisterShellAssocClick">
+                                    <Button x:Name="UnregisterShellAssocMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.UnregisterShellTip}" Click="OnToolsMenuUnregisterShellAssocClick">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 7.5,10 L 12.5,15 M 12.5,10 L 7.5,15" Stroke="#64748B" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="取消 .albl 文件关联" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource Str.Main.UnregisterShell}" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>
@@ -228,7 +228,7 @@
                         </Popup>
                     </StackPanel>
 
-                    <!-- Help Dropdown (T2.25, Design Mode Only) -->
+                    <!-- Help Dropdown (T2.25 / T2.33, Design Mode Only) -->
                     <StackPanel x:Name="HelpMenuHost" Orientation="Horizontal" VerticalAlignment="Center">
                         <Button x:Name="HelpMenuBtn"
                                 Style="{StaticResource TitleBarButtonStyle}"
@@ -236,10 +236,10 @@
                                 FontWeight="SemiBold"
                                 Margin="0,0,1,0"
                                 WindowChrome.IsHitTestVisibleInChrome="True"
-                                ToolTip="帮助菜单（快捷键说明、诊断日志、关于）"
+                                ToolTip="{DynamicResource Str.Main.MenuHelpTip}"
                                 Click="OnHelpMenuButtonClick">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="帮助" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource Str.Main.MenuHelp}" VerticalAlignment="Center"/>
                                 <TextBlock Text="▾" FontSize="10" Foreground="#475569" Margin="2,1,0,0" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
@@ -258,29 +258,42 @@
                                     BorderThickness="1"
                                     CornerRadius="8"
                                     Padding="5"
-                                    MinWidth="204"
+                                    MinWidth="228"
                                     PreviewKeyDown="OnHelpMenuPopupPreviewKeyDown">
                                 <Border.Effect>
                                     <DropShadowEffect Color="#0F172A" BlurRadius="14" ShadowDepth="4" Opacity="0.14"/>
                                 </Border.Effect>
                                 <StackPanel>
-                                    <Button x:Name="ShortcutGuideMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="查看模板设计与打印常用快捷键" Click="OnHelpMenuShortcutGuideClick">
+                                    <Button x:Name="LanguageMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Lang.MenuToolTip}" Click="OnHelpMenuLanguageClick">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Path Data="M 2,5 H 16 V 14 H 2 Z M 5,8 H 6 M 8.5,8 H 9.5 M 12,8 H 13 M 5,11 H 13" Stroke="#334155" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="快捷键说明" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Button>
-                                    <Button x:Name="OpenLogsFolderMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="在资源管理器中打开本地诊断日志目录" Click="OnHelpMenuOpenLogsFolderClick">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Path Data="M 2,4 H 8 L 10,6 H 17 V 15 H 2 Z" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="打开诊断日志目录" VerticalAlignment="Center"/>
+                                            <Path Data="M 9,2 A 7,7 0 1 0 9,16 A 7,7 0 1 0 9,2 Z M 2,9 H 16 M 9,2 C 11.2,4.2 11.2,13.8 9,16 M 9,2 C 6.8,4.2 6.8,13.8 9,16" Stroke="#0066CC" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource Str.Lang.MenuTitle}" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
                                     <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
-                                    <Button x:Name="AboutVersionMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="查看软件版本号与运行环境" Click="OnHelpMenuAboutVersionClick">
+                                    <Button x:Name="ShortcutGuideMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.ShortcutGuideTip}" Click="OnHelpMenuShortcutGuideClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 2,5 H 16 V 14 H 2 Z M 5,8 H 6 M 8.5,8 H 9.5 M 12,8 H 13 M 5,11 H 13" Stroke="#334155" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource Str.Main.ShortcutGuide}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="OpenLogsFolderMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.OpenLogsTip}" Click="OnHelpMenuOpenLogsFolderClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 2,4 H 8 L 10,6 H 17 V 15 H 2 Z" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource Str.Main.OpenLogs}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button x:Name="CheckUpdatesMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.CheckUpdatesTip}" Click="OnHelpMenuCheckUpdatesClick">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Path Data="M 9,2.5 A 6.5,6.5 0 1 1 3.4,12.3 M 9,5.5 V 9.5 M 9,9.5 L 11.5,11.2 M 2.5,9.5 L 3.4,12.5 L 6.3,11.6" Stroke="#0066CC" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource Str.Main.CheckUpdates}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Border Height="1" Background="#E2E8F0" Margin="6,4"/>
+                                    <Button x:Name="AboutVersionMenuBtn" Style="{StaticResource FileMenuItemButtonStyle}" ToolTip="{DynamicResource Str.Main.AboutTip}" Click="OnHelpMenuAboutVersionClick">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <Path Data="M 9,2 A 7,7 0 1 0 9,16 A 7,7 0 1 0 9,2 Z M 9,8 V 12.5 M 9,5.5 V 6" Stroke="#0066CC" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Fill="Transparent" Width="13" Height="13" Stretch="Uniform" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="关于 AutoLabel" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{DynamicResource Str.Main.About}" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>
@@ -294,11 +307,11 @@
                             Padding="4,0"
                             Margin="0,0,1,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="新建空白标签模板 (Ctrl+N)"
+                            ToolTip="{DynamicResource Str.Main.NewTip}"
                             Click="OnNewTemplateClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="M 4,2 H 11 L 15,6 V 17 H 4 Z M 11,2 V 6 H 15 M 9.5,9 V 14 M 7,11.5 H 12" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="新建" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Str.Main.New}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
@@ -308,7 +321,7 @@
                             Width="26"
                             Margin="0,0,1,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="保存当前模板 (Ctrl+S)"
+                            ToolTip="{DynamicResource Str.Main.SaveTip}"
                             Click="OnSaveTemplateClick">
                         <Path Data="M 3,2 H 14 L 17,5 V 17 H 3 Z M 6,2 V 7 H 13 V 2 M 6,17 V 11 H 14 V 17" Stroke="#334155" StrokeThickness="1.4" StrokeLineJoin="Round" Width="14" Height="14" Stretch="Uniform"/>
                     </Button>
@@ -318,11 +331,11 @@
                             Style="{StaticResource PrimaryButtonStyle}"
                             Height="28" Padding="6,0" FontSize="11.5" Margin="0,0,1,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="打印当前模板 (Ctrl+P / F9)"
+                            ToolTip="{DynamicResource Str.Main.PrintTip}"
                             Click="OnPrintClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="M 5,6 V 2 H 15 V 6 M 4,14 H 2 V 8 A 2,2 0 0 1 4,6 H 16 A 2,2 0 0 1 18,8 V 14 H 16 M 5,11 H 15 V 18 H 5 Z" Stroke="White" StrokeThickness="1.5" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="打印 (F9)" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Str.Main.Print}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="DesignerPreviewBtn"
@@ -330,11 +343,11 @@
                             Padding="4,0"
                             Margin="0,0,1,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="打开逐号打印预览窗口 (F5)"
+                            ToolTip="{DynamicResource Str.Main.PreviewTip}"
                             Click="OnPreviewClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="M 1,9 C 4,4 14,4 17,9 C 14,14 4,14 1,9 Z M 9,6.5 A 2.5,2.5 0 1 0 9,11.5 A 2.5,2.5 0 1 0 9,6.5 Z" Stroke="#334155" StrokeThickness="1.4" Width="13" Height="13" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="预览 (F5)" VerticalAlignment="Center"/>
+                            <TextBlock Text="{DynamicResource Str.Main.Preview}" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
 
@@ -346,7 +359,7 @@
                             Width="26"
                             Margin="0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="撤销 (Ctrl+Z)"
+                            ToolTip="{DynamicResource Str.Main.UndoTip}"
                             Click="OnUndoClick">
                         <Path Data="M 6,5 L 2,9 L 6,13 M 2,9 H 12 A 4,4 0 0 1 12,17 H 9" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform"/>
                     </Button>
@@ -355,7 +368,7 @@
                             Width="26"
                             Margin="0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="重做 (Ctrl+Y / Ctrl+Shift+Z)"
+                            ToolTip="{DynamicResource Str.Main.RedoTip}"
                             Click="OnRedoClick">
                         <Path Data="M 12,5 L 16,9 L 12,13 M 16,9 H 6 A 4,4 0 0 0 6,17 H 9" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="13" Height="13" Stretch="Uniform"/>
                     </Button>
@@ -364,21 +377,13 @@
 
                     <!-- Template Configuration Dialogs -->
                     <Button x:Name="PageSetupBtn"
-                            Content="页面与偏移"
+                            Content="{DynamicResource Str.Main.PageSetup}"
                             Style="{StaticResource TitleBarPageSetupButtonStyle}"
                             Padding="4,0"
                             Margin="0,0,1,0"
                             WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="设置标签尺寸、多列排布与整体打印偏移"
+                            ToolTip="{DynamicResource Str.Main.PageSetupTip}"
                             Click="OnPageSetupClick"/>
-                    <Button x:Name="FieldManagerBtn"
-                            Content="数据源管理"
-                            Style="{StaticResource TitleBarDataSourceButtonStyle}"
-                            Padding="4,0"
-                            Margin="0,0,1,0"
-                            WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="管理共享数据源、日期/时间与流水号规则"
-                            Click="OnOpenFieldManagerClick"/>
                 </StackPanel>
 
                 <!-- Center: Draggable Caption Area with Centered Compact Title (auto-ellipsis) -->
@@ -426,11 +431,11 @@
                             Click="OnToggleAiAssistantClick">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path x:Name="AiAssistantToggleIcon" Data="M 8,1 L 9.8,6.2 L 15,8 L 9.8,9.8 L 8,15 L 6.2,9.8 L 1,8 L 6.2,6.2 Z" Fill="#94A3B8" Width="11" Height="11" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="AiAssistantToggleText" Text="AI 助手" Foreground="#64748B" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="AiAssistantToggleText" Text="{DynamicResource Str.Main.AiAssistant}" Foreground="#64748B" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="ToggleModeBtn"
-                            Content="返回日常打印"
+                            Content="{DynamicResource Str.Main.ReturnDailyMode}"
                             Height="26"
                             Padding="6,0"
                             FontSize="11.5"
@@ -855,7 +860,7 @@
                             <!-- Tab 1: Data Sources -->
                             <DockPanel x:Name="DataSourcesTabPanel" Visibility="Collapsed">
                                 <DockPanel DockPanel.Dock="Top" Margin="0,0,0,6">
-                                    <Button Content="管理..." DockPanel.Dock="Right" Style="{StaticResource CompactToolbarButtonStyle}" Height="22" Padding="8,0" FontSize="11" Foreground="#0066CC" FontWeight="SemiBold" Click="OnOpenFieldManagerClick"/>
+                                    <Button x:Name="LeftDataSourceManageBtn" Content="管理..." DockPanel.Dock="Right" Style="{StaticResource CompactToolbarButtonStyle}" Height="22" Padding="8,0" FontSize="11" Foreground="#0066CC" FontWeight="SemiBold" ToolTip="管理共享数据源、日期/时间与流水号规则" Click="OnOpenFieldManagerClick"/>
                                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                         <Path Data="M 3,5 C 3,3.3 15,3.3 15,5 V 13 C 15,14.7 3,14.7 3,13 Z M 3,5 C 3,6.7 15,6.7 15,5 M 3,9 C 3,10.7 15,10.7 15,9" Stroke="#0066CC" StrokeThickness="1.4" Width="13" Height="13" Stretch="Uniform" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                         <TextBlock Text="数据源" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" VerticalAlignment="Center"/>
@@ -934,15 +939,34 @@
                                             </ContextMenu>
                                         </ListBox.ContextMenu>
                                     </ListBox>
-                                    <Border Grid.Row="1" Background="{StaticResource SurfaceChromeBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1,0,1,1" Padding="3,3">
-                                        <UniformGrid Columns="6">
-                                            <Button x:Name="AddLayerBtn" Content="+" ToolTip="新建层" Height="24" Padding="0" FontWeight="Bold" FontSize="13" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnAddLayerClick"/>
-                                            <Button x:Name="DuplicateLayerBtn" Content="❐" ToolTip="复制层 (Ctrl+J / Ctrl+Shift+D)" Height="24" Padding="0" FontSize="11" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnDuplicateLayerClick"/>
-                                            <Button x:Name="DeleteLayerBtn" Content="✕" ToolTip="删除层" Height="24" Padding="0" FontSize="11" Foreground="#DC2626" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnDeleteLayerClick"/>
-                                            <Button x:Name="MoveLayerUpBtn" Content="↑" ToolTip="上移一层（更靠顶层）" Height="24" Padding="0" FontSize="11.5" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnMoveLayerUpClick"/>
-                                            <Button x:Name="MoveLayerDownBtn" Content="↓" ToolTip="下移一层（更靠底层）" Height="24" Padding="0" FontSize="11.5" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnMoveLayerDownClick"/>
-                                            <Button x:Name="LayerPropsBtn" Content="⚙" ToolTip="层属性与条件打印..." Height="24" Padding="0" FontSize="11.5" Style="{StaticResource CompactToolbarButtonStyle}" Click="OnOpenLayerPropertiesClick"/>
-                                        </UniformGrid>
+                                    <Border Grid.Row="1" Background="{StaticResource SurfaceWhiteBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1,0,1,1" Padding="0,5">
+                                        <Border.Resources>
+                                            <Style x:Key="LayerActionBarButtonStyle" TargetType="Button" BasedOn="{StaticResource IconToolbarButtonStyle}">
+                                                <Setter Property="Width" Value="26"/>
+                                                <Setter Property="Height" Value="26"/>
+                                                <Setter Property="Margin" Value="2,0"/>
+                                            </Style>
+                                        </Border.Resources>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                            <Button x:Name="AddLayerBtn" ToolTip="新建层" Style="{StaticResource LayerActionBarButtonStyle}" Click="OnAddLayerClick">
+                                                <Path Data="M 6,1 V 11 M 1,6 H 11" Stroke="#0066CC" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="11" Height="11" Stretch="Uniform"/>
+                                            </Button>
+                                            <Button x:Name="DeleteLayerBtn" ToolTip="删除层" Style="{StaticResource LayerActionBarButtonStyle}" Click="OnDeleteLayerClick">
+                                                <Path Data="M 1,1 L 9,9 M 9,1 L 1,9" Stroke="#DC2626" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Width="10" Height="10" Stretch="Uniform"/>
+                                            </Button>
+                                            <Button x:Name="DuplicateLayerBtn" ToolTip="复制层 (Ctrl+J / Ctrl+Shift+D)" Style="{StaticResource LayerActionBarButtonStyle}" Click="OnDuplicateLayerClick">
+                                                <Path Data="M 4,4 H 12 V 13 H 4 Z M 1,10 V 1 H 9" Stroke="#334155" StrokeThickness="1.3" StrokeLineJoin="Round" Width="12" Height="12" Stretch="Uniform"/>
+                                            </Button>
+                                            <Button x:Name="MoveLayerUpBtn" ToolTip="上移一层（更靠顶层）" Style="{StaticResource LayerActionBarButtonStyle}" Click="OnMoveLayerUpClick">
+                                                <Path Data="M 5,10 V 1 M 1,5 L 5,1 L 9,5" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="10" Height="11" Stretch="Uniform"/>
+                                            </Button>
+                                            <Button x:Name="MoveLayerDownBtn" ToolTip="下移一层（更靠底层）" Style="{StaticResource LayerActionBarButtonStyle}" Click="OnMoveLayerDownClick">
+                                                <Path Data="M 5,1 V 10 M 1,6 L 5,10 L 9,6" Stroke="#334155" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Width="10" Height="11" Stretch="Uniform"/>
+                                            </Button>
+                                            <Button x:Name="LayerPropsBtn" ToolTip="层属性与条件打印..." Style="{StaticResource LayerActionBarButtonStyle}" Click="OnOpenLayerPropertiesClick">
+                                                <Path Data="M 12,15 A 3,3 0 1 0 12,9 A 3,3 0 1 0 12,15 Z M 19.4,15 A 1.65,1.65 0 0 0 19.73,16.82 L 19.79,16.88 A 2,2 0 1 1 16.96,19.71 L 16.9,19.65 A 1.65,1.65 0 0 0 15.08,19.32 A 1.65,1.65 0 0 0 14.08,20.83 V 21 A 2,2 0 1 1 10.08,21 V 20.91 A 1.65,1.65 0 0 0 9,19.4 A 1.65,1.65 0 0 0 7.18,19.73 L 7.12,19.79 A 2,2 0 1 1 4.29,16.96 L 4.35,16.9 A 1.65,1.65 0 0 0 4.68,15.08 A 1.65,1.65 0 0 0 3.17,14.08 H 3 A 2,2 0 1 1 3,10.08 H 3.09 A 1.65,1.65 0 0 0 4.6,9 A 1.65,1.65 0 0 0 4.27,7.18 L 4.21,7.12 A 2,2 0 1 1 7.04,4.29 L 7.1,4.35 A 1.65,1.65 0 0 0 8.92,4.68 H 9 A 1.65,1.65 0 0 0 10,3.17 V 3 A 2,2 0 1 1 14,3 V 3.09 A 1.65,1.65 0 0 0 15,4.6 A 1.65,1.65 0 0 0 16.82,4.27 L 16.88,4.21 A 2,2 0 1 1 19.71,7.04 L 19.65,7.1 A 1.65,1.65 0 0 0 19.32,8.92 V 9 A 1.65,1.65 0 0 0 20.83,10 H 21 A 2,2 0 1 1 21,14 H 20.91 A 1.65,1.65 0 0 0 19.4,15 Z" Stroke="#334155" StrokeThickness="1.6" StrokeLineJoin="Round" Width="12" Height="12" Stretch="Uniform"/>
+                                            </Button>
+                                        </StackPanel>
                                     </Border>
                                 </Grid>
                             </DockPanel>
@@ -988,8 +1012,8 @@
                                         ToolTip="切换到数据源面板"
                                         Click="OnLeftTabDataSourcesClick">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <Path Data="M 3,5 C 3,3.3 15,3.3 15,5 V 13 C 15,14.7 3,14.7 3,13 Z M 3,5 C 3,6.7 15,6.7 15,5 M 3,9 C 3,10.7 15,10.7 15,9" Stroke="#475569" StrokeThickness="1.3" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="LeftTabDataSourcesLabel" Text="数据源" FontSize="11.5" Foreground="#334155" VerticalAlignment="Center"/>
+                                        <Path Data="M 3,5 C 3,3.3 15,3.3 15,5 V 13 C 15,14.7 3,14.7 3,13 Z M 3,5 C 3,6.7 15,6.7 15,5 M 3,9 C 3,10.7 15,10.7 15,9" Stroke="#475569" StrokeThickness="1.3" Width="10" Height="10" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="LeftTabDataSourcesLabel" Text="{DynamicResource Str.Main.TabDataSources}" FontSize="11" Foreground="#334155" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock x:Name="LeftTabDataSourcesCountText" Text="" FontSize="10" Foreground="#64748B" Margin="2,0,0,0" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
@@ -999,8 +1023,8 @@
                                         ToolTip="切换到层面板"
                                         Click="OnLeftTabLayersClick">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,9.5 L 9,13.5 L 16,9.5 M 2,13 L 9,17 L 16,13" Stroke="#475569" StrokeThickness="1.3" StrokeLineJoin="Round" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="LeftTabLayersLabel" Text="层" FontSize="11.5" Foreground="#334155" VerticalAlignment="Center"/>
+                                        <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,9.5 L 9,13.5 L 16,9.5 M 2,13 L 9,17 L 16,13" Stroke="#475569" StrokeThickness="1.3" StrokeLineJoin="Round" Width="10" Height="10" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="LeftTabLayersLabel" Text="{DynamicResource Str.Main.TabLayers}" FontSize="11" Foreground="#334155" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock x:Name="LeftTabLayersCountText" Text="(1)" FontSize="10" Foreground="#64748B" Margin="2,0,0,0" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
@@ -1010,8 +1034,8 @@
                                         ToolTip="切换到画布对象树"
                                         Click="OnLeftTabElementsClick">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,10 L 9,14 L 16,10" Stroke="#0066CC" StrokeThickness="1.3" StrokeLineJoin="Round" Width="11" Height="11" Stretch="Uniform" Margin="0,0,4,0" VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="LeftTabElementsLabel" Text="对象" FontSize="11.5" FontWeight="SemiBold" Foreground="#0066CC" VerticalAlignment="Center"/>
+                                        <Path Data="M 9,2 L 16,6 L 9,10 L 2,6 Z M 2,10 L 9,14 L 16,10" Stroke="#0066CC" StrokeThickness="1.3" StrokeLineJoin="Round" Width="10" Height="10" Stretch="Uniform" Margin="0,0,3,0" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="LeftTabElementsLabel" Text="{DynamicResource Str.Main.TabObjects}" FontSize="11" FontWeight="SemiBold" Foreground="#0066CC" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                                         <TextBlock x:Name="LeftTabElementsCountText" Text="" FontSize="10" Foreground="#0066CC" Margin="2,0,0,0" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </Button>
@@ -1621,7 +1645,7 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="StatusBarText" Grid.Column="0" Text="就绪 — 请打开或新建 .albl 标签模板" Foreground="#334155" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="StatusBarText" Grid.Column="0" Text="{DynamicResource Str.Main.StatusReady}" Foreground="#334155" FontSize="11.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                     <Button x:Name="StatusPageSpecBtn"
                             Grid.Column="1"
                             Style="{StaticResource StatusBarPillButtonStyle}"
@@ -1632,14 +1656,14 @@
                             <Path Data="M 2,3 H 14 V 11 H 2 Z M 5,3 V 6 M 8,3 V 5 M 11,3 V 6"
                                   Stroke="#64748B" StrokeThickness="1.2" Width="12" Height="10" Stretch="Uniform"
                                   Margin="0,0,5,0" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="PageSpecText" Text="未打开模板" Foreground="#334155" FontSize="11" FontWeight="Medium" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="PageSpecText" Text="{DynamicResource Str.Main.NoTemplateOpened}" Foreground="#334155" FontSize="11" FontWeight="Medium" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                 </Grid>
 
                 <TextBlock x:Name="StatusShortcutHintText"
                            Grid.Column="1"
-                           Text="Ctrl+S 保存 · Ctrl+P 打印 · Ctrl+N/O/W 标签页 · Ctrl+C/X/V/A · Del 删除 · 方向键微调"
+                           Text="{DynamicResource Str.Main.ShortcutHint}"
                            Foreground="{StaticResource TextMutedBrush}"
                            FontSize="11"
                            HorizontalAlignment="Right"
@@ -1647,6 +1671,20 @@
                            TextTrimming="CharacterEllipsis"/>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="UpdateAvailableBadgeBtn"
+                            Visibility="Collapsed"
+                            Content="{DynamicResource Str.Main.UpdateAvailableBadge}"
+                            Style="{StaticResource StatusBarPillButtonStyle}"
+                            Height="20"
+                            Padding="8,0"
+                            Margin="8,0,0,0"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Background="#EFF6FF"
+                            BorderBrush="#93C5FD"
+                            Foreground="#1D4ED8"
+                            ToolTip="{DynamicResource Str.Main.UpdateAvailableBadgeTip}"
+                            Click="OnUpdateBadgeClick"/>
                     <Border Width="1" Height="12" Background="{StaticResource HairlineBorderBrush}" Margin="10,0,8,0" VerticalAlignment="Center"/>
                     <Button x:Name="VersionStatusBtn"
                             Content="0.11.0.0"

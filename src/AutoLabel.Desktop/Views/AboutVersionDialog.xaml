@@ -1,12 +1,12 @@
 <Window x:Class="AutoLabel.Desktop.Views.AboutVersionDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="关于 AutoLabel — 版本信息"
+        Title="{DynamicResource Str.About.Title}"
         Width="480" SizeToContent="Height"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
         Background="#EFF2F6"
-        FontFamily="Microsoft YaHei UI, Segoe UI"
+        FontFamily="Segoe UI, Microsoft YaHei UI"
         TextOptions.TextFormattingMode="Display">
     <Window.Resources>
         <ResourceDictionary>
@@ -22,8 +22,9 @@
             <DockPanel>
                 <TextBlock x:Name="CopyStatusText" VerticalAlignment="Center" FontSize="11.5" Foreground="#15803D"/>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
-                    <Button x:Name="CopyVersionBtn" Content="复制版本信息" Height="30" Padding="14,0" Margin="0,0,8,0" Click="OnCopyVersionClick"/>
-                    <Button x:Name="CloseVersionBtn" Content="关闭" Height="30" MinWidth="76" Style="{StaticResource PrimaryButtonStyle}" IsDefault="True" IsCancel="True" Click="OnCloseClick"/>
+                    <Button x:Name="CheckUpdatesBtn" Content="{DynamicResource Str.About.CheckUpdate}" Height="30" Padding="14,0" Margin="0,0,8,0" Click="OnCheckUpdatesClick"/>
+                    <Button x:Name="CopyVersionBtn" Content="{DynamicResource Str.About.CopyInfo}" Height="30" Padding="14,0" Margin="0,0,8,0" Click="OnCopyVersionClick"/>
+                    <Button x:Name="CloseVersionBtn" Content="{DynamicResource Str.Common.Close}" Height="30" MinWidth="76" Style="{StaticResource PrimaryButtonStyle}" IsDefault="True" IsCancel="True" Click="OnCloseClick"/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -43,7 +44,7 @@
                                 <TextBlock x:Name="MainVersionText" Text="0.10.0.0" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource BrandPrimaryHoverBrush}"/>
                             </Border>
                         </StackPanel>
-                        <TextBlock Text="内部工业标签设计与产线打印软件" FontSize="12" Foreground="{StaticResource TextMutedBrush}" Margin="0,4,0,0"/>
+                        <TextBlock Text="{DynamicResource Str.About.Subtitle}" FontSize="12" Foreground="{StaticResource TextMutedBrush}" Margin="0,4,0,0"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -52,7 +53,7 @@
             <Border Background="#FFFFFF" BorderBrush="#C9D2DD" BorderThickness="1" CornerRadius="8" Padding="14,12" Margin="0,0,0,12">
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="116"/>
+                        <ColumnDefinition Width="148"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
@@ -62,16 +63,16 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <TextBlock Grid.Row="0" Grid.Column="0" Text="文件版本" FontSize="12" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6"/>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Text="{DynamicResource Str.About.VersionLabel}" FontSize="12" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6"/>
                     <TextBlock x:Name="FileVersionText" Grid.Row="0" Grid.Column="1" FontSize="12" Foreground="{StaticResource TextPrimaryBrush}" FontWeight="Medium" Margin="0,0,0,6"/>
 
-                    <TextBlock Grid.Row="1" Grid.Column="0" Text="模板格式版本" FontSize="12" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6"/>
+                    <TextBlock Grid.Row="1" Grid.Column="0" Text="{DynamicResource Str.About.SchemaLabel}" FontSize="12" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6"/>
                     <TextBlock x:Name="SchemaVersionText" Grid.Row="1" Grid.Column="1" FontSize="12" Foreground="{StaticResource TextPrimaryBrush}" FontWeight="Medium" Margin="0,0,0,6"/>
 
-                    <TextBlock Grid.Row="2" Grid.Column="0" Text="运行框架" FontSize="12" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Text="{DynamicResource Str.About.RuntimeLabel}" FontSize="12" Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,6"/>
                     <TextBlock x:Name="RuntimeText" Grid.Row="2" Grid.Column="1" FontSize="12" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,6" TextWrapping="Wrap"/>
 
-                    <TextBlock Grid.Row="3" Grid.Column="0" Text="操作系统" FontSize="12" Foreground="{StaticResource TextMutedBrush}"/>
+                    <TextBlock Grid.Row="3" Grid.Column="0" Text="{DynamicResource Str.About.OsLabel}" FontSize="12" Foreground="{StaticResource TextMutedBrush}"/>
                     <TextBlock x:Name="OsText" Grid.Row="3" Grid.Column="1" FontSize="12" Foreground="{StaticResource TextPrimaryBrush}" TextWrapping="Wrap"/>
                 </Grid>
             </Border>
@@ -79,7 +80,7 @@
             <!-- Component Versions -->
             <Border Background="#FFFFFF" BorderBrush="#C9D2DD" BorderThickness="1" CornerRadius="8" Padding="14,10">
                 <StackPanel>
-                    <TextBlock Text="核心模块版本（统一由 Directory.Build.props 管控）" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+                    <TextBlock Text="{DynamicResource Str.About.ComponentsHeader}" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8"/>
                     <ItemsControl x:Name="ComponentsList">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>

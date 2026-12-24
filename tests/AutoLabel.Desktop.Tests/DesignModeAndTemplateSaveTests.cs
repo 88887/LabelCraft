@@ -316,7 +316,8 @@ namespace AutoLabel.Desktop.Tests
                         Assert.Equal(Visibility.Visible, win.SaveTemplateBtn.Visibility);
                         Assert.Equal(Visibility.Visible, win.SaveAsBtn.Visibility);
                         Assert.Equal(Visibility.Visible, win.PageSetupBtn.Visibility);
-                        Assert.Equal(Visibility.Visible, win.FieldManagerBtn.Visibility);
+                        Assert.Null(win.FindName("FieldManagerBtn"));
+                        Assert.Equal(Visibility.Visible, win.LeftDataSourceManageBtn.Visibility);
                         Assert.Equal(Visibility.Visible, win.MigrationWizardBtn.Visibility);
                         Assert.Equal("模板设计模式", win.ModeBadgeText.Text);
                         Assert.Equal("返回日常打印", win.ToggleModeBtn.Content as string);

@@ -239,7 +239,7 @@ namespace AutoLabel.Desktop
 
             if (LayersCountBadgeText != null)
             {
-                LayersCountBadgeText.Text = $"{layers.Count} 层";
+                LayersCountBadgeText.Text = LocalizationService.TranslateRuntimeText($"{layers.Count} 层");
             }
 
             _isSyncingLayersList = true;
@@ -333,7 +333,7 @@ namespace AutoLabel.Desktop
             };
             var nameText = new TextBlock
             {
-                Text = layer.Name,
+                Text = LocalizationService.TranslateRuntimeText(layer.Name),
                 FontSize = 12,
                 FontWeight = isActive ? FontWeights.SemiBold : FontWeights.Medium,
                 Foreground = layer.IsVisible
@@ -346,11 +346,11 @@ namespace AutoLabel.Desktop
             var badgePanel = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 0) };
             if (layer.PrintMode == LayerPrintMode.Never)
             {
-                badgePanel.Children.Add(CreateLayerMiniBadge("预印", Color.FromRgb(254, 243, 199), Color.FromRgb(180, 83, 9)));
+                badgePanel.Children.Add(CreateLayerMiniBadge(LocalizationService.TranslateRuntimeText("预印"), Color.FromRgb(254, 243, 199), Color.FromRgb(180, 83, 9)));
             }
             else if (layer.PrintMode == LayerPrintMode.Conditional)
             {
-                badgePanel.Children.Add(CreateLayerMiniBadge("条件", Color.FromRgb(224, 242, 254), Color.FromRgb(3, 105, 161)));
+                badgePanel.Children.Add(CreateLayerMiniBadge(LocalizationService.TranslateRuntimeText("条件"), Color.FromRgb(224, 242, 254), Color.FromRgb(3, 105, 161)));
             }
             if (layer.DesignOpacity < 0.999)
             {
@@ -382,7 +382,7 @@ namespace AutoLabel.Desktop
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand,
-                ToolTip = layer.IsVisible ? "点击在画布中隐藏该层（不影响打印）" : "点击在画布中显示该层",
+                ToolTip = LocalizationService.TranslateRuntimeText(layer.IsVisible ? "点击在画布中隐藏该层（不影响打印）" : "点击在画布中显示该层"),
                 Opacity = layer.IsVisible ? 1.0 : 0.5
             };
             var capturedLayerId = layer.Id;
@@ -402,7 +402,7 @@ namespace AutoLabel.Desktop
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand,
-                ToolTip = layer.IsLocked ? "点击解锁该层" : "点击锁定该层（禁止画布编辑）",
+                ToolTip = LocalizationService.TranslateRuntimeText(layer.IsLocked ? "点击解锁该层" : "点击锁定该层（禁止画布编辑）"),
                 Opacity = layer.IsLocked ? 1.0 : 0.45
             };
             lockBtn.Click += (_, e) =>
@@ -422,7 +422,7 @@ namespace AutoLabel.Desktop
                 BorderThickness = new Thickness(0),
                 Cursor = Cursors.Hand,
                 IsEnabled = _isDesignMode,
-                ToolTip = "复制该层 (Ctrl+J)",
+                ToolTip = LocalizationService.TranslateRuntimeText("复制该层 (Ctrl+J)"),
                 Opacity = _isDesignMode ? 0.72 : 0.35
             };
             dupBtn.Click += (_, e) =>
@@ -1214,7 +1214,7 @@ namespace AutoLabel.Desktop
                 var capturedLayerId = layer.Id;
                 var mi = new MenuItem
                 {
-                    Header = layer.Name + (layer.IsLocked ? " (已锁定)" : string.Empty),
+                    Header = LocalizationService.TranslateRuntimeText(layer.Name) + (layer.IsLocked ? LocalizationService.TranslateRuntimeText(" (已锁定)") : string.Empty),
                     IsEnabled = !layer.IsLocked
                 };
                 mi.Click += (_, __) =>

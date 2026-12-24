@@ -862,5 +862,86 @@ namespace AutoLabel.Desktop.Tests
                 }
             });
         }
+
+        [Fact]
+        public void LayerActionBar_MatchesCompactIconStyleAndFitsMinPanelWidth()
+        {
+            RunSta(() =>
+            {
+                var win = new MainWindow(suppressModalDialogs: true);
+                try
+                {
+                    win.SetDesignMode(true);
+                    var layersTabPanel = Assert.IsType<System.Windows.Controls.DockPanel>(win.FindName("LayersTabPanel"));
+                    layersTabPanel.Visibility = System.Windows.Visibility.Visible;
+
+                    var expectedNames = new[]
+                    {
+                        "AddLayerBtn",
+                        "DeleteLayerBtn",
+                        "DuplicateLayerBtn",
+                        "MoveLayerUpBtn",
+                        "MoveLayerDownBtn",
+                        "LayerPropsBtn"
+                    };
+
+                    var buttons = expectedNames
+                        .Select(name => Assert.IsType<System.Windows.Controls.Button>(win.FindName(name)))
+                        .ToList();
+
+                    var panel = Assert.IsType<System.Windows.Controls.StackPanel>(buttons[0].Parent);
+                    Assert.Equal(System.Windows.Controls.Orientation.Horizontal, panel.Orientation);
+                    Assert.Equal(System.Windows.HorizontalAlignment.Center, panel.HorizontalAlignment);
+                    Assert.Equal(expectedNames, panel.Children.OfType<System.Windows.Controls.Button>().Select(b => b.Name).ToArray());
+
+                    var iconToolbarStyle = Assert.IsType<System.Windows.Style>(win.TryFindResource("IconToolbarButtonStyle"));
+                    foreach (var btn in buttons)
+                    {
+                        Assert.NotNull(btn.Style);
+                        Assert.Same(iconToolbarStyle, btn.Style.BasedOn);
+                        Assert.Equal(26.0, btn.Width);
+                        Assert.Equal(26.0, btn.Height);
+                        Assert.False(string.IsNullOrWhiteSpace(btn.ToolTip as string));
+
+                        var iconPath = Assert.IsType<System.Windows.Shapes.Path>(btn.Content);
+                        Assert.InRange(iconPath.Width, 10.0, 12.0);
+                        Assert.InRange(iconPath.Height, 10.0, 12.0);
+                    }
+
+                    // Measure & arrange at minimum left-toolbox column width (210 DIP minus 10+10 margin = 190 DIP)
+                    var leftCol = Assert.IsType<System.Windows.Controls.ColumnDefinition>(win.FindName("LeftToolboxCol"));
+                    Assert.Equal(210.0, leftCol.MinWidth);
+                    panel.Measure(new System.Windows.Size(190.0, 36.0));
+                    Assert.True(panel.DesiredSize.Width <= 190.0, $"Expected layer action bar width <= 190 DIP, actual={panel.DesiredSize.Width}");
+                    panel.Arrange(new System.Windows.Rect(0, 0, 190.0, 36.0));
+                    panel.UpdateLayout();
+                    foreach (var btn in buttons)
+                    {
+                        Assert.Equal(26.0, btn.ActualWidth);
+                        Assert.Equal(26.0, btn.ActualHeight);
+                        var leftEdge = btn.TranslatePoint(new System.Windows.Point(0, 0), panel).X;
+                        var rightEdge = btn.TranslatePoint(new System.Windows.Point(btn.ActualWidth, 0), panel).X;
+                        Assert.True(leftEdge >= 0.0 && rightEdge <= 190.0,
+                            $"Button {btn.Name} clipped in 190 DIP panel: [{leftEdge}, {rightEdge}]");
+                    }
+
+                    // Single-layer design mode button states
+                    Assert.True(buttons[0].IsEnabled);  // AddLayerBtn
+                    Assert.False(buttons[1].IsEnabled); // DeleteLayerBtn
+                    Assert.True(buttons[2].IsEnabled);  // DuplicateLayerBtn
+                    Assert.False(buttons[3].IsEnabled); // MoveLayerUpBtn
+                    Assert.False(buttons[4].IsEnabled); // MoveLayerDownBtn
+                    Assert.True(buttons[5].IsEnabled);  // LayerPropsBtn
+
+                    // Daily mode disables all 6 layer action buttons
+                    win.SetDesignMode(false);
+                    Assert.All(buttons, b => Assert.False(b.IsEnabled));
+                }
+                finally
+                {
+                    win.Close();
+                }
+            });
+        }
     }
 }

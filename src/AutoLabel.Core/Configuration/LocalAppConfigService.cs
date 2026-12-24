@@ -301,12 +301,252 @@ namespace AutoLabel.Core.Configuration
         };
     }
 
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public enum AppUpdateSourceMode
+    {
+        GitHub = 0,
+        Http = 1,
+        LocalDirectory = 2,
+        Disabled = 3
+    }
+
+    public sealed class AppUpdateSettings
+    {
+        public const string DefaultGitHubRepositoryUrl = "https://github.com/88887/AutoLabel";
+
+        public AppUpdateSourceMode SourceMode { get; set; } = AppUpdateSourceMode.GitHub;
+        public bool AutoCheckOnStartup { get; set; } = true;
+        public string GitHubRepositoryUrl { get; set; } = DefaultGitHubRepositoryUrl;
+        public string HttpFeedUrl { get; set; } = string.Empty;
+        public string LocalFeedPath { get; set; } = string.Empty;
+        public bool IncludePrerelease { get; set; } = false;
+
+        public AppUpdateSettings Clone() => new AppUpdateSettings
+        {
+            SourceMode = SourceMode,
+            AutoCheckOnStartup = AutoCheckOnStartup,
+            GitHubRepositoryUrl = GitHubRepositoryUrl ?? string.Empty,
+            HttpFeedUrl = HttpFeedUrl ?? string.Empty,
+            LocalFeedPath = LocalFeedPath ?? string.Empty,
+            IncludePrerelease = IncludePrerelease
+        };
+
+        public static AppUpdateSettings Sanitize(AppUpdateSettings? source)
+        {
+            if (source == null)
+            {
+                return new AppUpdateSettings();
+            }
+
+            var mode = Enum.IsDefined(typeof(AppUpdateSourceMode), source.SourceMode)
+                ? source.SourceMode
+                : AppUpdateSourceMode.GitHub;
+
+            var repoUrl = (source.GitHubRepositoryUrl ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(repoUrl))
+            {
+                repoUrl = DefaultGitHubRepositoryUrl;
+            }
+
+            return new AppUpdateSettings
+            {
+                SourceMode = mode,
+                AutoCheckOnStartup = source.AutoCheckOnStartup,
+                GitHubRepositoryUrl = repoUrl,
+                HttpFeedUrl = (source.HttpFeedUrl ?? string.Empty).Trim(),
+                LocalFeedPath = (source.LocalFeedPath ?? string.Empty).Trim(),
+                IncludePrerelease = source.IncludePrerelease
+            };
+        }
+
+        public static bool TryValidate(AppUpdateSettings? settings, out string? errorMessage)
+        {
+            if (settings == null)
+            {
+                errorMessage = "更新配置不能为空。";
+                return false;
+            }
+
+            if (!Enum.IsDefined(typeof(AppUpdateSourceMode), settings.SourceMode))
+            {
+                errorMessage = "更新源类型无效。";
+                return false;
+            }
+
+            switch (settings.SourceMode)
+            {
+                case AppUpdateSourceMode.Disabled:
+                    errorMessage = null;
+                    return true;
+
+                case AppUpdateSourceMode.GitHub:
+                {
+                    var repoUrl = string.IsNullOrWhiteSpace(settings.GitHubRepositoryUrl)
+                        ? DefaultGitHubRepositoryUrl
+                        : settings.GitHubRepositoryUrl!.Trim();
+                    if (!IsValidHttpOrHttpsUrl(repoUrl, disallowQueryOrUserInfo: true, out var uri))
+                    {
+                        errorMessage = "GitHub 仓库地址必须为有效的 http:// 或 https:// 仓库 URL（不支持内嵌凭据或查询参数）。";
+                        return false;
+                    }
+
+                    var segments = uri!.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
+                    if (segments.Length < 2)
+                    {
+                        errorMessage = "GitHub 仓库地址须包含所有者与仓库名（例如 https://github.com/owner/repo）。";
+                        return false;
+                    }
+
+                    errorMessage = null;
+                    return true;
+                }
+
+                case AppUpdateSourceMode.Http:
+                {
+                    var feedUrl = (settings.HttpFeedUrl ?? string.Empty).Trim();
+                    if (string.IsNullOrWhiteSpace(feedUrl) ||
+                        !IsValidHttpOrHttpsUrl(feedUrl, disallowQueryOrUserInfo: false, out var uri))
+                    {
+                        errorMessage = "内网 HTTP 更新源必须为有效的 http:// 或 https:// 地址。";
+                        return false;
+                    }
+
+                    if (!string.IsNullOrEmpty(uri!.UserInfo))
+                    {
+                        errorMessage = "内网 HTTP 更新源地址不允许内嵌用户名或密码。";
+                        return false;
+                    }
+
+                    errorMessage = null;
+                    return true;
+                }
+
+                case AppUpdateSourceMode.LocalDirectory:
+                {
+                    var path = (settings.LocalFeedPath ?? string.Empty).Trim();
+                    if (!IsValidAbsoluteDirectoryPath(path))
+                    {
+                        errorMessage = "局域网共享目录或本地路径必须为有效的绝对路径（如 D:\\Updates\\AutoLabel 或 \\\\server\\share\\AutoLabel）。";
+                        return false;
+                    }
+
+                    errorMessage = null;
+                    return true;
+                }
+
+                default:
+                    errorMessage = "更新源类型无效。";
+                    return false;
+            }
+        }
+
+        private static bool IsValidHttpOrHttpsUrl(string value, bool disallowQueryOrUserInfo, out Uri? parsed)
+        {
+            parsed = null;
+            if (string.IsNullOrWhiteSpace(value) || ContainsControlChar(value))
+            {
+                return false;
+            }
+
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
+            {
+                return false;
+            }
+
+            if (!string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(uri.Host))
+            {
+                return false;
+            }
+
+            if (disallowQueryOrUserInfo && (!string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment)))
+            {
+                return false;
+            }
+
+            parsed = uri;
+            return true;
+        }
+
+        private static bool IsValidAbsoluteDirectoryPath(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value) || ContainsControlChar(value))
+            {
+                return false;
+            }
+
+            if (value.IndexOf('"') >= 0 || value.IndexOf('<') >= 0 || value.IndexOf('>') >= 0 ||
+                value.IndexOf('|') >= 0 || value.IndexOf('*') >= 0 || value.IndexOf('?') >= 0)
+            {
+                return false;
+            }
+
+            if (value.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                value.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+                value.StartsWith("file://", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var isUnc = value.StartsWith(@"\\", StringComparison.Ordinal);
+            if (isUnc)
+            {
+                var uncParts = value.Substring(2).Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+                if (uncParts.Length < 2)
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                if (value.Length < 3 || !char.IsLetter(value[0]) || value[1] != ':' || (value[2] != '\\' && value[2] != '/'))
+                {
+                    return false;
+                }
+            }
+
+            try
+            {
+                if (!Path.IsPathRooted(value))
+                {
+                    return false;
+                }
+
+                _ = Path.GetFullPath(value);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool ContainsControlChar(string value)
+        {
+            for (var i = 0; i < value.Length; i++)
+            {
+                if (char.IsControl(value[i]))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     public sealed class LocalAppConfig
     {
         public Dictionary<string, string> TemplatePrinterBindings { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         public List<string> RecentTemplates { get; set; } = new List<string>();
         public McpServerSettings Mcp { get; set; } = new McpServerSettings();
         public AiAssistantSettings Ai { get; set; } = new AiAssistantSettings();
+        public AppUpdateSettings Update { get; set; } = new AppUpdateSettings();
         public Dictionary<string, PrinterProfile> PrinterProfiles { get; set; } = new Dictionary<string, PrinterProfile>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>REQ-DES-11 (T2.13): optional custom file path for the global data source store; empty/null uses default %LocalAppData%\AutoLabel\global-data-sources.json.</summary>
@@ -315,6 +555,10 @@ namespace AutoLabel.Core.Configuration
 
         /// <summary>REQ-DES-01 (T2.20-P1): user-saved local thermal media presets (local machine only, never written to .albl).</summary>
         public List<LabelMediaPreset> CustomMediaPresets { get; set; } = new List<LabelMediaPreset>();
+
+        /// <summary>REQ-I18N-01 (T2.33): optional UI language code (zh-CN / en-US / vi-VN); null means not yet configured.</summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? UiLanguage { get; set; }
     }
 
     public sealed class LocalAppConfigService
@@ -380,6 +624,7 @@ namespace AutoLabel.Core.Configuration
                 {
                     cfg.Ai.TimeoutSeconds = AiAssistantSettings.DefaultTimeoutSeconds;
                 }
+                cfg.Update = AppUpdateSettings.Sanitize(cfg.Update);
                 var normalizedProfiles = new Dictionary<string, PrinterProfile>(StringComparer.OrdinalIgnoreCase);
                 if (cfg.PrinterProfiles != null)
                 {
@@ -407,6 +652,7 @@ namespace AutoLabel.Core.Configuration
                     }
                 }
                 cfg.CustomMediaPresets = normalizedPresets;
+                cfg.UiLanguage = Localization.CoreLocalization.NormalizeLanguageCode(cfg.UiLanguage);
                 return cfg;
             }
             catch (Errors.AutoLabelException)
@@ -549,6 +795,22 @@ namespace AutoLabel.Core.Configuration
                 ShowProcessingDetails = settings.ShowProcessingDetails,
                 VerifiedConfigFingerprint = (settings.VerifiedConfigFingerprint ?? string.Empty).Trim()
             };
+            Save(cfg);
+        }
+
+        public void SaveUpdateSettings(AppUpdateSettings settings)
+        {
+            if (settings == null) throw new ArgumentNullException(nameof(settings));
+            var sanitized = AppUpdateSettings.Sanitize(settings);
+            if (!AppUpdateSettings.TryValidate(sanitized, out var error))
+            {
+                throw new Errors.AutoLabelException(
+                    Errors.AutoLabelErrorCode.InvalidArgument,
+                    error ?? "自动更新配置无效。");
+            }
+
+            var cfg = Load();
+            cfg.Update = sanitized;
             Save(cfg);
         }
 
@@ -695,6 +957,34 @@ namespace AutoLabel.Core.Configuration
             }
 
             return removed;
+        }
+
+        public string? TryGetUiLanguage()
+        {
+            try
+            {
+                var cfg = Load();
+                return Localization.CoreLocalization.NormalizeLanguageCode(cfg.UiLanguage);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public void SaveUiLanguage(string languageCode)
+        {
+            var normalized = Localization.CoreLocalization.NormalizeLanguageCode(languageCode);
+            if (normalized == null)
+            {
+                throw new Errors.AutoLabelException(
+                    Errors.AutoLabelErrorCode.InvalidArgument,
+                    "不支持的界面语言代码，仅支持 zh-CN、en-US、vi-VN。");
+            }
+
+            var cfg = Load();
+            cfg.UiLanguage = normalized;
+            Save(cfg);
         }
     }
 }

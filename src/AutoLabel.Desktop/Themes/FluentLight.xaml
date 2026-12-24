@@ -738,41 +738,6 @@
         <Setter Property="VerticalAlignment" Value="Center"/>
     </Style>
 
-    <!-- TitleBar Text Button with Built-In Leading Data-Source Icon (preserves string Content for compatibility) -->
-    <Style x:Key="TitleBarDataSourceButtonStyle" TargetType="Button" BasedOn="{StaticResource TitleBarButtonStyle}">
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="Bd"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="5"
-                            Padding="{TemplateBinding Padding}">
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
-                            <Path Data="M 3,4 C 3,2.5 13,2.5 13,4 V 12 C 13,13.5 3,13.5 3,12 Z M 3,4 C 3,5.5 13,5.5 13,4 M 3,8 C 3,9.5 13,9.5 13,8"
-                                  Stroke="#334155" StrokeThickness="1.35" StrokeLineJoin="Round" Fill="Transparent"
-                                  Width="13" Height="13" Stretch="Uniform" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
-                        </StackPanel>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#DCE3EC"/>
-                            <Setter TargetName="Bd" Property="BorderBrush" Value="#B8C3D0"/>
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="#CFD8E3"/>
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Bd" Property="Opacity" Value="0.35"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
     <!-- TitleBar Text Button with Built-In Leading Page-Setup Icon (preserves string Content for compatibility) -->
     <Style x:Key="TitleBarPageSetupButtonStyle" TargetType="Button" BasedOn="{StaticResource TitleBarButtonStyle}">
         <Setter Property="Template">

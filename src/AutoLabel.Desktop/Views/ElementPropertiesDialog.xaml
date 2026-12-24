@@ -1,10 +1,10 @@
 ﻿<Window x:Class="AutoLabel.Desktop.Views.ElementPropertiesDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="元素属性" Width="780" Height="630" MinWidth="680" MinHeight="500"
+        Title="{DynamicResource Str.Elem.Title}" Width="780" Height="630" MinWidth="680" MinHeight="500"
         WindowStartupLocation="CenterOwner"
         Background="#EFF2F6"
-        FontFamily="Microsoft YaHei UI, Segoe UI"
+        FontFamily="Segoe UI, Microsoft YaHei UI"
         TextOptions.TextFormattingMode="Display">
     <Window.Resources>
         <ResourceDictionary>
@@ -1101,63 +1101,63 @@
                                     <StackPanel>
                                         <!-- 1. 抑制 -->
                                         <Grid x:Name="RowTransformSuppression" Margin="0,2">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="抑制：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
                                             <TextBox x:Name="SummarySuppressionBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
                                             <Button Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="Suppression" Click="OnSelectTransformEditorClick"/>
                                         </Grid>
                                         <!-- 2. 偏移 (only visible when Date / Time) -->
                                         <Grid x:Name="RowTransformOffset" Visibility="Collapsed" Margin="0,2">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="偏移：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
                                             <TextBox x:Name="SummaryOffsetBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
                                             <Button Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="Offset" Click="OnSelectTransformEditorClick"/>
                                         </Grid>
                                         <!-- 3. 字符筛选器 -->
                                         <Grid x:Name="RowTransformFilter" Margin="0,2">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="字符筛选器：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
                                             <TextBox x:Name="SummaryFilterBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
                                             <Button Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="Filter" Click="OnSelectTransformEditorClick"/>
                                         </Grid>
                                         <!-- 4. 搜索并替换 -->
                                         <Grid x:Name="RowTransformReplace" Margin="0,2">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="搜索并替换：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
                                             <TextBox x:Name="SummaryReplaceBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
                                             <Button Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="Replace" Click="OnSelectTransformEditorClick"/>
                                         </Grid>
                                         <!-- 4b. 位置插入与删除 (T2.7-P2) -->
                                         <Grid x:Name="RowTransformPosEdit" Margin="0,2">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="位置编辑：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
                                             <TextBox x:Name="SummaryPosEditBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
                                             <Button Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="PosEdit" Click="OnSelectTransformEditorClick"/>
                                         </Grid>
                                         <!-- 5. 截短 -->
                                         <Grid x:Name="RowTransformTruncate" Margin="0,2">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="截短：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
                                             <TextBox x:Name="SummaryTruncateBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
                                             <Button Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="Truncate" Click="OnSelectTransformEditorClick"/>
                                         </Grid>
                                         <!-- 6. 字符数 -->
                                         <Grid x:Name="RowTransformCharCount" Margin="0,2">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="字符数：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
                                             <TextBox x:Name="SummaryCharCountBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
                                             <Button Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="CharCount" Click="OnSelectTransformEditorClick"/>
                                         </Grid>
                                         <!-- 7. 序列化 -->
                                         <Grid x:Name="RowTransformSerial" Margin="0,2">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="序列化：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
                                             <TextBox x:Name="SummarySerialBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
                                             <Button x:Name="BtnEditSerialTransform" Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="Serial" Click="OnSelectTransformEditorClick"/>
                                         </Grid>
                                         <!-- 8. 前缀和后缀 -->
                                         <Grid x:Name="RowTransformAffix" Margin="0,2">
-                                            <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="116"/><ColumnDefinition Width="*"/><ColumnDefinition Width="52"/></Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0" Text="前缀和后缀：" FontSize="12" Foreground="#334155" VerticalAlignment="Center"/>
                                             <TextBox x:Name="SummaryAffixBox" Grid.Column="1" Height="26" IsReadOnly="True" Background="#FFFFFF" Margin="0,0,6,0" FontSize="11.5"/>
                                             <Button Grid.Column="2" Content="编辑" Height="26" FontSize="11.5" Tag="Affix" Click="OnSelectTransformEditorClick"/>

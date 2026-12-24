@@ -218,7 +218,7 @@ namespace AutoLabel.Desktop
                 _undoRedo.PushSnapshot(tpl);
                 var lineEl = new LineElement
                 {
-                    Name = "分隔线",
+                    Name = LocalizationService.TranslateRuntimeText("分隔线"),
                     XMm = lineRes.XMm,
                     YMm = lineRes.YMm,
                     WidthMm = lineRes.WidthMm,
@@ -383,8 +383,8 @@ namespace AutoLabel.Desktop
 
             var orientTag = lineRes.Orientation switch
             {
-                LineOrientation.Horizontal => "水平",
-                LineOrientation.Vertical => "垂直",
+                LineOrientation.Horizontal => LocalizationService.TranslateRuntimeText("水平"),
+                LineOrientation.Vertical => LocalizationService.TranslateRuntimeText("垂直"),
                 _ => $"{lineRes.AngleDeg:0.#}°"
             };
             var badgeText = $"{lineRes.LengthMm:0.##} mm · {orientTag}";

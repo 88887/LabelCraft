@@ -38,17 +38,20 @@ namespace AutoLabel.Desktop.Services
 
         public static string GenerateNextLayerName(LabelTemplate template, string basePrefix = "层")
         {
+            var effectivePrefix = string.Equals(basePrefix, "层", StringComparison.Ordinal)
+                ? LocalizationService.TranslateRuntimeText("层")
+                : basePrefix;
             var layers = TemplateLayerResolver.GetEffectiveLayers(template);
             var existing = new HashSet<string>(
                 layers.Where(l => !string.IsNullOrWhiteSpace(l.Name)).Select(l => l.Name.Trim()),
                 StringComparer.OrdinalIgnoreCase);
 
             int idx = 1;
-            while (existing.Contains($"{basePrefix} {idx}"))
+            while (existing.Contains($"{effectivePrefix} {idx}") || existing.Contains($"{basePrefix} {idx}"))
             {
                 idx++;
             }
-            return $"{basePrefix} {idx}";
+            return $"{effectivePrefix} {idx}";
         }
 
         public static LabelLayer AddLayer(LabelTemplate template, string? name = null, int? insertIndex = null)

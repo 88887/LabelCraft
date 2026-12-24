@@ -51,6 +51,9 @@ namespace AutoLabel.Desktop.Views
         private static readonly SolidColorBrush BrushOkBg = CreateFrozenBrush(240, 253, 244);
         private static readonly SolidColorBrush BrushOkBorder = CreateFrozenBrush(134, 239, 172);
         private static readonly SolidColorBrush BrushOkText = CreateFrozenBrush(21, 128, 61);
+        private static readonly SolidColorBrush BrushInfoBg = CreateFrozenBrush(239, 246, 255);
+        private static readonly SolidColorBrush BrushInfoBorder = CreateFrozenBrush(147, 197, 253);
+        private static readonly SolidColorBrush BrushInfoText = CreateFrozenBrush(29, 78, 216);
         private static readonly SolidColorBrush BrushWarnBg = CreateFrozenBrush(255, 251, 235);
         private static readonly SolidColorBrush BrushWarnBorder = CreateFrozenBrush(252, 211, 77);
         private static readonly SolidColorBrush BrushWarnText = CreateFrozenBrush(180, 83, 9);
@@ -99,6 +102,16 @@ namespace AutoLabel.Desktop.Views
             try
             {
                 InitializeComponent();
+                AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
+                LocalizationService.AttachAutoTranslateTextBlock(TemplateSubtitleText);
+                LocalizationService.AttachAutoTranslateTextBlock(ColGapLabelText);
+                LocalizationService.AttachAutoTranslateTextBlock(TotalRowWidthText);
+                LocalizationService.AttachAutoTranslateTextBlock(DriverPrinterHeaderText);
+                LocalizationService.AttachAutoTranslateTextBlock(DriverPaperStatusText);
+                LocalizationService.AttachAutoTranslateTextBlock(DriverPaperGuidanceText);
+                LocalizationService.AttachAutoTranslateTextBlock(SchematicRowHeaderText);
+                LocalizationService.AttachAutoTranslateTextBlock(SchematicOffsetSummaryText);
+                LocalizationService.AttachAutoTranslateTextBlock(RulerHintText);
 
                 _queryDriverMedia = queryDriverMedia;
                 _openPrinterPreferencesAction = openPrinterPreferencesAction;
@@ -874,20 +887,24 @@ namespace AutoLabel.Desktop.Views
             DriverPaperStatusText.Text = check.StatusText;
             DriverPaperGuidanceText.Text = check.GuidanceText;
 
-            switch (check.State)
+            switch (PageSetupService.GetVisualLevel(check.State))
             {
-                case DriverPaperCheckState.Matched:
+                case DriverPaperVisualLevel.Ok:
                     DriverPaperStatusBorder.Background = BrushOkBg;
                     DriverPaperStatusBorder.BorderBrush = BrushOkBorder;
                     DriverPaperStatusText.Foreground = BrushOkText;
                     break;
-                case DriverPaperCheckState.PrinterUnavailable:
+                case DriverPaperVisualLevel.Info:
+                    DriverPaperStatusBorder.Background = BrushInfoBg;
+                    DriverPaperStatusBorder.BorderBrush = BrushInfoBorder;
+                    DriverPaperStatusText.Foreground = BrushInfoText;
+                    break;
+                case DriverPaperVisualLevel.Error:
                     DriverPaperStatusBorder.Background = BrushErrorBg;
                     DriverPaperStatusBorder.BorderBrush = BrushErrorBorder;
                     DriverPaperStatusText.Foreground = BrushErrorText;
                     break;
-                case DriverPaperCheckState.PaperSizeMismatch:
-                case DriverPaperCheckState.PaperSizeUnavailable:
+                case DriverPaperVisualLevel.Warning:
                 default:
                     DriverPaperStatusBorder.Background = BrushWarnBg;
                     DriverPaperStatusBorder.BorderBrush = BrushWarnBorder;

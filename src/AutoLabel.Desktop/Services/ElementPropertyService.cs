@@ -8,31 +8,89 @@ using SkiaSharp;
 
 namespace AutoLabel.Desktop.Services
 {
-    public sealed record SymbologyOptionItem(BarcodeSymbology Value, string Label, bool Is2D);
-    public sealed record TextAlignmentOptionItem(TextAlignment Value, string Label);
-    public sealed record TextVerticalAlignmentOptionItem(TextVerticalAlignment Value, string Label);
-    public sealed record TextAutoFitModeOptionItem(TextAutoFitMode Value, string Label);
-    public sealed record HriPositionOptionItem(HriPosition Value, string Label);
-    public sealed record BarcodeHriAlignmentOptionItem(BarcodeHriAlignment Value, string Label);
-    public sealed record LineOrientationOptionItem(LineOrientation Value, string Label)
+    public sealed record SymbologyOptionItem(BarcodeSymbology Value, string RawLabel, bool Is2D)
     {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record TextAlignmentOptionItem(TextAlignment Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record TextVerticalAlignmentOptionItem(TextVerticalAlignment Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record TextAutoFitModeOptionItem(TextAutoFitMode Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record HriPositionOptionItem(HriPosition Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record BarcodeHriAlignmentOptionItem(BarcodeHriAlignment Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record LineOrientationOptionItem(LineOrientation Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
         public bool IsHorizontal => Value == LineOrientation.Horizontal;
     }
     public sealed record FontFamilyOptionItem(string FamilyName, string Label, bool IsInstalled);
-    public sealed record NullableDoubleOptionItem(double? Value, string Label);
-    public sealed record NullableIntOptionItem(int? Value, string Label);
+    public sealed record NullableDoubleOptionItem(double? Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record NullableIntOptionItem(int? Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
     public sealed record IntOptionItem(int Value, string Label);
-    public sealed record BoolOptionItem(bool Value, string Label);
-    public sealed record QrStartModeOptionItem(QrStartMode Value, string Label);
-    public sealed record QrErrorCorrectionOptionItem(QrErrorCorrectionLevel Value, string Label);
-    public sealed record BarcodeTextEncodingOptionItem(BarcodeTextEncoding Value, string Label);
-    public sealed record DataMatrixSizeOptionItem(DataMatrixShapeMode Shape, int? FixedWidth, int? FixedHeight, string Label);
-    public sealed record DataMatrixPrefixOptionItem(DataMatrixPrefixMode Value, string Label);
-    public sealed record Code128CodeSetOptionItem(Code128CodeSetMode Value, string Label);
-    public sealed record Itf14BearerBarOptionItem(Itf14BearerBarMode Value, string Label);
-    public sealed record ShapeKindOptionItem(ShapeKind Value, string Label);
-    public sealed record ShapeDashStyleOptionItem(ShapeDashStyle Value, string Label);
-    public sealed record ShapeArcClosureOptionItem(ShapeArcClosure Value, string Label);
+    public sealed record BoolOptionItem(bool Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record QrStartModeOptionItem(QrStartMode Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record QrErrorCorrectionOptionItem(QrErrorCorrectionLevel Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record BarcodeTextEncodingOptionItem(BarcodeTextEncoding Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record DataMatrixSizeOptionItem(DataMatrixShapeMode Shape, int? FixedWidth, int? FixedHeight, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record DataMatrixPrefixOptionItem(DataMatrixPrefixMode Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record Code128CodeSetOptionItem(Code128CodeSetMode Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record Itf14BearerBarOptionItem(Itf14BearerBarMode Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record ShapeKindOptionItem(ShapeKind Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record ShapeDashStyleOptionItem(ShapeDashStyle Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
+    public sealed record ShapeArcClosureOptionItem(ShapeArcClosure Value, string RawLabel)
+    {
+        public string Label => LocalizationService.TranslateRuntimeText(RawLabel);
+    }
 
     public sealed record ShapeParameterUiSpec(
         bool UsesCornerRadius,

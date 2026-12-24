@@ -250,7 +250,6 @@ namespace AutoLabel.Desktop.Tests
                             win.UndoBtn,
                             win.RedoBtn,
                             win.PageSetupBtn,
-                            win.FieldManagerBtn,
                             win.DailyOpenTemplateBtn,
                             win.McpStatusBadgeBtn,
                             win.AiAssistantToggleBtn,
@@ -294,10 +293,10 @@ namespace AutoLabel.Desktop.Tests
                                 "UndoBtn",
                                 "RedoBtn",
                                 "TitleBarDividerConfig",
-                                "PageSetupBtn",
-                                "FieldManagerBtn"
+                                "PageSetupBtn"
                             },
                             designLeftNames);
+                        Assert.Null(win.FindName("FieldManagerBtn"));
 
                         // Pure icon undo/redo have complete tooltips
                         Assert.Contains("Ctrl+Z", win.UndoBtn.ToolTip?.ToString() ?? string.Empty);
@@ -923,10 +922,10 @@ namespace AutoLabel.Desktop.Tests
                                 "UndoBtn",
                                 "RedoBtn",
                                 "TitleBarDividerConfig",
-                                "PageSetupBtn",
-                                "FieldManagerBtn"
+                                "PageSetupBtn"
                             },
                             designLeftNames);
+                        Assert.Null(win.FindName("FieldManagerBtn"));
 
                         // Clicking QuickNewTemplateBtn creates a new template tab
                         var tabsBefore = win.OpenTabCountForTest;
@@ -1046,7 +1045,6 @@ namespace AutoLabel.Desktop.Tests
                             win.DesignerPrintBtn,
                             win.DesignerPreviewBtn,
                             win.PageSetupBtn,
-                            win.FieldManagerBtn,
                             win.McpStatusBadgeBtn,
                             win.AiAssistantToggleBtn,
                             win.ToggleModeBtn,

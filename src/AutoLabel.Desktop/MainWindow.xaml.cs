@@ -38,6 +38,8 @@ namespace AutoLabel.Desktop
         private readonly ILabelTemplateRepository _repository;
         private readonly ITemplateLockProvider _lockProvider;
         private readonly LocalAppConfigService _configService;
+        private readonly AppUpdateService _updateService;
+        private AppUpdateCheckResult? _latestBackgroundUpdateResult;
         private readonly BatchDataExpander _expander = new BatchDataExpander();
         private readonly IFontChecker _fontChecker;
         private readonly SkiaLabelRenderer _renderer;
@@ -107,7 +109,8 @@ namespace AutoLabel.Desktop
                     {
                         return Path.GetFileName(FilePath);
                     }
-                    return string.IsNullOrWhiteSpace(Loaded?.Template?.Name) ? "新建模板" : Loaded.Template.Name;
+                    var rawName = string.IsNullOrWhiteSpace(Loaded?.Template?.Name) ? "新建模板" : Loaded.Template.Name;
+                    return LocalizationService.TranslateRuntimeText(rawName);
                 }
             }
 
@@ -263,14 +266,19 @@ namespace AutoLabel.Desktop
             bool suppressModalDialogs = false,
             IFontChecker? fontChecker = null,
             Action<string>? openPrinterPreferencesAction = null,
-            bool deferInitialPrinterQuery = false)
+            bool deferInitialPrinterQuery = false,
+            AppUpdateService? updateService = null)
         {
             InitializeComponent();
+            LocalizationService.AttachWindow(this);
+            LocalizationService.AttachAutoTranslateTextBlock(StatusBarText);
+            LocalizationService.LanguageChanged += OnApplicationLanguageChanged;
             ElementsTreeList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(OnElementsTreeScrollChanged));
             ElementsTreeList.PreviewMouseWheel += OnElementsTreePreviewMouseWheel;
             _repository = repository ?? new AlblTemplateRepository();
             _lockProvider = lockProvider ?? new CrossProcessTemplateLockProvider();
             _configService = configService ?? new LocalAppConfigService();
+            _updateService = updateService ?? new AppUpdateService();
             _fontChecker = fontChecker ?? new SkiaFontChecker();
             _renderer = new SkiaLabelRenderer(_expander, null, _fontChecker);
             _logger = logger ?? new FileDiagnosticLogger();
@@ -290,7 +298,7 @@ namespace AutoLabel.Desktop
             if (VersionStatusBtn != null)
             {
                 VersionStatusBtn.Content = _versionSnapshot.ShortTag;
-                VersionStatusBtn.ToolTip = $"{_versionSnapshot.ProductName} {_versionSnapshot.ShortTag} — 点击查看软件版本与运行环境";
+                VersionStatusBtn.ToolTip = $"{_versionSnapshot.ProductName} {_versionSnapshot.ShortTag} — {LocalizationService.Get("Str.Main.VersionTip")}";
             }
             _logger.LogInfo("AppStartup", $"AutoLabel {_versionSnapshot.ShortTag} (File={_versionSnapshot.FileVersion}, Schema=v{_versionSnapshot.TemplateSchemaVersion}) started.");
             _pipeline = new PrintPipeline(
@@ -320,6 +328,12 @@ namespace AutoLabel.Desktop
             _mcpHostController.StatusChanged += OnMcpHostStatusChanged;
             _mcpHostController.InitializeOnStartup(startupConfig);
             UpdateMcpStatusBadge(_mcpHostController.CurrentStatus);
+
+            if (!suppressModalDialogs || updateService != null)
+            {
+                var capturedStartupUpdateConfig = startupConfig?.Update;
+                Loaded += (_, _) => _ = RunSilentStartupUpdateCheckAsync(capturedStartupUpdateConfig);
+            }
 
             PropTextAlignCombo.ItemsSource = ElementPropertyService.TextAlignmentOptions;
             PropTextVerticalAlignCombo.ItemsSource = ElementPropertyService.TextVerticalAlignmentOptions;
@@ -902,6 +916,97 @@ namespace AutoLabel.Desktop
             OnOpenAboutVersionClick(sender, e);
         }
 
+        private void OnHelpMenuLanguageClick(object sender, RoutedEventArgs e)
+        {
+            CloseHelpMenuPopup();
+            if (!_isDesignMode) return;
+            OpenLanguageSelectionDialog();
+        }
+
+        internal void OpenLanguageSelectionDialog()
+        {
+            var dialog = new LanguageSelectionDialog(LocalizationService.CurrentLanguage, isFirstRun: false);
+            if (IsVisible)
+            {
+                dialog.Owner = this;
+            }
+
+            if (ShowLanguageSelectionDialogOverride != null)
+            {
+                ShowLanguageSelectionDialogOverride(dialog, this);
+                return;
+            }
+
+            if (dialog.ShowDialog() == true)
+            {
+                var applied = LocalizationService.ApplyLanguage(dialog.SelectedLanguage, persist: true, configService: _configService);
+                StatusBarText.Text = LocalizationService.Format("Str.Lang.SwitchedStatus", Core.Localization.CoreLocalization.GetNativeLanguageName(applied));
+            }
+        }
+
+        private void OnApplicationLanguageChanged(object? sender, string newLanguage)
+        {
+            if (_isWindowClosed) return;
+            void Refresh()
+            {
+                UpdateWindowTitle();
+                if (VersionStatusBtn != null)
+                {
+                    VersionStatusBtn.ToolTip = $"{_versionSnapshot.ProductName} {_versionSnapshot.ShortTag} — {LocalizationService.Get("Str.Main.VersionTip")}";
+                }
+                if (ModeBadgeText != null)
+                {
+                    ModeBadgeText.Text = _isDesignMode
+                        ? LocalizationService.Get("Str.Main.ModeDesignBadge")
+                        : LocalizationService.Get("Str.Main.ModeDailyBadge");
+                }
+                if (ToggleModeBtn != null)
+                {
+                    ToggleModeBtn.Content = _isDesignMode
+                        ? LocalizationService.Get("Str.Main.ReturnDailyMode")
+                        : LocalizationService.Get("Str.Main.EnterDesignMode");
+                }
+                UpdatePageSpecBadge();
+                RefreshTemplateTabsBar();
+                RefreshElementsTree();
+                RefreshLayersPanel();
+                RefreshDataSourcesList();
+                InitializeShapePickerPopup();
+                UpdateMcpStatusBadge(_mcpHostController.CurrentStatus);
+                if (_latestBackgroundUpdateResult != null)
+                {
+                    ApplyBackgroundUpdateCheckResult(_latestBackgroundUpdateResult);
+                }
+                LocalizationService.RefreshAutoTranslateTextBlock(StatusBarText);
+            }
+
+            if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            {
+                return;
+            }
+
+            if (Dispatcher.CheckAccess())
+            {
+                Refresh();
+            }
+            else
+            {
+                Dispatcher.BeginInvoke((Action)Refresh);
+            }
+        }
+
+        private void OnHelpMenuCheckUpdatesClick(object sender, RoutedEventArgs e)
+        {
+            CloseHelpMenuPopup();
+            if (!_isDesignMode) return;
+            OpenUpdateSettingsDialog();
+        }
+
+        private void OnUpdateBadgeClick(object sender, RoutedEventArgs e)
+        {
+            OpenUpdateSettingsDialog();
+        }
+
         private void OnStatusPageSpecClick(object sender, RoutedEventArgs e)
         {
             if (!_isDesignMode) return;
@@ -1433,10 +1538,9 @@ namespace AutoLabel.Desktop
             BindLoadedTemplateToUi();
         }
 
-        private void BindLoadedTemplateToUi(LocalAppConfig? preloadedConfig = null)
+        private void UpdatePageSpecBadge()
         {
-            CancelPendingPlacement(updateStatus: false);
-            if (_currentLoaded == null) return;
+            if (_currentLoaded == null || PageSpecText == null) return;
             var tpl = _currentLoaded.Template;
             var offsetPart = Math.Abs(tpl.CalibrationOffset.OffsetXMm) >= 0.0005 || Math.Abs(tpl.CalibrationOffset.OffsetYMm) >= 0.0005
                 ? $" · 偏移 X:{tpl.CalibrationOffset.OffsetXMm:+0.##;-0.##;0} Y:{tpl.CalibrationOffset.OffsetYMm:+0.##;-0.##;0} mm"
@@ -1444,7 +1548,16 @@ namespace AutoLabel.Desktop
             var paperPart = tpl.Page.HasNonZeroMargins
                 ? $" · 纸张 {tpl.Page.TotalPaperWidthMm:0.##}×{tpl.Page.TotalPaperHeightMm:0.##} mm"
                 : $" · 整排 {tpl.Page.TotalRowWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm";
-            PageSpecText.Text = $"{tpl.Page.LabelWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm · {tpl.Page.Columns} 列 · 间距 {tpl.Page.ColumnGapMm:0.##} mm{paperPart}{offsetPart}";
+            var rawSpec = $"{tpl.Page.LabelWidthMm:0.##}×{tpl.Page.LabelHeightMm:0.##} mm · {tpl.Page.Columns} 列 · 间距 {tpl.Page.ColumnGapMm:0.##} mm{paperPart}{offsetPart}";
+            PageSpecText.Text = LocalizationService.TranslateRuntimeText(rawSpec);
+        }
+
+        private void BindLoadedTemplateToUi(LocalAppConfig? preloadedConfig = null)
+        {
+            CancelPendingPlacement(updateStatus: false);
+            if (_currentLoaded == null) return;
+            var tpl = _currentLoaded.Template;
+            UpdatePageSpecBadge();
 
             if (!_isInitialPrinterDiscoveryPending)
             {
@@ -1581,7 +1694,7 @@ namespace AutoLabel.Desktop
                 {
                     if (!seenMissing.Add(miss.GlobalDataSourceId)) continue;
                     _dataSourceListEntries.Add(new DataSourceListEntry(IsGlobal: true, IsMissing: true, miss.GlobalDataSourceId, miss.NameSnapshot));
-                    displayItems.Add(new DataSourceDisplayItem($"⚠ [缺失全局] {miss.DisplayLabel}（双击修复）", null));
+                    displayItems.Add(new DataSourceDisplayItem(LocalizationService.TranslateRuntimeText($"⚠ [缺失全局] {miss.DisplayLabel}（双击修复）"), null));
                 }
 
                 foreach (var f in tpl.Fields)
@@ -1598,7 +1711,7 @@ namespace AutoLabel.Desktop
                         _ => f.DisplayName
                     };
                     _dataSourceListEntries.Add(new DataSourceListEntry(IsGlobal: false, IsMissing: false, f.Id, f.DisplayName));
-                    displayItems.Add(new DataSourceDisplayItem(label, f.Description));
+                    displayItems.Add(new DataSourceDisplayItem(LocalizationService.TranslateRuntimeText(label), f.Description));
                 }
             }
 
@@ -1615,7 +1728,7 @@ namespace AutoLabel.Desktop
                     _ => string.Empty
                 };
                 _dataSourceListEntries.Add(new DataSourceListEntry(IsGlobal: true, IsMissing: false, g.Id, g.DisplayName));
-                displayItems.Add(new DataSourceDisplayItem($"🌐 [全局] {g.DisplayName}{gTypeTag}{gRefTag}", g.Description));
+                displayItems.Add(new DataSourceDisplayItem(LocalizationService.TranslateRuntimeText($"🌐 [全局] {g.DisplayName}{gTypeTag}{gRefTag}"), g.Description));
             }
 
             DataSourcesList.ItemsSource = displayItems.Count > 0 ? displayItems : null;
@@ -2058,7 +2171,7 @@ namespace AutoLabel.Desktop
             {
                 ElementsTreeList.ItemsSource = null;
                 ElementsTreeList.ItemsSource = elements
-                    .Select(e => $"{FieldConfigurationService.DescribeElement(e, _currentLoaded.Template)}  ({e.XMm:0.#},{e.YMm:0.#})")
+                    .Select(e => $"{LocalizationService.TranslateRuntimeText(FieldConfigurationService.DescribeElement(e, _currentLoaded.Template))}  ({e.XMm:0.#},{e.YMm:0.#})")
                     .ToList();
 
                 if (preferredIndex.HasValue && preferredIndex.Value >= 0 && preferredIndex.Value < elements.Count)
@@ -2770,11 +2883,12 @@ namespace AutoLabel.Desktop
                     var targetH = page.LabelHeightMm * DipPerMm * z;
                     DesignerCanvasImage.Width = targetW;
                     DesignerCanvasImage.Height = targetH;
+                    LocalizationService.ClearLocalizedText(CanvasZoomPercentText);
                     CanvasZoomPercentText.Text = $"{Math.Round(z * 100):0}%";
                 }
                 else
                 {
-                    CanvasZoomPercentText.Text = "适应";
+                    LocalizationService.SetLocalizedText(CanvasZoomPercentText, "Str.Main.ZoomFit");
                     var hasOuter = TryGetDesignerViewportOuterSize(out var outerW, out var outerH);
 
                     if (hasValidPage && hasOuter)
@@ -4353,7 +4467,7 @@ namespace AutoLabel.Desktop
             UpdateWindowTitle();
             RefreshDesignerCanvasZoomLayout();
             RefreshTemplateTabsBar();
-            StatusBarText.Text = $"已新建模板标签页：{_openTabs[_activeTabIndex].DisplayTitle}（未保存）。";
+            StatusBarText.Text = LocalizationService.TranslateRuntimeText($"已新建模板标签页：{_openTabs[_activeTabIndex].DisplayTitle}（未保存）。");
         }
 
         private async void OnSaveTemplateClick(object sender, RoutedEventArgs e)
@@ -4752,26 +4866,26 @@ namespace AutoLabel.Desktop
                     McpStatusBadgeBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86EFAC"));
                     McpStatusDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#16A34A"));
                     McpStatusBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#166534"));
-                    McpStatusBadgeText.Text = $"MCP 运行中 · {snapshot.Port}";
-                    McpStatusBadgeBtn.ToolTip = $"MCP 服务运行中（{snapshot.EndpointUrl}）— 点击配置";
+                    McpStatusBadgeText.Text = LocalizationService.TranslateRuntimeText($"MCP 运行中 · {snapshot.Port}");
+                    McpStatusBadgeBtn.ToolTip = LocalizationService.TranslateRuntimeText($"MCP 服务运行中（{snapshot.EndpointUrl}）— 点击配置");
                     break;
                 case McpHostState.Faulted:
                     McpStatusBadgeBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FEF2F2"));
                     McpStatusBadgeBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FCA5A5"));
                     McpStatusDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DC2626"));
                     McpStatusBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#991B1B"));
-                    McpStatusBadgeText.Text = "MCP 异常";
+                    McpStatusBadgeText.Text = LocalizationService.TranslateRuntimeText("MCP 异常");
                     McpStatusBadgeBtn.ToolTip = string.IsNullOrWhiteSpace(snapshot.ErrorMessage)
-                        ? "MCP 服务异常 — 点击查看并修复"
-                        : $"MCP 服务异常：{snapshot.ErrorMessage}";
+                        ? LocalizationService.TranslateRuntimeText("MCP 服务异常 — 点击查看并修复")
+                        : LocalizationService.TranslateRuntimeText($"MCP 服务异常：{snapshot.ErrorMessage}");
                     break;
                 default:
                     McpStatusBadgeBtn.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F8FAFC"));
                     McpStatusBadgeBtn.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
                     McpStatusDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8"));
                     McpStatusBadgeText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#475569"));
-                    McpStatusBadgeText.Text = "MCP 已关闭";
-                    McpStatusBadgeBtn.ToolTip = "本机 MCP 服务已关闭 — 点击打开设置";
+                    McpStatusBadgeText.Text = LocalizationService.TranslateRuntimeText("MCP 已关闭");
+                    McpStatusBadgeBtn.ToolTip = LocalizationService.TranslateRuntimeText("本机 MCP 服务已关闭 — 点击打开设置");
                     break;
             }
         }
@@ -4779,6 +4893,7 @@ namespace AutoLabel.Desktop
         protected override void OnClosed(EventArgs e)
         {
             _isWindowClosed = true;
+            LocalizationService.LanguageChanged -= OnApplicationLanguageChanged;
             Interlocked.Increment(ref _printerListDiscoveryVersion);
             Interlocked.Increment(ref _printerStatusQueryVersion);
             Loaded -= OnMainWindowLoadedStartBackgroundPrinterDiscovery;
@@ -4881,7 +4996,6 @@ namespace AutoLabel.Desktop
             SaveTemplateBtn.Visibility = vis;
             SaveAsBtn.Visibility = vis;
             PageSetupBtn.Visibility = vis;
-            FieldManagerBtn.Visibility = vis;
             if (MigrationWizardBtn != null) MigrationWizardBtn.Visibility = vis;
             UndoBtn.Visibility = vis;
             RedoBtn.Visibility = vis;
@@ -4899,8 +5013,12 @@ namespace AutoLabel.Desktop
                     : "当前模板纸张规格（日常打印模式下只读）";
             }
 
-            ModeBadgeText.Text = designMode ? "模板设计模式" : "日常打印模式";
-            ToggleModeBtn.Content = designMode ? "返回日常打印" : "进入设计模式";
+            ModeBadgeText.Text = designMode
+                ? LocalizationService.Get("Str.Main.ModeDesignBadge")
+                : LocalizationService.Get("Str.Main.ModeDailyBadge");
+            ToggleModeBtn.Content = designMode
+                ? LocalizationService.Get("Str.Main.ReturnDailyMode")
+                : LocalizationService.Get("Str.Main.EnterDesignMode");
             UpdateWindowTitle();
             if (cancelledInteraction)
             {
@@ -5120,7 +5238,9 @@ namespace AutoLabel.Desktop
 
         private void UpdateWindowTitle()
         {
-            var modeLabel = _isDesignMode ? "模板设计" : "日常打印";
+            var modeLabel = _isDesignMode
+                ? LocalizationService.Get("Str.Main.ModeDesign")
+                : LocalizationService.Get("Str.Main.ModeDaily");
             string docLabel;
             if (!string.IsNullOrWhiteSpace(_currentFilePath))
             {
@@ -5136,7 +5256,7 @@ namespace AutoLabel.Desktop
             }
             else
             {
-                docLabel = "空白模板";
+                docLabel = LocalizationService.Get("Str.Main.BlankTemplate");
             }
 
             var compactTitle = $"{docLabel} · {modeLabel}";
@@ -5149,12 +5269,151 @@ namespace AutoLabel.Desktop
 
         internal AppVersionSnapshot VersionSnapshotForTest => _versionSnapshot;
         internal Action<AboutVersionDialog, Window>? ShowAboutVersionDialogOverride { get; set; }
+        internal Action<UpdateSettingsDialog, Window>? ShowUpdateSettingsDialogOverride { get; set; }
+        internal Action<LanguageSelectionDialog, Window>? ShowLanguageSelectionDialogOverride { get; set; }
+        internal bool IsPrintingForTest { get => _isPrinting; set => _isPrinting = value; }
+
+        internal async Task<AppUpdateCheckResult?> RunSilentStartupUpdateCheckAsync(AppUpdateSettings? startupUpdateSettings = null)
+        {
+            try
+            {
+                var settings = startupUpdateSettings;
+                if (settings == null)
+                {
+                    try
+                    {
+                        settings = _configService.Load().Update;
+                    }
+                    catch
+                    {
+                        return null;
+                    }
+                }
+
+                var sanitized = AppUpdateSettings.Sanitize(settings);
+                if (sanitized.SourceMode == AppUpdateSourceMode.Disabled || !sanitized.AutoCheckOnStartup)
+                {
+                    return null;
+                }
+
+                var result = await _updateService.CheckForUpdatesAsync(sanitized, isSilentBackground: true).ConfigureAwait(false);
+                await Dispatcher.InvokeAsync(() => ApplyBackgroundUpdateCheckResult(result));
+                return result;
+            }
+            catch
+            {
+                // Startup update check must never crash or interrupt design/print workflows.
+                return null;
+            }
+        }
+
+        private void ApplyBackgroundUpdateCheckResult(AppUpdateCheckResult result)
+        {
+            _latestBackgroundUpdateResult = result;
+            if (UpdateAvailableBadgeBtn == null)
+            {
+                return;
+            }
+
+            if (result.Status == AppUpdateStatusKind.UpdateAvailable && !string.IsNullOrWhiteSpace(result.TargetVersion))
+            {
+                UpdateAvailableBadgeBtn.Content = LocalizationService.Format("Str.Main.UpdateAvailableBadge", result.TargetVersion);
+                UpdateAvailableBadgeBtn.ToolTip = LocalizationService.Format("Str.Main.UpdateAvailableBadgeTip", result.TargetVersion);
+                UpdateAvailableBadgeBtn.Visibility = Visibility.Visible;
+            }
+            else if (result.Status == AppUpdateStatusKind.ReadyToRestart && !string.IsNullOrWhiteSpace(result.TargetVersion))
+            {
+                UpdateAvailableBadgeBtn.Content = LocalizationService.Format("Str.Main.UpdateReadyBadge", result.TargetVersion);
+                UpdateAvailableBadgeBtn.ToolTip = LocalizationService.Format("Str.Main.UpdateReadyBadgeTip", result.TargetVersion);
+                UpdateAvailableBadgeBtn.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                UpdateAvailableBadgeBtn.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        internal bool HasAnyUnsavedTemplateChanges()
+        {
+            SaveActiveTabState();
+
+            if (_openTabs.Count > 0)
+            {
+                foreach (var tab in _openTabs)
+                {
+                    if (tab.Loaded == null)
+                    {
+                        continue;
+                    }
+
+                    if (!tab.IsInitialDefaultDemo && string.IsNullOrWhiteSpace(tab.FilePath))
+                    {
+                        return true;
+                    }
+
+                    if (!string.IsNullOrEmpty(tab.LoadedDesignFingerprint))
+                    {
+                        var currentFingerprint = DesignerTemplateSaveService.ComputeDesignFingerprint(
+                            tab.Loaded.Template,
+                            tab.Loaded.Assets);
+                        if (!string.Equals(currentFingerprint, tab.LoadedDesignFingerprint, StringComparison.Ordinal))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            }
+
+            if (_currentLoaded == null || string.IsNullOrEmpty(_loadedDesignFingerprint))
+            {
+                return false;
+            }
+
+            var activeFingerprint = DesignerTemplateSaveService.ComputeDesignFingerprint(
+                _currentLoaded.Template,
+                _currentLoaded.Assets);
+            return !string.Equals(activeFingerprint, _loadedDesignFingerprint, StringComparison.Ordinal);
+        }
+
+        internal void OpenUpdateSettingsDialog()
+        {
+            var dlg = new UpdateSettingsDialog(
+                configService: _configService,
+                updateService: _updateService,
+                isPrintingProvider: () => _isPrinting,
+                hasUnsavedChangesProvider: HasAnyUnsavedTemplateChanges,
+                initialCheckResult: _latestBackgroundUpdateResult);
+
+            if (ShowUpdateSettingsDialogOverride != null)
+            {
+                if (new System.Windows.Interop.WindowInteropHelper(this).Handle != IntPtr.Zero)
+                {
+                    dlg.Owner = this;
+                }
+                ShowUpdateSettingsDialogOverride(dlg, this);
+                if (dlg.LatestCheckResult != null)
+                {
+                    ApplyBackgroundUpdateCheckResult(dlg.LatestCheckResult);
+                }
+                return;
+            }
+
+            if (_suppressModalDialogs) return;
+            dlg.Owner = this;
+            dlg.ShowDialog();
+            if (dlg.LatestCheckResult != null)
+            {
+                ApplyBackgroundUpdateCheckResult(dlg.LatestCheckResult);
+            }
+        }
 
         private void OnOpenAboutVersionClick(object sender, RoutedEventArgs e)
         {
             if (ShowAboutVersionDialogOverride != null)
             {
-                var overrideDlg = new AboutVersionDialog(_versionSnapshot);
+                var overrideDlg = new AboutVersionDialog(_versionSnapshot, checkUpdatesAction: OpenUpdateSettingsDialog);
                 if (new System.Windows.Interop.WindowInteropHelper(this).Handle != IntPtr.Zero)
                 {
                     overrideDlg.Owner = this;
@@ -5163,7 +5422,7 @@ namespace AutoLabel.Desktop
                 return;
             }
             if (_suppressModalDialogs) return;
-            var dlg = new AboutVersionDialog(_versionSnapshot) { Owner = this };
+            var dlg = new AboutVersionDialog(_versionSnapshot, checkUpdatesAction: OpenUpdateSettingsDialog) { Owner = this };
             dlg.ShowDialog();
         }
 
@@ -5930,32 +6189,44 @@ namespace AutoLabel.Desktop
                 return;
             }
 
-            var hasPaperMismatch = false;
+            DriverPaperVisualLevel level;
             if (_currentLoaded != null)
             {
                 var paperCheck = PageSetupService.EvaluateDriverPaperMatch(_currentLoaded.Template.Page, media);
-                hasPaperMismatch = paperCheck.State == DriverPaperCheckState.PaperSizeUnavailable ||
-                                   paperCheck.State == DriverPaperCheckState.PaperSizeMismatch;
-                PrinterStatusText.Text = paperCheck.State switch
-                {
-                    DriverPaperCheckState.PaperSizeUnavailable =>
-                        $"状态：{status.StatusText} · ⚠ 无法获取驱动纸张尺寸（仅提示，不阻止打印）",
-                    DriverPaperCheckState.PaperSizeMismatch =>
-                        $"状态：{status.StatusText} · ⚠ 驱动纸张 {media.PaperWidthMm:0.#}×{media.PaperHeightMm:0.#} mm 与模板整排 {paperCheck.ExpectedTotalRowWidthMm:0.#}×{paperCheck.ExpectedHeightMm:0.#} mm 不一致（仅提示，不阻止打印）",
-                    _ =>
-                        $"状态：{status.StatusText} · 驱动纸张：{media.PaperWidthMm:0.#}×{media.PaperHeightMm:0.#} mm ({media.DpiX} dpi)"
-                };
+                var formatted = PageSetupService.FormatCompactPrinterStatus(
+                    status,
+                    media,
+                    paperCheck,
+                    includeMatchedSuffix: false);
+                PrinterStatusText.Text = formatted.Text;
+                level = formatted.Level;
+            }
+            else if (media.PrintChannel == PrintChannelKind.TsplRaw || media.PrintChannel == PrintChannelKind.ZplRaw)
+            {
+                var channelLabel = media.PrintChannel == PrintChannelKind.TsplRaw ? "TSPL" : "ZPL";
+                var dpiPart = media.DpiX > 0 ? $" ({media.DpiX} dpi)" : string.Empty;
+                PrinterStatusText.Text = $"状态：{status.StatusText} · 预计 {channelLabel} 原生直发{dpiPart}";
+                level = (status.HasError || status.IsOutOfPaper || !status.IsOnline)
+                    ? DriverPaperVisualLevel.Warning
+                    : DriverPaperVisualLevel.Ok;
             }
             else
             {
                 PrinterStatusText.Text = media.PaperSizeAvailable
                     ? $"状态：{status.StatusText} · 驱动纸张：{media.PaperWidthMm:0.#}×{media.PaperHeightMm:0.#} mm ({media.DpiX} dpi)"
                     : $"状态：{status.StatusText} · ⚠ 无法获取驱动纸张尺寸";
+                level = (status.HasError || status.IsOutOfPaper || !status.IsOnline || !media.PaperSizeAvailable)
+                    ? DriverPaperVisualLevel.Warning
+                    : DriverPaperVisualLevel.Ok;
             }
 
-            PrinterStatusText.Foreground = (status.HasError || status.IsOutOfPaper || !status.IsOnline || !media.PaperSizeAvailable || hasPaperMismatch)
-                ? new SolidColorBrush(Color.FromRgb(180, 83, 9))
-                : new SolidColorBrush(Color.FromRgb(21, 128, 61));
+            PrinterStatusText.Foreground = level switch
+            {
+                DriverPaperVisualLevel.Error => new SolidColorBrush(Color.FromRgb(220, 38, 38)),
+                DriverPaperVisualLevel.Warning => new SolidColorBrush(Color.FromRgb(180, 83, 9)),
+                DriverPaperVisualLevel.Info => new SolidColorBrush(Color.FromRgb(29, 78, 216)),
+                _ => new SolidColorBrush(Color.FromRgb(21, 128, 61))
+            };
         }
 
         private void OnPrintModeChanged(object sender, RoutedEventArgs e)
@@ -7505,7 +7776,7 @@ namespace AutoLabel.Desktop
             {
                 case CanvasPlacementTool.Text:
                 {
-                    const string defaultText = "新文字";
+                    var defaultText = LocalizationService.Get("Str.Main.DefaultNewText");
                     const double defaultFontSizePt = 10;
                     var fontFamily = ResolveDefaultTextFontFamily();
                     var (snugW, snugH) = MeasureSnugTextBoxMm(defaultText, fontFamily, defaultFontSizePt);
@@ -7776,7 +8047,7 @@ namespace AutoLabel.Desktop
                 var group = groups[g];
                 var header = new TextBlock
                 {
-                    Text = group.Title,
+                    Text = LocalizationService.TranslateRuntimeText(group.Title),
                     FontSize = 11,
                     FontWeight = FontWeights.SemiBold,
                     Foreground = new SolidColorBrush(Color.FromRgb(0x64, 0x74, 0x8B)),
@@ -7891,7 +8162,7 @@ namespace AutoLabel.Desktop
             var activePreset = _selectedShapePreset ?? ShapeLibraryCatalog.Presets[0];
             if (AddRectElementBtn != null)
             {
-                AddRectElementBtn.ToolTip = $"形状：{activePreset.DisplayName}（点击展开 20 种形状并进入画布定点放置）";
+                AddRectElementBtn.ToolTip = LocalizationService.TranslateRuntimeText($"形状：{activePreset.DisplayName}（点击展开 20 种形状并进入画布定点放置）");
             }
 
             foreach (var btn in _shapePresetButtons)

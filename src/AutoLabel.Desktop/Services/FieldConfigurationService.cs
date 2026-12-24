@@ -737,7 +737,7 @@ namespace AutoLabel.Desktop.Services
                     continue;
                 }
 
-                var prefix = GetElementTypeLabel(el);
+                var prefix = LocalizationService.TranslateRuntimeText(GetElementTypeLabel(el));
                 var n = 1;
                 string candidate;
                 do
@@ -751,13 +751,13 @@ namespace AutoLabel.Desktop.Services
 
         public static string DescribeElement(LabelElement? element, LabelTemplate? template)
         {
-            if (element == null) return "（无效对象）";
+            if (element == null) return LocalizationService.TranslateRuntimeText("（无效对象）");
             if (!string.IsNullOrWhiteSpace(element.Name))
             {
                 return element.Name!.Trim();
             }
 
-            var kind = GetElementTypeLabel(element);
+            var kind = LocalizationService.TranslateRuntimeText(GetElementTypeLabel(element));
             if (template?.Elements != null)
             {
                 var ordinal = 0;
@@ -779,36 +779,36 @@ namespace AutoLabel.Desktop.Services
         public static string FormatSegmentDisplay(DataSegment segment, int index, LabelTemplate template)
         {
             var number = index + 1;
-            var suffix = (segment.Transform != null && !segment.Transform.IsEmpty ? " · 转换" : string.Empty) +
-                         (segment.DataType != null && !segment.DataType.IsDefault ? " · 类型" : string.Empty);
+            var suffix = (segment.Transform != null && !segment.Transform.IsEmpty ? $" · {LocalizationService.TranslateRuntimeText("转换")}" : string.Empty) +
+                         (segment.DataType != null && !segment.DataType.IsDefault ? $" · {LocalizationService.TranslateRuntimeText("类型")}" : string.Empty);
 
             if (segment.Kind == SegmentSourceKind.ObjectValue)
             {
                 var target = template.Elements.FirstOrDefault(e => string.Equals(e.Id, segment.Value, StringComparison.Ordinal));
                 return target == null
-                    ? $"{number}. ⚠ 无效对象引用{suffix}"
-                    : $"{number}. 对象值 → {DescribeElement(target, template)}{suffix}";
+                    ? $"{number}. ⚠ {LocalizationService.TranslateRuntimeText("无效对象引用")}{suffix}"
+                    : $"{number}. {LocalizationService.TranslateRuntimeText("对象值")} → {DescribeElement(target, template)}{suffix}";
             }
 
             if (segment.Kind == SegmentSourceKind.FixedText)
             {
-                return $"{number}. \"{segment.Value}\" (固定文本){suffix}";
+                return $"{number}. \"{segment.Value}\" ({LocalizationService.TranslateRuntimeText("固定文本")}){suffix}";
             }
 
             var field = template.Fields.FirstOrDefault(f => string.Equals(f.Id, segment.Value, StringComparison.Ordinal));
             if (field == null)
             {
-                return $"{number}. ⚠ 无效字段引用 ({segment.Value}){suffix}";
+                return $"{number}. ⚠ {LocalizationService.TranslateRuntimeText("无效字段引用")} ({segment.Value}){suffix}";
             }
 
-            var kind = field.SourceType switch
+            var kind = LocalizationService.TranslateRuntimeText(field.SourceType switch
             {
                 FieldSourceType.ManualInput => "人工输入",
                 FieldSourceType.CurrentDate => "当前日期",
                 FieldSourceType.CurrentTime => "当前时间",
                 FieldSourceType.SerialNumber => "流水号",
                 _ => "字段"
-            };
+            });
             return $"{number}. {field.DisplayName} ({kind}){suffix}";
         }
     }

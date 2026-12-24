@@ -548,10 +548,12 @@ namespace AutoLabel.Desktop.Tests
                         suppressModalDialogs: true);
                     win.LoadDemoSampleTemplateForTest();
 
-                    // Default startup is Design Mode (button visible); switch to Daily Print Mode to test read-only guard
-                    Assert.Equal(Visibility.Visible, win.FieldManagerBtn.Visibility);
+                    // Top title bar no longer duplicates data source management; left designer panel hosts the entry
+                    Assert.Null(win.FindName("FieldManagerBtn"));
+                    Assert.Equal(Visibility.Visible, win.DesignerPanel.Visibility);
+                    Assert.Equal(Visibility.Visible, win.LeftDataSourceManageBtn.Visibility);
                     win.SetDesignMode(false);
-                    Assert.Equal(Visibility.Collapsed, win.FieldManagerBtn.Visibility);
+                    Assert.Equal(Visibility.Collapsed, win.DesignerPanel.Visibility);
 
                     var initialFieldCount = win.CurrentLoaded!.Template.Fields.Count;
                     var mutated = new List<TemplateField>(win.CurrentLoaded.Template.Fields)
@@ -567,9 +569,10 @@ namespace AutoLabel.Desktop.Tests
                     var firstText = (TextElement)win.CurrentLoaded.Template.Elements[0];
                     Assert.Equal(2, firstText.Segments.Count); // Original multi-segment untouched
 
-                    // Enter Design Mode: button visible, and applying geometry on multi-segment element preserves its segments
+                    // Enter Design Mode: designer panel visible, and applying geometry on multi-segment element preserves its segments
                     win.SetDesignMode(true);
-                    Assert.Equal(Visibility.Visible, win.FieldManagerBtn.Visibility);
+                    Assert.Equal(Visibility.Visible, win.DesignerPanel.Visibility);
+                    Assert.Equal(Visibility.Visible, win.LeftDataSourceManageBtn.Visibility);
 
                     Assert.True(win.ApplyElementBindingViaInspectorForTest(0, ElementContentBindingMode.MultiSegmentPreserved));
                     Assert.Equal(2, ((TextElement)win.CurrentLoaded.Template.Elements[0]).Segments.Count);
@@ -742,9 +745,10 @@ namespace AutoLabel.Desktop.Tests
                         suppressModalDialogs: true);
                     win.LoadDemoSampleTemplateForTest();
 
-                    // TC-UI-19a: Runtime WPF button copy & tooltip
-                    Assert.Equal("数据源管理", win.FieldManagerBtn.Content?.ToString());
-                    Assert.Equal("管理共享数据源、日期/时间与流水号规则", win.FieldManagerBtn.ToolTip?.ToString());
+                    // TC-UI-19a: Top title bar removes duplicate FieldManagerBtn; left Data Sources panel provides the single management entry
+                    Assert.Null(win.FindName("FieldManagerBtn"));
+                    Assert.Equal("管理...", win.LeftDataSourceManageBtn.Content?.ToString());
+                    Assert.Equal("管理共享数据源、日期/时间与流水号规则", win.LeftDataSourceManageBtn.ToolTip?.ToString());
 
                     FieldManagementDialog? capturedDialog = null;
                     int launchCount = 0;
@@ -761,23 +765,25 @@ namespace AutoLabel.Desktop.Tests
                         return true;
                     };
 
-                    // Default startup is Design Mode (toolbar entry visible)
-                    Assert.Equal(Visibility.Visible, win.FieldManagerBtn.Visibility);
+                    // Default startup is Design Mode (designer panel & left entry visible)
+                    Assert.Equal(Visibility.Visible, win.DesignerPanel.Visibility);
+                    Assert.Equal(Visibility.Visible, win.LeftDataSourceManageBtn.Visibility);
 
-                    // Daily print mode hides toolbar entry and blocks opening the dialog even if ClickEvent is raised
+                    // Daily print mode hides designer panel and blocks opening the dialog even if ClickEvent is raised
                     win.SetDesignMode(false);
-                    Assert.Equal(Visibility.Collapsed, win.FieldManagerBtn.Visibility);
-                    win.FieldManagerBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    Assert.Equal(Visibility.Collapsed, win.DesignerPanel.Visibility);
+                    win.LeftDataSourceManageBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
                     Assert.Equal(0, launchCount);
                     Assert.Null(capturedDialog);
 
-                    // Design mode reveals toolbar entry and clicking it launches FieldManagementDialog and writes back edits
+                    // Design mode reveals designer panel and clicking left manage button launches FieldManagementDialog and writes back edits
                     win.SetDesignMode(true);
-                    Assert.Equal(Visibility.Visible, win.FieldManagerBtn.Visibility);
+                    Assert.Equal(Visibility.Visible, win.DesignerPanel.Visibility);
+                    Assert.Equal(Visibility.Visible, win.LeftDataSourceManageBtn.Visibility);
                     var expectedFieldCount = win.CurrentLoaded!.Template.Fields.Count;
                     var expectedDialogTitle = $"数据源 — {win.CurrentLoaded.Template.Name}";
 
-                    win.FieldManagerBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    win.LeftDataSourceManageBtn.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
                     Assert.Equal(1, launchCount);
                     Assert.NotNull(capturedDialog);

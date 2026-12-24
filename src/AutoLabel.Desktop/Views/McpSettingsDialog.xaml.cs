@@ -16,6 +16,7 @@ namespace AutoLabel.Desktop.Views
         public McpSettingsDialog(McpHostController controller, Action<string>? clipboardWriter = null)
         {
             InitializeComponent();
+            AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
             _controller = controller ?? throw new ArgumentNullException(nameof(controller));
             _clipboardWriter = clipboardWriter;
             LoadFromSnapshot(_controller.CurrentStatus);
@@ -52,21 +53,21 @@ namespace AutoLabel.Desktop.Views
                     StatusPillBorder.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#86EFAC"));
                     StatusPillDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#16A34A"));
                     StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#166534"));
-                    StatusPillText.Text = $"运行中 ({snapshot.EndpointUrl})";
+                    StatusPillText.Text = LocalizationService.TranslateRuntimeText($"运行中 ({snapshot.EndpointUrl})");
                     break;
                 case McpHostState.Faulted:
                     StatusPillBorder.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FEF2F2"));
                     StatusPillBorder.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#FCA5A5"));
                     StatusPillDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#DC2626"));
                     StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#991B1B"));
-                    StatusPillText.Text = "异常";
+                    StatusPillText.Text = LocalizationService.TranslateRuntimeText("异常");
                     break;
                 default:
                     StatusPillBorder.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F1F5F9"));
                     StatusPillBorder.BorderBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#CBD5E1"));
                     StatusPillDot.Fill = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8"));
                     StatusPillText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#475569"));
-                    StatusPillText.Text = "已关闭";
+                    StatusPillText.Text = LocalizationService.TranslateRuntimeText("已关闭");
                     break;
             }
 

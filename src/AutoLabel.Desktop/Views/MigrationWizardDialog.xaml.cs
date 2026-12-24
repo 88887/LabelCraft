@@ -37,6 +37,7 @@ namespace AutoLabel.Desktop.Views
             bool suppressModalDialogs = false)
         {
             InitializeComponent();
+            AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
             _repository = repository ?? throw new ArgumentNullException(nameof(repository));
             _lockProvider = lockProvider ?? throw new ArgumentNullException(nameof(lockProvider));
             _suppressModalDialogs = suppressModalDialogs;
@@ -132,14 +133,14 @@ namespace AutoLabel.Desktop.Views
         {
             CurrentReport = report;
             SourcePathBox.Text = report.SourcePath;
-            SourceHashText.Text = $"只读校验 SHA-256：{report.SourceSha256}（原文件保持只读不修改）";
-            SummaryStatsText.Text =
-                $"文字对象：{report.DraftResult.TextObjectCount} · 条码对象：{report.DraftResult.BarcodeObjectCount} · 命名数据源：{report.DraftResult.ExtractedNamedDataSources.Count}";
+            SourceHashText.Text = LocalizationService.TranslateRuntimeText($"只读校验 SHA-256：{report.SourceSha256}（原文件保持只读不修改）");
+            SummaryStatsText.Text = LocalizationService.TranslateRuntimeText(
+                $"文字对象：{report.DraftResult.TextObjectCount} · 条码对象：{report.DraftResult.BarcodeObjectCount} · 命名数据源：{report.DraftResult.ExtractedNamedDataSources.Count}");
 
             var extractedRows = report.DraftResult.ExtractedNamedDataSources
-                .Select(ds => $"[命名数据源] {ds} → 人工输入 / SDK:{ds}")
+                .Select(ds => LocalizationService.TranslateRuntimeText($"[命名数据源] {ds} → 人工输入 / SDK:{ds}"))
                 .Concat(report.DraftResult.DraftTemplate.Template.Elements.Select((el, idx) =>
-                    $"[对象 {idx + 1}] {el.GetType().Name.Replace("Element", "")} ({el.WidthMm:0.#}×{el.HeightMm:0.#} mm)"))
+                    LocalizationService.TranslateRuntimeText($"[对象 {idx + 1}] {el.GetType().Name.Replace("Element", "")} ({el.WidthMm:0.#}×{el.HeightMm:0.#} mm)")))
                 .ToList();
             ExtractedItemsListBox.ItemsSource = extractedRows;
 

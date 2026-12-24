@@ -17,6 +17,7 @@ namespace AutoLabel.Desktop.Services
         public List<string> FilePaths { get; init; } = new List<string>();
         public List<string> RejectedArguments { get; init; } = new List<string>();
         public bool ExceededArgumentLimit { get; set; }
+        public string? RequestedLanguage { get; set; }
     }
 
     /// <summary>
@@ -26,6 +27,7 @@ namespace AutoLabel.Desktop.Services
     {
         public const string RegisterShellFlag = "--register-shell";
         public const string UnregisterShellFlag = "--unregister-shell";
+        public const string LanguageFlag = "--lang";
         public const int MaxArgumentCount = 32;
         public const int MaxPathLength = 4096;
 
@@ -38,8 +40,9 @@ namespace AutoLabel.Desktop.Services
             }
 
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var raw in args)
+            for (var i = 0; i < args.Length; i++)
             {
+                var raw = args[i];
                 if (string.IsNullOrWhiteSpace(raw))
                 {
                     continue;
@@ -59,6 +62,31 @@ namespace AutoLabel.Desktop.Services
                 if (string.Equals(trimmed, UnregisterShellFlag, StringComparison.OrdinalIgnoreCase))
                 {
                     return new ParsedCommandLine { Action = ShellCommandAction.UnregisterShell };
+                }
+
+                if (string.Equals(trimmed, LanguageFlag, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (i + 1 < args.Length)
+                    {
+                        var langCandidate = (args[++i] ?? string.Empty).Trim().Trim('"').Trim();
+                        var normalizedLang = AutoLabel.Core.Localization.CoreLocalization.NormalizeLanguageCode(langCandidate);
+                        if (normalizedLang != null)
+                        {
+                            result.RequestedLanguage = normalizedLang;
+                        }
+                    }
+                    continue;
+                }
+
+                if (trimmed.StartsWith(LanguageFlag + "=", StringComparison.OrdinalIgnoreCase))
+                {
+                    var langCandidate = trimmed.Substring(LanguageFlag.Length + 1).Trim().Trim('"').Trim();
+                    var normalizedLang = AutoLabel.Core.Localization.CoreLocalization.NormalizeLanguageCode(langCandidate);
+                    if (normalizedLang != null)
+                    {
+                        result.RequestedLanguage = normalizedLang;
+                    }
+                    continue;
                 }
 
                 if (trimmed.StartsWith("--", StringComparison.Ordinal))

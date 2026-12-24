@@ -1,7 +1,7 @@
 <Window x:Class="AutoLabel.Desktop.Views.BarcodePrintMethodDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="热敏打印方式"
+        Title="{DynamicResource Str.BcMethod.Title}"
         Width="520"
         SizeToContent="Height"
         ResizeMode="NoResize"

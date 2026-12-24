@@ -29,7 +29,10 @@ namespace AutoLabel.Desktop.Views
     public partial class ElementPropertiesDialog : Window
     {
         public sealed record NavItem(string Key, string Label, int SegmentIndex, Thickness Indent, FontWeight Weight, Brush Foreground);
-        private sealed record KindOpt(string Key, string Label);
+        private sealed record KindOpt(string Key, string ZhLabel)
+        {
+            public string Label => LocalizationService.TranslateRuntimeText(ZhLabel);
+        }
         private sealed record FieldOpt(string FieldId, string Label);
         private sealed record ObjOpt(string ElementId, string Label);
 
@@ -41,7 +44,7 @@ namespace AutoLabel.Desktop.Views
         public const string KindObject = "object";
         private const string NewFieldOptionId = "__new__";
 
-        private const string UnnamedDisplay = "<无>";
+        private static string UnnamedDisplay => LocalizationService.TranslateRuntimeText("<无>");
 
         private static readonly IReadOnlyList<KindOpt> KindOptions = new[]
         {
@@ -83,6 +86,19 @@ namespace AutoLabel.Desktop.Views
             GlobalDataSourceDocument? globalDataSources = null)
         {
             InitializeComponent();
+            AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
+            LocalizationService.AttachAutoTranslateTextBlock(DlgBarcodePrintMethodSummaryText);
+            LocalizationService.AttachAutoTranslateTextBlock(DialogStatusText);
+            LocalizationService.AttachAutoTranslateTextBlock(DialogErrorText);
+            LocalizationService.AttachAutoTranslateTextBlock(DataSourceSummaryText);
+            LocalizationService.AttachAutoTranslateTextBlock(DlgSegmentsPreviewText);
+            LocalizationService.AttachAutoTranslateTextBlock(SegPageTitleText);
+            LocalizationService.AttachAutoTranslateTextBlock(SegEmbeddedLabelText);
+            LocalizationService.AttachAutoTranslateTextBlock(SegAutoGenSourceHintText);
+            LocalizationService.AttachAutoTranslateTextBlock(SegFixedLengthCompatHintText);
+            LocalizationService.AttachAutoTranslateTextBlock(SegSerialSummaryText);
+            LocalizationService.AttachAutoTranslateTextBlock(SegPreviewText);
+            LocalizationService.AttachAutoTranslateTextBlock(SegFullPreviewText);
             _template = template ?? throw new ArgumentNullException(nameof(template));
             _elementIndex = elementIndex;
             _fontChecker = fontChecker ?? throw new ArgumentNullException(nameof(fontChecker));
@@ -164,8 +180,8 @@ namespace AutoLabel.Desktop.Views
                 RectElement => "形状属性",
                 _ => "元素属性"
             };
-            Title = typeLabel;
-            ObjectHeaderText.Text = FieldConfigurationService.DescribeElement(el, _template);
+            Title = LocalizationService.TranslateRuntimeText(typeLabel);
+            ObjectHeaderText.Text = LocalizationService.TranslateRuntimeText(FieldConfigurationService.DescribeElement(el, _template));
 
             var normal = new Thickness(0);
             var child = new Thickness(16, 0, 0, 0);
@@ -176,37 +192,37 @@ namespace AutoLabel.Desktop.Views
             switch (el)
             {
                 case TextElement:
-                    items.Add(new NavItem("text", "字体", -1, normal, FontWeights.Normal, primary));
-                    items.Add(new NavItem("text_format", "文本格式", -1, normal, FontWeights.Normal, primary));
-                    items.Add(new NavItem("text_border", "边框", -1, normal, FontWeights.Normal, primary));
-                    items.Add(new NavItem("position", "位置与旋转", -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("text", LocalizationService.TranslateRuntimeText("字体"), -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("text_format", LocalizationService.TranslateRuntimeText("文本格式"), -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("text_border", LocalizationService.TranslateRuntimeText("边框"), -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("position", LocalizationService.TranslateRuntimeText("位置与旋转"), -1, normal, FontWeights.Normal, primary));
                     break;
                 case BarcodeElement:
-                    items.Add(new NavItem("barcode", "符号体系和大小", -1, normal, FontWeights.Normal, primary));
-                    items.Add(new NavItem("barcode_hri", "可读性", -1, normal, FontWeights.Normal, primary));
-                    items.Add(new NavItem("barcode_border", "边框", -1, normal, FontWeights.Normal, primary));
-                    items.Add(new NavItem("position", "位置与旋转", -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("barcode", LocalizationService.TranslateRuntimeText("符号体系和大小"), -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("barcode_hri", LocalizationService.TranslateRuntimeText("可读性"), -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("barcode_border", LocalizationService.TranslateRuntimeText("边框"), -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("position", LocalizationService.TranslateRuntimeText("位置与旋转"), -1, normal, FontWeights.Normal, primary));
                     break;
                 case ImageElement:
-                    items.Add(new NavItem("image", "图片属性", -1, normal, FontWeights.Normal, primary));
-                    items.Add(new NavItem("position", "位置与旋转", -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("image", LocalizationService.TranslateRuntimeText("图片属性"), -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("position", LocalizationService.TranslateRuntimeText("位置与旋转"), -1, normal, FontWeights.Normal, primary));
                     break;
                 case LineElement:
-                    items.Add(new NavItem("line", "分隔线属性", -1, normal, FontWeights.Normal, primary));
-                    items.Add(new NavItem("position", "位置与旋转", -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("line", LocalizationService.TranslateRuntimeText("分隔线属性"), -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("position", LocalizationService.TranslateRuntimeText("位置与旋转"), -1, normal, FontWeights.Normal, primary));
                     break;
                 case RectElement:
-                    items.Add(new NavItem("rect", "形状属性", -1, normal, FontWeights.Normal, primary));
-                    items.Add(new NavItem("position", "位置与旋转", -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("rect", LocalizationService.TranslateRuntimeText("形状属性"), -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("position", LocalizationService.TranslateRuntimeText("位置与旋转"), -1, normal, FontWeights.Normal, primary));
                     break;
                 default:
-                    items.Add(new NavItem("position", "位置与旋转", -1, normal, FontWeights.Normal, primary));
+                    items.Add(new NavItem("position", LocalizationService.TranslateRuntimeText("位置与旋转"), -1, normal, FontWeights.Normal, primary));
                     break;
             }
 
             if (HasDataSource)
             {
-                items.Add(new NavItem("datasource", $"数据源（{_workingSegments.Count}）", -1, normal, FontWeights.SemiBold, primary));
+                items.Add(new NavItem("datasource", LocalizationService.TranslateRuntimeText($"数据源（{_workingSegments.Count}）"), -1, normal, FontWeights.SemiBold, primary));
                 for (var i = 0; i < _workingSegments.Count; i++)
                 {
                     items.Add(new NavItem("segment", "▸ " + DescribeSegmentShort(_workingSegments[i]), i, child, FontWeights.Normal, secondary));
@@ -600,7 +616,7 @@ namespace AutoLabel.Desktop.Views
                 ? string.Empty
                 : BarcodeLayoutCalculator.GetLocalBarHeightMm(bcEl).ToString("0.##", CultureInfo.InvariantCulture);
             DlgBarcodeDensityBox.Text = !BarcodeElement.Is2DSymbology(bcEl.Symbology) && metrics.DensityCpi.HasValue
-                ? $"{metrics.DensityCpi.Value:0.0} 字符/英寸"
+                ? LocalizationService.TranslateRuntimeText($"{metrics.DensityCpi.Value:0.0} 字符/英寸")
                 : string.Empty;
 
             DlgBarcodeRatioCombo.SelectedItem = BarcodeLayoutCalculator.SupportsWideToNarrowRatio(bcEl.Symbology)
@@ -1843,7 +1859,7 @@ namespace AutoLabel.Desktop.Views
             NewSegmentMenu.Items.Clear();
             void AddItem(string header, Action action, bool enabled = true)
             {
-                var mi = new MenuItem { Header = header, IsEnabled = enabled };
+                var mi = new MenuItem { Header = LocalizationService.TranslateRuntimeText(header), IsEnabled = enabled };
                 mi.Click += (_, _) => action();
                 NewSegmentMenu.Items.Add(mi);
             }
@@ -1854,30 +1870,30 @@ namespace AutoLabel.Desktop.Views
             AddItem("一般数据 — 流水号", () => AddSegmentForTest(KindSerial));
             NewSegmentMenu.Items.Add(new Separator());
 
-            var fieldMenu = new MenuItem { Header = "引用已有数据源（当前标签）", IsEnabled = _template.Fields.Count > 0 };
+            var fieldMenu = new MenuItem { Header = LocalizationService.TranslateRuntimeText("引用已有数据源（当前标签）"), IsEnabled = _template.Fields.Count > 0 };
             foreach (var f in _template.Fields)
             {
                 var fieldId = f.Id;
-                var mi = new MenuItem { Header = $"[{FieldKindLabel(f.SourceType)}] {f.DisplayName}" };
+                var mi = new MenuItem { Header = $"[{LocalizationService.TranslateRuntimeText(FieldKindLabel(f.SourceType))}] {f.DisplayName}" };
                 mi.Click += (_, _) => InsertSegment(DataSegment.Field(fieldId), null);
                 fieldMenu.Items.Add(mi);
             }
             NewSegmentMenu.Items.Add(fieldMenu);
 
             var globalList = _globalDataSources?.DataSources ?? new List<TemplateField>();
-            var globalMenu = new MenuItem { Header = "🌐 引用全局数据源（跨标签共享）", IsEnabled = globalList.Count > 0 };
+            var globalMenu = new MenuItem { Header = LocalizationService.TranslateRuntimeText("🌐 引用全局数据源（跨标签共享）"), IsEnabled = globalList.Count > 0 };
             foreach (var g in globalList)
             {
                 var globalId = g.Id;
                 var globalName = g.DisplayName;
-                var mi = new MenuItem { Header = $"🌐 [{FieldKindLabel(g.SourceType)}] {globalName}" };
+                var mi = new MenuItem { Header = $"🌐 [{LocalizationService.TranslateRuntimeText(FieldKindLabel(g.SourceType))}] {globalName}" };
                 mi.Click += (_, _) => InsertSegment(DataSegment.GlobalDataSource(globalId, globalName), null);
                 globalMenu.Items.Add(mi);
             }
             NewSegmentMenu.Items.Add(globalMenu);
 
             var refs = Element != null ? SegmentValueResolver.GetReferenceableElements(_template, Element.Id) : new List<LabelElement>();
-            var objMenu = new MenuItem { Header = "引用对象（取其他对象最终值）", IsEnabled = refs.Count > 0 };
+            var objMenu = new MenuItem { Header = LocalizationService.TranslateRuntimeText("引用对象（取其他对象最终值）"), IsEnabled = refs.Count > 0 };
             foreach (var target in refs)
             {
                 var targetId = target.Id;
@@ -2545,7 +2561,7 @@ namespace AutoLabel.Desktop.Views
                 };
                 suppParts.Add($"条件：{opLabel} \"{tr.ConditionalSuppression.Operand}\"");
             }
-            SummarySuppressionBox.Text = suppParts.Count > 0 ? string.Join("；", suppParts) : "<无>";
+            SummarySuppressionBox.Text = LocalizationService.TranslateRuntimeText(suppParts.Count > 0 ? string.Join("；", suppParts) : "<无>");
 
             var offsetUnitLabel = (tr?.DateTimeOffsetUnit ?? DateTimeOffsetUnit.Days) switch
             {
@@ -2568,14 +2584,14 @@ namespace AutoLabel.Desktop.Views
             }
             else
             {
-                SummaryOffsetBox.Text = "<无>";
+                SummaryOffsetBox.Text = UnnamedDisplay;
             }
 
             var filterParts = new List<string>();
             if (effectiveFilter != SegmentCharacterFilter.All) filterParts.Add(SegmentValueResolver.DescribeFilter(effectiveFilter));
             if (tr?.CaseMode == TextCaseMode.Upper) filterParts.Add("全大写");
             else if (tr?.CaseMode == TextCaseMode.Lower) filterParts.Add("全小写");
-            SummaryFilterBox.Text = filterParts.Count > 0 ? string.Join("，", filterParts) : "<无>";
+            SummaryFilterBox.Text = LocalizationService.TranslateRuntimeText(filterParts.Count > 0 ? string.Join("，", filterParts) : "<无>");
 
             var truncParts = new List<string>();
             if (tr?.TrimLeft == true) truncParts.Add("去左空格");
@@ -2584,7 +2600,7 @@ namespace AutoLabel.Desktop.Views
             if (tr != null && tr.DiscardRightCount > 0) truncParts.Add($"丢弃右 {tr.DiscardRightCount} 位");
             if (tr != null && tr.TruncateMode == TruncateMode.KeepLeft && tr.TruncateLength > 0) truncParts.Add($"保留左 {tr.TruncateLength} 位");
             else if (tr != null && tr.TruncateMode == TruncateMode.KeepRight && tr.TruncateLength > 0) truncParts.Add($"保留右 {tr.TruncateLength} 位");
-            SummaryTruncateBox.Text = truncParts.Count > 0 ? string.Join("，", truncParts) : "<无>";
+            SummaryTruncateBox.Text = LocalizationService.TranslateRuntimeText(truncParts.Count > 0 ? string.Join("，", truncParts) : "<无>");
 
             var lenParts = new List<string>();
             if (minLen.HasValue) lenParts.Add($"最小 {minLen.Value} 位");
@@ -2594,7 +2610,7 @@ namespace AutoLabel.Desktop.Views
                 var ch = string.IsNullOrEmpty(tr.PaddingChar) ? "0" : tr.PaddingChar!;
                 lenParts.Add(tr.PaddingDirection == PaddingDirection.Left ? $"左补 '{ch}'" : $"右补 '{ch}'");
             }
-            SummaryCharCountBox.Text = lenParts.Count > 0 ? string.Join("，", lenParts) : "<无>";
+            SummaryCharCountBox.Text = LocalizationService.TranslateRuntimeText(lenParts.Count > 0 ? string.Join("，", lenParts) : "<无>");
 
             if (isSerialEnabled && linkedField?.SerialRule != null)
             {
@@ -2609,24 +2625,24 @@ namespace AutoLabel.Desktop.Views
                     SerialResetPolicy.Monthly => "每月重置",
                     _ => "不重置"
                 };
-                SummarySerialBox.Text = $"{dirLabel}{sr.EffectiveStep}，{sr.DigitLength} 位{radixLabel}{resetAtLabel}{copiesLabel}，{resetLabel}";
+                SummarySerialBox.Text = LocalizationService.TranslateRuntimeText($"{dirLabel}{sr.EffectiveStep}，{sr.DigitLength} 位{radixLabel}{resetAtLabel}{copiesLabel}，{resetLabel}");
             }
             else
             {
-                SummarySerialBox.Text = "<无>";
+                SummarySerialBox.Text = UnnamedDisplay;
             }
 
             var replaceCount = tr?.SearchReplace?.Count ?? 0;
-            SummaryReplaceBox.Text = replaceCount > 0 ? $"{replaceCount} 条规则" : "<无>";
+            SummaryReplaceBox.Text = LocalizationService.TranslateRuntimeText(replaceCount > 0 ? $"{replaceCount} 条规则" : "<无>");
 
             var posEditCount = tr?.PositionEdits?.Count ?? 0;
-            SummaryPosEditBox.Text = posEditCount > 0 ? $"{posEditCount} 条操作" : "<无>";
+            SummaryPosEditBox.Text = LocalizationService.TranslateRuntimeText(posEditCount > 0 ? $"{posEditCount} 条操作" : "<无>");
 
             var affixParts = new List<string>();
             if (!string.IsNullOrEmpty(tr?.Prefix)) affixParts.Add($"前缀 \"{FormatVisibleControlChars(tr!.Prefix)}\"");
             if (!string.IsNullOrEmpty(tr?.Suffix)) affixParts.Add($"后缀 \"{FormatVisibleControlChars(tr!.Suffix)}\"");
             if (!string.IsNullOrEmpty(tr?.DefaultValue)) affixParts.Add($"旧默认值 \"{tr!.DefaultValue}\"");
-            SummaryAffixBox.Text = affixParts.Count > 0 ? string.Join("，", affixParts) : "<无>";
+            SummaryAffixBox.Text = LocalizationService.TranslateRuntimeText(affixParts.Count > 0 ? string.Join("，", affixParts) : "<无>");
         }
 
         // ------------------------------------------------------------------
@@ -3018,7 +3034,7 @@ namespace AutoLabel.Desktop.Views
                 SegShareContextMenu.Items.Add(new Separator());
             }
 
-            var newMi = new MenuItem { Header = isEmbedded ? "＋ 新建变量" : "＋ 新建共享数据源" };
+            var newMi = new MenuItem { Header = LocalizationService.TranslateRuntimeText(isEmbedded ? "＋ 新建变量" : "＋ 新建共享数据源") };
             newMi.Click += (_, _) =>
             {
                 var targetKind = isEmbedded ? KindManual : (isDate ? KindDate : KindSerial);
@@ -3045,7 +3061,7 @@ namespace AutoLabel.Desktop.Views
                 var field = _template.Fields.FirstOrDefault(f => string.Equals(f.Id, seg.Value, StringComparison.Ordinal));
                 if (field != null)
                 {
-                    var unshareMi = new MenuItem { Header = "取消共享（改为仅本对象固定文本）" };
+                    var unshareMi = new MenuItem { Header = LocalizationService.TranslateRuntimeText("取消共享（改为仅本对象固定文本）") };
                     unshareMi.Click += (_, _) => UnshareManualSegmentToFixed(field);
                     SegShareContextMenu.Items.Add(unshareMi);
                 }

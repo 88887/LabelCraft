@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
+using AutoLabel.Core.Configuration;
+using AutoLabel.Core.Localization;
 using AutoLabel.Desktop.Services;
+using AutoLabel.Desktop.Views;
 
 namespace AutoLabel.Desktop
 {
@@ -32,14 +35,29 @@ namespace AutoLabel.Desktop
                 return;
             }
 
+            var configService = new LocalAppConfigService();
+            var persistedLanguage = configService.TryGetUiLanguage();
+            if (!string.IsNullOrWhiteSpace(parsed.RequestedLanguage))
+            {
+                LocalizationService.ApplyLanguage(parsed.RequestedLanguage, persist: true, configService: configService);
+            }
+            else if (!string.IsNullOrWhiteSpace(persistedLanguage))
+            {
+                LocalizationService.ApplyLanguage(persistedLanguage, persist: false);
+            }
+            else
+            {
+                LocalizationService.ApplyLanguage(CoreLocalization.DefaultLanguage, persist: false);
+            }
+
             var startupPaths = new List<string>(parsed.FilePaths);
             startupPaths.AddRange(parsed.RejectedArguments);
 
             if (parsed.ExceededArgumentLimit)
             {
                 MessageBox.Show(
-                    $"单次最多支持同时打开 {ShellCommandLineService.MaxArgumentCount} 个模板文件，请分批打开。",
-                    "无法打开模板",
+                    LocalizationService.Format("Str.Startup.MaxArgsExceeded", ShellCommandLineService.MaxArgumentCount),
+                    LocalizationService.Get("Str.Startup.CannotOpenTemplate"),
                     MessageBoxButton.OK,
                     MessageBoxImage.Warning);
                 Shutdown(1);
@@ -54,8 +72,8 @@ namespace AutoLabel.Desktop
                 if (!forwarded)
                 {
                     MessageBox.Show(
-                        forwardError ?? "已有 AutoLabel 实例正在运行，但无法将打开请求转发至主窗口，请切换至主窗口重试。",
-                        "无法打开模板",
+                        forwardError ?? LocalizationService.Get("Str.Startup.ForwardFailed"),
+                        LocalizationService.Get("Str.Startup.CannotOpenTemplate"),
                         MessageBoxButton.OK,
                         MessageBoxImage.Warning);
                     Shutdown(1);
@@ -66,6 +84,19 @@ namespace AutoLabel.Desktop
             }
 
             _singleInstance = singleInstance;
+
+            if (LocalizationService.ShouldShowFirstRunLanguagePicker(
+                    Program.IsVelopackFirstRun,
+                    parsed.RequestedLanguage,
+                    persistedLanguage))
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                var picker = new LanguageSelectionDialog(persistedLanguage ?? CoreLocalization.DefaultLanguage, isFirstRun: true);
+                var chosen = picker.ShowDialog() == true ? picker.SelectedLanguage : CoreLocalization.DefaultLanguage;
+                LocalizationService.ApplyLanguage(chosen, persist: true, configService: configService);
+                ShutdownMode = ShutdownMode.OnMainWindowClose;
+            }
+
             var mainWindow = new MainWindow();
             MainWindow = mainWindow;
 

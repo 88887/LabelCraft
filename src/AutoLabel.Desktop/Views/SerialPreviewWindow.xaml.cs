@@ -51,18 +51,23 @@ namespace AutoLabel.Desktop.Views
             PrinterMediaInfo? printerMedia = null)
         {
             InitializeComponent();
+            AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
+            LocalizationService.AttachAutoTranslateTextBlock(SpecBadgeText);
+            LocalizationService.AttachAutoTranslateTextBlock(SummaryText);
+            LocalizationService.AttachAutoTranslateTextBlock(NavigationHintText);
+            LocalizationService.AttachAutoTranslateTextBlock(PageIndicator);
             _template = template ?? throw new ArgumentNullException(nameof(template));
             _assets = assets ?? new Dictionary<string, byte[]>(StringComparer.Ordinal);
             _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
             _printerMedia = printerMedia;
             _controller = new SerialPreviewController(_template, labels);
 
-            SpecBadgeText.Text = BuildSpecBadgeText(_template.Page);
+            SpecBadgeText.Text = LocalizationService.TranslateRuntimeText(BuildSpecBadgeText(_template.Page));
             EvaluateAndDisplayPrintableAreaRisk();
 
-            SummaryText.Text = _controller.HasLabels
+            SummaryText.Text = LocalizationService.TranslateRuntimeText(_controller.HasLabels
                 ? $"本次共 {_controller.TotalCount} 张标签（预览不推进模板流水号进度）"
-                : "本次共 0 张标签（当前预览范围为空，未修改模板进度）";
+                : "本次共 0 张标签（当前预览范围为空，未修改模板进度）");
 
             var rangeText = _controller.SerialRangeDisplay;
             SerialRangeText.Text = rangeText;
@@ -232,7 +237,7 @@ namespace AutoLabel.Desktop.Views
             var current = _controller.CurrentLabel;
             if (current == null)
             {
-                PageIndicator.Text = "/ 0 张";
+                PageIndicator.Text = LocalizationService.TranslateRuntimeText("/ 0 张");
                 CurrentSerialText.Text = string.Empty;
                 IndexBadgeText.Text = "#0";
                 _currentFieldLines = Array.Empty<string>();
@@ -245,7 +250,7 @@ namespace AutoLabel.Desktop.Views
             }
 
             EmptyStateText.Visibility = Visibility.Collapsed;
-            PageIndicator.Text = $"/ {_controller.TotalCount} 张";
+            PageIndicator.Text = LocalizationService.TranslateRuntimeText($"/ {_controller.TotalCount} 张");
             var serialDisplay = _controller.CurrentSerialDisplay;
             CurrentSerialText.Text = string.IsNullOrEmpty(serialDisplay) ? string.Empty : $"· {serialDisplay}";
             IndexBadgeText.Text = $"#{_controller.CurrentOneBasedPage}";

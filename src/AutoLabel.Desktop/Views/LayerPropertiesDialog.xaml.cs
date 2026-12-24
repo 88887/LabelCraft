@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using AutoLabel.Core.Models;
+using AutoLabel.Desktop.Services;
 
 namespace AutoLabel.Desktop.Views
 {
@@ -45,6 +46,7 @@ namespace AutoLabel.Desktop.Views
         public LayerPropertiesDialog(LabelTemplate template, LabelLayer layer)
         {
             InitializeComponent();
+            AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
             _template = template ?? throw new ArgumentNullException(nameof(template));
             _workingLayer = (layer ?? throw new ArgumentNullException(nameof(layer))).Clone();
             ResultLayer = _workingLayer;
@@ -78,7 +80,12 @@ namespace AutoLabel.Desktop.Views
 
         private void LoadFromWorkingLayer()
         {
-            LayerNameBox.Text = _workingLayer.Name ?? string.Empty;
+            var isImplicitDefaultLayer =
+                (_template.Layers == null || _template.Layers.Count == 0) &&
+                string.Equals(_workingLayer.Id, LabelLayer.DefaultLayerId, StringComparison.Ordinal);
+            LayerNameBox.Text = isImplicitDefaultLayer
+                ? LocalizationService.TranslateRuntimeText(_workingLayer.Name ?? string.Empty)
+                : (_workingLayer.Name ?? string.Empty);
             LayerNotesBox.Text = _workingLayer.Notes ?? string.Empty;
             LayerVisibleCheck.IsChecked = _workingLayer.IsVisible;
             LayerLockedCheck.IsChecked = _workingLayer.IsLocked;
@@ -295,7 +302,7 @@ namespace AutoLabel.Desktop.Views
             int selectedOpIdx = 0;
             for (int i = 0; i < OperatorItems.Length; i++)
             {
-                opCombo.Items.Add(new ComboBoxItem { Content = OperatorItems[i].Label, Tag = OperatorItems[i].Op });
+                opCombo.Items.Add(new ComboBoxItem { Content = LocalizationService.TranslateRuntimeText(OperatorItems[i].Label), Tag = OperatorItems[i].Op });
                 if (OperatorItems[i].Op == rule.Operator)
                 {
                     selectedOpIdx = i;
@@ -316,7 +323,7 @@ namespace AutoLabel.Desktop.Views
 
             var ignoreCaseCheck = new CheckBox
             {
-                Content = "忽略大小写",
+                Content = LocalizationService.TranslateRuntimeText("忽略大小写"),
                 IsChecked = rule.IgnoreCase,
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(0, 0, 6, 0),
@@ -330,7 +337,7 @@ namespace AutoLabel.Desktop.Views
                 Width = 24,
                 Height = 24,
                 Padding = new Thickness(0),
-                ToolTip = "删除此规则",
+                ToolTip = LocalizationService.TranslateRuntimeText("删除此规则"),
                 Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38)),
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0)

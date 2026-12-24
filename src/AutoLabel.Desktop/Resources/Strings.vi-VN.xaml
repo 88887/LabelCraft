@@ -1,0 +1,220 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- Common -->
+    <sys:String x:Key="Str.Common.Ok">Xác nhận</sys:String>
+    <sys:String x:Key="Str.Common.Cancel">Hủy</sys:String>
+    <sys:String x:Key="Str.Common.Close">Đóng</sys:String>
+    <sys:String x:Key="Str.Common.Save">Lưu</sys:String>
+    <sys:String x:Key="Str.Common.SaveAs">Lưu thành</sys:String>
+    <sys:String x:Key="Str.Common.Apply">Áp dụng</sys:String>
+    <sys:String x:Key="Str.Common.Reset">Đặt lại</sys:String>
+    <sys:String x:Key="Str.Common.Delete">Xóa</sys:String>
+    <sys:String x:Key="Str.Common.Copy">Sao chép</sys:String>
+    <sys:String x:Key="Str.Common.Paste">Dán</sys:String>
+    <sys:String x:Key="Str.Common.Cut">Cắt</sys:String>
+    <sys:String x:Key="Str.Common.Add">Thêm</sys:String>
+    <sys:String x:Key="Str.Common.Edit">Sửa</sys:String>
+    <sys:String x:Key="Str.Common.Refresh">Làm mới</sys:String>
+    <sys:String x:Key="Str.Common.Browse">Duyệt...</sys:String>
+    <sys:String x:Key="Str.Common.None">Không</sys:String>
+    <sys:String x:Key="Str.Common.Tip">Thông báo</sys:String>
+    <sys:String x:Key="Str.Common.Warning">Cảnh báo</sys:String>
+    <sys:String x:Key="Str.Common.Error">Lỗi</sys:String>
+    <sys:String x:Key="Str.Common.Success">Thành công</sys:String>
+
+    <!-- Language Selection Dialog (UI-14) -->
+    <sys:String x:Key="Str.Lang.DialogTitle">Cài đặt ngôn ngữ giao diện</sys:String>
+    <sys:String x:Key="Str.Lang.FirstRunTitle">选择界面语言 / Choose Language / Chọn ngôn ngữ</sys:String>
+    <sys:String x:Key="Str.Lang.Header">Chọn ngôn ngữ hiển thị AutoLabel</sys:String>
+    <sys:String x:Key="Str.Lang.SubHeader">Áp dụng ngay lập tức không cần khởi động lại. Bạn có thể thay đổi bất cứ lúc nào trong menu Trợ giúp.</sys:String>
+    <sys:String x:Key="Str.Lang.ZhDesc">Tiếng Trung giản thể · Thuật ngữ dây chuyền mặc định</sys:String>
+    <sys:String x:Key="Str.Lang.EnDesc">Tiếng Anh (Hoa Kỳ) · Giao diện quốc tế</sys:String>
+    <sys:String x:Key="Str.Lang.ViDesc">Tiếng Việt (Việt Nam) · Giao diện tiếng Việt đầy đủ</sys:String>
+    <sys:String x:Key="Str.Lang.MenuTitle">Ngôn ngữ / Language / 语言...</sys:String>
+    <sys:String x:Key="Str.Lang.MenuToolTip">Chuyển ngôn ngữ giao diện (Tiếng Trung / English / Tiếng Việt) ngay lập tức</sys:String>
+    <sys:String x:Key="Str.Lang.SwitchedStatus">Đã chuyển ngôn ngữ giao diện sang: {0}</sys:String>
+
+    <!-- MainWindow Title Bar & Menus -->
+    <sys:String x:Key="Str.Main.ModeDesign">Thiết kế mẫu</sys:String>
+    <sys:String x:Key="Str.Main.ModeDaily">In hằng ngày</sys:String>
+    <sys:String x:Key="Str.Main.ModeDesignBadge">Chế độ thiết kế mẫu</sys:String>
+    <sys:String x:Key="Str.Main.ModeDailyBadge">Chế độ in hằng ngày</sys:String>
+    <sys:String x:Key="Str.Main.BlankTemplate">Mẫu trống</sys:String>
+    <sys:String x:Key="Str.Main.MenuFile">Tệp</sys:String>
+    <sys:String x:Key="Str.Main.MenuFileTip">Menu Tệp (Mở, Tạo mới, Lưu, Lưu thành)</sys:String>
+    <sys:String x:Key="Str.Main.OpenTemplate">Mở mẫu</sys:String>
+    <sys:String x:Key="Str.Main.OpenTemplateTip">Mở tệp mẫu nhãn .albl (Ctrl+O)</sys:String>
+    <sys:String x:Key="Str.Main.New">Tạo mới</sys:String>
+    <sys:String x:Key="Str.Main.NewTip">Tạo mẫu nhãn trống mới (Ctrl+N)</sys:String>
+    <sys:String x:Key="Str.Main.SaveTip">Lưu mẫu hiện tại (Ctrl+S)</sys:String>
+    <sys:String x:Key="Str.Main.SaveAsTip">Lưu thành tệp .albl mới (Ctrl+Shift+S)</sys:String>
+    <sys:String x:Key="Str.Main.MenuTools">Công cụ</sys:String>
+    <sys:String x:Key="Str.Main.MenuToolsTip">Menu Công cụ (Chuyển đổi BTW, Cài đặt MCP &amp; AI, Liên kết tệp .albl)</sys:String>
+    <sys:String x:Key="Str.Main.BtwConvert">Chuyển đổi BTW</sys:String>
+    <sys:String x:Key="Str.Main.BtwConvertTip">Chuyển đổi chỉ đọc từ mẫu BarTender 2016 (.btw / .xml)</sys:String>
+    <sys:String x:Key="Str.Main.McpSettings">Cài đặt dịch vụ MCP</sys:String>
+    <sys:String x:Key="Str.Main.McpSettingsTip">Mở trạng thái và cài đặt dịch vụ MCP cục bộ</sys:String>
+    <sys:String x:Key="Str.Main.AiSettings">Cài đặt mô hình &amp; kết nối AI</sys:String>
+    <sys:String x:Key="Str.Main.AiSettingsTip">Cấu hình mô hình và kết nối Trợ lý nhãn AI</sys:String>
+    <sys:String x:Key="Str.Main.RegisterShell">Đăng ký / sửa liên kết tệp .albl</sys:String>
+    <sys:String x:Key="Str.Main.RegisterShellTip">Liên kết tệp .albl và hình thu nhỏ Explorer cho người dùng hiện tại</sys:String>
+    <sys:String x:Key="Str.Main.UnregisterShell">Hủy liên kết tệp .albl</sys:String>
+    <sys:String x:Key="Str.Main.UnregisterShellTip">Gỡ liên kết tệp .albl và hình thu nhỏ của người dùng hiện tại</sys:String>
+    <sys:String x:Key="Str.Main.MenuHelp">Trợ giúp</sys:String>
+    <sys:String x:Key="Str.Main.MenuHelpTip">Menu Trợ giúp (Ngôn ngữ, Phím tắt, Nhật ký chẩn đoán, Cập nhật, Giới thiệu)</sys:String>
+    <sys:String x:Key="Str.Main.ShortcutGuide">Hướng dẫn phím tắt</sys:String>
+    <sys:String x:Key="Str.Main.ShortcutGuideTip">Xem các phím tắt thiết kế và in ấn thường dùng</sys:String>
+    <sys:String x:Key="Str.Main.OpenLogs">Mở thư mục nhật ký chẩn đoán</sys:String>
+    <sys:String x:Key="Str.Main.OpenLogsTip">Mở thư mục nhật ký chẩn đoán cục bộ trong File Explorer</sys:String>
+    <sys:String x:Key="Str.Main.CheckUpdates">Kiểm tra cập nhật &amp; cài đặt...</sys:String>
+    <sys:String x:Key="Str.Main.CheckUpdatesTip">Kiểm tra phiên bản mới hoặc cấu hình nguồn cập nhật (GitHub / HTTP nội bộ / Chia sẻ / Tắt)</sys:String>
+    <sys:String x:Key="Str.Main.About">Giới thiệu AutoLabel</sys:String>
+    <sys:String x:Key="Str.Main.AboutTip">Xem phiên bản phần mềm và môi trường chạy</sys:String>
+    <sys:String x:Key="Str.Main.Print">In (F9)</sys:String>
+    <sys:String x:Key="Str.Main.PrintTip">In mẫu nhãn hiện tại (Ctrl+P / F9)</sys:String>
+    <sys:String x:Key="Str.Main.Preview">Xem trước (F5)</sys:String>
+    <sys:String x:Key="Str.Main.PreviewTip">Mở cửa sổ xem trước in từng số (F5)</sys:String>
+    <sys:String x:Key="Str.Main.UndoTip">Hoàn tác (Ctrl+Z)</sys:String>
+    <sys:String x:Key="Str.Main.RedoTip">Làm lại (Ctrl+Y / Ctrl+Shift+Z)</sys:String>
+    <sys:String x:Key="Str.Main.PageSetup">Trang &amp; độ lệch</sys:String>
+    <sys:String x:Key="Str.Main.PageSetupTip">Thiết lập kích thước nhãn, bố cục nhiều cột và độ lệch in</sys:String>
+    <sys:String x:Key="Str.Main.AiAssistant">Trợ lý AI</sys:String>
+    <sys:String x:Key="Str.Main.EnterDesignMode">Chế độ thiết kế</sys:String>
+    <sys:String x:Key="Str.Main.ReturnDailyMode">In hằng ngày</sys:String>
+    <sys:String x:Key="Str.Main.StatusReady">Sẵn sàng — Hãy mở hoặc tạo mới tệp mẫu nhãn .albl</sys:String>
+    <sys:String x:Key="Str.Main.NoTemplateOpened">Chưa mở mẫu</sys:String>
+    <sys:String x:Key="Str.Main.UpdateAvailableBadge">Có bản cập nhật</sys:String>
+    <sys:String x:Key="Str.Main.UpdateAvailableBadgeTip">Có phiên bản mới, nhấp để xem chi tiết (không tự khởi động lại)</sys:String>
+    <sys:String x:Key="Str.Main.VersionTip">Nhấp để xem phiên bản và môi trường chạy</sys:String>
+    <sys:String x:Key="Str.Main.ShortcutHint">Ctrl+S Lưu · Ctrl+P In · Ctrl+N/O/W Thẻ · Ctrl+C/X/V/A · Del Xóa · Phím mũi tên dịch chuyển</sys:String>
+
+    <!-- MainWindow Left Panels & Designer Toolbar -->
+    <sys:String x:Key="Str.Main.PanelDataSources">Nguồn dữ liệu</sys:String>
+    <sys:String x:Key="Str.Main.PanelLayers">Lớp</sys:String>
+    <sys:String x:Key="Str.Main.PanelObjects">Cây đối tượng</sys:String>
+    <sys:String x:Key="Str.Main.TabDataSources">Dữ liệu</sys:String>
+    <sys:String x:Key="Str.Main.TabLayers">Lớp</sys:String>
+    <sys:String x:Key="Str.Main.TabObjects">Đối tượng</sys:String>
+    <sys:String x:Key="Str.Main.ManageEllipsis">Quản lý...</sys:String>
+    <sys:String x:Key="Str.Main.ManageDataSourcesTip">Quản lý nguồn dữ liệu dùng chung, ngày/giờ và quy tắc số nhảy</sys:String>
+    <sys:String x:Key="Str.Main.ToolText">Văn bản</sys:String>
+    <sys:String x:Key="Str.Main.ToolBarcode">Mã vạch 1D</sys:String>
+    <sys:String x:Key="Str.Main.ToolQr">Mã 2D</sys:String>
+    <sys:String x:Key="Str.Main.ToolLine">Đường kẻ</sys:String>
+    <sys:String x:Key="Str.Main.ToolShape">Hình khối</sys:String>
+    <sys:String x:Key="Str.Main.ToolImage">Hình ảnh</sys:String>
+    <sys:String x:Key="Str.Main.ToolTable">Bảng</sys:String>
+    <sys:String x:Key="Str.Main.ZoomFit">Vừa khung</sys:String>
+
+    <!-- Startup & Single Instance Messages -->
+    <sys:String x:Key="Str.Startup.CannotOpenTemplate">Không thể mở mẫu nhãn</sys:String>
+    <sys:String x:Key="Str.Startup.MaxArgsExceeded">Chỉ hỗ trợ mở tối đa {0} tệp mẫu cùng lúc. Vui lòng mở theo từng đợt.</sys:String>
+    <sys:String x:Key="Str.Startup.ForwardFailed">AutoLabel đang chạy nhưng không thể chuyển yêu cầu mở tệp tới cửa sổ chính. Vui lòng chuyển sang cửa sổ đang mở và thử lại.</sys:String>
+
+    <!-- About Dialog (UI-11) -->
+    <sys:String x:Key="Str.About.Title">Giới thiệu AutoLabel — Thông tin phiên bản</sys:String>
+    <sys:String x:Key="Str.About.Subtitle">Phần mềm thiết kế và in nhãn dây chuyền công nghiệp ngoại tuyến</sys:String>
+    <sys:String x:Key="Str.About.VersionLabel">Phiên bản tệp</sys:String>
+    <sys:String x:Key="Str.About.SchemaLabel">Phiên bản định dạng mẫu</sys:String>
+    <sys:String x:Key="Str.About.RuntimeLabel">Nền tảng chạy</sys:String>
+    <sys:String x:Key="Str.About.OsLabel">Hệ điều hành</sys:String>
+    <sys:String x:Key="Str.About.ComponentsHeader">Phiên bản mô-đun lõi (quản lý bởi Directory.Build.props)</sys:String>
+    <sys:String x:Key="Str.About.CopyInfo">Sao chép thông tin phiên bản</sys:String>
+    <sys:String x:Key="Str.About.CopySuccess">Đã sao chép thông tin phiên bản vào bộ nhớ tạm</sys:String>
+    <sys:String x:Key="Str.About.CopyFailed">Sao chép thất bại, vui lòng thử lại</sys:String>
+    <sys:String x:Key="Str.About.CheckUpdate">Kiểm tra cập nhật...</sys:String>
+
+    <!-- Update Settings Dialog (UI-13) -->
+    <sys:String x:Key="Str.Upd.Title">Kiểm tra cập nhật &amp; cài đặt nguồn</sys:String>
+    <sys:String x:Key="Str.Upd.CurrentVersion">Phiên bản hiện tại:</sys:String>
+    <sys:String x:Key="Str.Upd.SourceMode">Loại nguồn cập nhật</sys:String>
+    <sys:String x:Key="Str.Upd.AutoCheck">Tự động kiểm tra ngầm khi khởi động (không tự khởi động lại)</sys:String>
+    <sys:String x:Key="Str.Upd.CheckNow">Kiểm tra ngay</sys:String>
+    <sys:String x:Key="Str.Upd.DownloadAndRestart">Tải xuống &amp; khởi động lại</sys:String>
+    <sys:String x:Key="Str.Upd.SaveSettings">Lưu cài đặt</sys:String>
+    <sys:String x:Key="Str.Upd.SavedFeedback">Đã lưu cài đặt cập nhật</sys:String>
+    <sys:String x:Key="Str.Upd.BrowseDirTitle">Chọn thư mục gói cập nhật (chứa releases.win.json)</sys:String>
+    <sys:String x:Key="Str.Upd.InvalidConfig">Cấu hình nguồn cập nhật không hợp lệ, vui lòng kiểm tra lại.</sys:String>
+    <sys:String x:Key="Str.Upd.InvalidConfigBeforeCheck">Cấu hình nguồn cập nhật không hợp lệ, vui lòng sửa trước khi kiểm tra.</sys:String>
+    <sys:String x:Key="Str.Upd.CheckingBadge">Đang kiểm tra...</sys:String>
+    <sys:String x:Key="Str.Upd.CheckingMessage">Đang kiểm tra phiên bản mới, vui lòng chờ...</sys:String>
+    <sys:String x:Key="Str.Upd.DownloadingBadge">Đang tải</sys:String>
+    <sys:String x:Key="Str.Upd.ReadyToRestartMsg">Phiên bản {0} đã tải xong. Đảm bảo không còn mẫu chưa lưu hay lệnh đang in, sau đó nhấp 'Khởi động lại &amp; cập nhật ngay'.</sys:String>
+    <sys:String x:Key="Str.Upd.ReleaseNotesDefault">Ghi chú cập nhật</sys:String>
+    <sys:String x:Key="Str.Upd.ReleaseNotesVersioned">Ghi chú phiên bản {0}</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeUpToDate">Đã mới nhất</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeAvailable">Có bản {0}</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeReadyToRestart">Chờ khởi động lại</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeNotInstalled">Bản chưa cài đặt</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeDisabled">Đã tắt</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeFailed">Kiểm tra chưa hoàn tất</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeReady">Sẵn sàng</sys:String>
+    <sys:String x:Key="Str.UpdSvc.SourceHttp">Nguồn cập nhật HTTP nội bộ</sys:String>
+    <sys:String x:Key="Str.UpdSvc.SourceLocal">Thư mục chia sẻ LAN / Đường dẫn cục bộ</sys:String>
+    <sys:String x:Key="Str.UpdSvc.SourceDisabled">Đã tắt (thuần ngoại tuyến)</sys:String>
+    <sys:String x:Key="Str.UpdSvc.SourceUnknown">Nguồn cập nhật không xác định</sys:String>
+    <sys:String x:Key="Str.UpdSvc.UnsupportedSource">Loại nguồn cập nhật không được hỗ trợ.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.GuardPrinting">Đang có lệnh in thực thi, đã chặn khởi động lại. Vui lòng đợi in xong rồi nhấp 'Khởi động lại &amp; cập nhật ngay'.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.GuardUnsaved">Có thay đổi mẫu nhãn chưa lưu, đã chặn khởi động lại. Vui lòng lưu hoặc hủy thay đổi trước khi thử lại.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.GuardReady">Đủ điều kiện khởi động lại để cập nhật.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.InvalidConfig">Cấu hình tự động cập nhật không hợp lệ, vui lòng kiểm tra lại nguồn cập nhật.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.Disabled">Đã tắt tự động cập nhật (chế độ ngoại tuyến). Hãy chọn nguồn cập nhật bên dưới để kiểm tra.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.NotInstalled">Đang chạy ở chế độ phát triển hoặc bản di động. Chỉ bản cài đặt mới hỗ trợ nâng cấp tăng dần một nhấp.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.UpToDate">Bạn đang dùng phiên bản mới nhất ({0}).</sys:String>
+    <sys:String x:Key="Str.UpdSvc.UpdateAvailable">Phát hiện phiên bản mới {0} (hiện tại {1}). Có thể tải xuống và khởi động lại khi rảnh.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.CheckCancelled">Đã hủy kiểm tra cập nhật.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.NoPendingDownload">Chưa có phiên bản mới chờ tải. Vui lòng nhấp 'Kiểm tra ngay' trước.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.DownloadedReady">Phiên bản {0} đã tải và kiểm tra xong. Đảm bảo không có mẫu chưa lưu hay lệnh đang in, rồi nhấp 'Khởi động lại &amp; cập nhật ngay'.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.DownloadCancelled">Đã hủy tải bản cập nhật.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.NotDownloaded">Gói cập nhật chưa tải xong, vui lòng tải xuống trước.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ApplyingRestart">Đang áp dụng bản cập nhật và khởi động lại AutoLabel...</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ApplyFailed">Áp dụng cập nhật thất bại, vui lòng đảm bảo không có tiến trình chiếm dụng rồi thử lại (đã ghi nhật ký).</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrGitHub">Không thể kết nối GitHub Releases (mạng nội bộ ngoại tuyến, hết thời gian hoặc bị chặn). Hãy chuyển sang HTTP nội bộ hoặc thư mục chia sẻ LAN.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrHttp">Không thể kết nối nguồn cập nhật HTTP nội bộ. Vui lòng kiểm tra kết nối mạng và địa chỉ URL.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrTimeout">Hết thời gian kiểm tra hoặc tải bản cập nhật. Vui lòng thử lại sau hoặc kiểm tra mạng.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrNotFound">Không thể truy cập thư mục cập nhật hoặc không tìm thấy releases.win.json. Vui lòng kiểm tra thư mục chia sẻ.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrUnauthorized">Không có quyền truy cập nguồn cập nhật đã cấu hình. Vui lòng kiểm tra quyền thư mục hoặc chính sách mạng.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrIo">Lỗi I/O khi đọc gói cập nhật. Vui lòng đảm bảo nguồn khả dụng và đủ dung lượng ổ đĩa.</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrGeneric">Kiểm tra hoặc tải cập nhật chưa thành công; chức năng thiết kế và in ấn không bị ảnh hưởng (đã ghi nhật ký).</sys:String>
+
+    <!-- Validation Alert Window (UI-06) -->
+    <sys:String x:Key="Str.Val.Title">Đã chặn lệnh in — Kiểm tra trước khi in</sys:String>
+    <sys:String x:Key="Str.Val.HeaderWithCount">Đã chặn lệnh in — Phát hiện {0} vấn đề cần xử lý</sys:String>
+    <sys:String x:Key="Str.Val.HeaderDefault">Đã chặn lệnh in — Vui lòng kiểm tra cấu hình in</sys:String>
+    <sys:String x:Key="Str.Val.Subtitle">Tất cả vấn đề đã được chặn trước khi gửi hàng đợi in; tiến độ số nhảy không thay đổi</sys:String>
+    <sys:String x:Key="Str.Val.FooterNote">Ứng dụng Desktop và C# Print SDK dùng chung một bộ quy tắc kiểm tra</sys:String>
+    <sys:String x:Key="Str.Val.BackToEdit">Quay lại chỉnh sửa</sys:String>
+    <sys:String x:Key="Str.Val.RevalidateAndPrint">Kiểm tra lại &amp; in</sys:String>
+    <sys:String x:Key="Str.Val.OpenPageSetup">Mở cài đặt trang &amp; độ lệch</sys:String>
+    <sys:String x:Key="Str.Val.LocateElement">Định vị phần tử lỗi</sys:String>
+
+    <!-- Print Options Dialog -->
+    <sys:String x:Key="Str.Print.Title">Tùy chọn in &amp; in hàng loạt</sys:String>
+    <sys:String x:Key="Str.Print.Printer">Máy in</sys:String>
+    <sys:String x:Key="Str.Print.Copies">Số bản in</sys:String>
+    <sys:String x:Key="Str.Print.PreviewBtn">Xem trước từng số</sys:String>
+    <sys:String x:Key="Str.Print.SubmitBtn">Xác nhận &amp; in</sys:String>
+
+    <!-- Page Setup Dialog (UI-03) -->
+    <sys:String x:Key="Str.Page.Title">Cài đặt trang &amp; hiệu chỉnh độ lệch in</sys:String>
+    <sys:String x:Key="Str.Page.LabelSize">Kích thước nhãn (mm)</sys:String>
+    <sys:String x:Key="Str.Page.Margins">Lề giấy nền (mm)</sys:String>
+    <sys:String x:Key="Str.Page.Offset">Hiệu chỉnh độ lệch thiết bị (mm)</sys:String>
+
+    <!-- Other Dialog Titles -->
+    <sys:String x:Key="Str.Elem.Title">Thuộc tính phần tử</sys:String>
+    <sys:String x:Key="Str.Field.Title">Quản lý nguồn dữ liệu &amp; quy tắc số nhảy</sys:String>
+    <sys:String x:Key="Str.Layer.Title">Thuộc tính lớp &amp; in theo điều kiện</sys:String>
+    <sys:String x:Key="Str.BcMethod.Title">Phương thức in mã vạch</sys:String>
+    <sys:String x:Key="Str.Mig.Title">Trình hướng dẫn chuyển đổi mẫu BarTender</sys:String>
+    <sys:String x:Key="Str.Ai.Title">Cài đặt mô hình &amp; kết nối AI</sys:String>
+    <sys:String x:Key="Str.Mcp.Title">Trạng thái &amp; cài đặt dịch vụ MCP</sys:String>
+    <sys:String x:Key="Str.Preview.Title">Xem trước in từng số nhảy</sys:String>
+    <sys:String x:Key="Str.Shortcut.Title">Hướng dẫn phím tắt</sys:String>
+    <sys:String x:Key="Str.Main.DefaultNewText">Văn bản mới</sys:String>
+    <sys:String x:Key="Str.Main.UpdateReadyBadge">Bản {0} chờ khởi động lại</sys:String>
+    <sys:String x:Key="Str.Main.UpdateReadyBadgeTip">Phiên bản {0} đã tải xong. Nhấp để mở Cài đặt cập nhật và xác nhận khởi động lại.</sys:String>
+
+</ResourceDictionary>

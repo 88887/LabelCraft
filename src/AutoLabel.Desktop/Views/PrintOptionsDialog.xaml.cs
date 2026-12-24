@@ -46,6 +46,10 @@ namespace AutoLabel.Desktop.Views
             Func<IEnumerable<string>>? installedPrintersProvider = null)
         {
             InitializeComponent();
+            AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
+            LocalizationService.AttachAutoTranslateTextBlock(TemplateInfoText);
+            LocalizationService.AttachAutoTranslateTextBlock(DialogPrinterStatusText);
+            LocalizationService.AttachAutoTranslateTextBlock(ValidationErrorText);
             _template = template ?? throw new ArgumentNullException(nameof(template));
             _backend = backend ?? throw new ArgumentNullException(nameof(backend));
             _openPrinterPreferences = openPrinterPreferences;
@@ -53,7 +57,8 @@ namespace AutoLabel.Desktop.Views
 
             var page = _template.Page;
             var totalW = page.TotalRowWidthMm;
-            TemplateInfoText.Text = $"{(string.IsNullOrWhiteSpace(_template.Name) ? "未命名模板" : _template.Name)} · 整排 {totalW:0.#}×{page.LabelHeightMm:0.#} mm（{page.Columns} 列）";
+            var displayName = LocalizationService.TranslateRuntimeText(string.IsNullOrWhiteSpace(_template.Name) ? "未命名模板" : _template.Name);
+            TemplateInfoText.Text = LocalizationService.TranslateRuntimeText($"{displayName} · 整排 {totalW:0.#}×{page.LabelHeightMm:0.#} mm（{page.Columns} 列）");
             DraftNoticeBanner.Visibility = isUnsavedDraft ? Visibility.Visible : Visibility.Collapsed;
             DialogCopiesBox.Text = Math.Max(1, initialCopies).ToString(CultureInfo.InvariantCulture);
 
@@ -115,12 +120,12 @@ namespace AutoLabel.Desktop.Views
 
             if (!string.IsNullOrWhiteSpace(printerName))
             {
-                DialogPrinterStatusText.Text = "正在检测打印机状态...";
+                DialogPrinterStatusText.Text = LocalizationService.TranslateRuntimeText("正在检测打印机状态...");
                 DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
             }
             else if (_installedPrintersProvider != null)
             {
-                DialogPrinterStatusText.Text = "正在检测本机打印机...";
+                DialogPrinterStatusText.Text = LocalizationService.TranslateRuntimeText("正在检测本机打印机...");
                 DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
             }
             else
@@ -249,7 +254,7 @@ namespace AutoLabel.Desktop.Views
 
             if (string.IsNullOrWhiteSpace(DialogPrinterCombo.SelectedItem as string))
             {
-                DialogPrinterStatusText.Text = "正在检测本机打印机...";
+                DialogPrinterStatusText.Text = LocalizationService.TranslateRuntimeText("正在检测本机打印机...");
                 DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
             }
 
@@ -358,7 +363,7 @@ namespace AutoLabel.Desktop.Views
             {
                 if (_installedPrintersProvider != null && !HasRefreshedPrinters)
                 {
-                    DialogPrinterStatusText.Text = "正在检测本机打印机...";
+                    DialogPrinterStatusText.Text = LocalizationService.TranslateRuntimeText("正在检测本机打印机...");
                     DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
                 }
                 else
@@ -368,7 +373,7 @@ namespace AutoLabel.Desktop.Views
                 return;
             }
 
-            DialogPrinterStatusText.Text = "正在检测打印机状态...";
+            DialogPrinterStatusText.Text = LocalizationService.TranslateRuntimeText("正在检测打印机状态...");
             DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(100, 116, 139));
 
             try
@@ -413,29 +418,21 @@ namespace AutoLabel.Desktop.Views
 
         private void ApplyPrinterStatusResult(PrinterStatusInfo status, PrinterMediaInfo media)
         {
-            if (!media.IsAvailable)
-            {
-                DialogPrinterStatusText.Text = $"⚠ 打印机不可用（{status.StatusText}），请重新选择本机打印机。";
-                DialogPrinterStatusText.Foreground = new SolidColorBrush(Color.FromRgb(220, 38, 38));
-                return;
-            }
-
             var paperCheck = PageSetupService.EvaluateDriverPaperMatch(_template.Page, media);
-            var hasPaperWarning = paperCheck.State == DriverPaperCheckState.PaperSizeUnavailable ||
-                                  paperCheck.State == DriverPaperCheckState.PaperSizeMismatch;
-            DialogPrinterStatusText.Text = paperCheck.State switch
-            {
-                DriverPaperCheckState.PaperSizeUnavailable =>
-                    $"状态：{status.StatusText} · ⚠ 无法获取驱动纸张尺寸（仅提示，不阻止打印）",
-                DriverPaperCheckState.PaperSizeMismatch =>
-                    $"状态：{status.StatusText} · ⚠ 驱动纸张 {media.PaperWidthMm:0.#}×{media.PaperHeightMm:0.#} mm 与模板整排 {paperCheck.ExpectedTotalRowWidthMm:0.#}×{paperCheck.ExpectedHeightMm:0.#} mm 不一致（仅提示，不阻止打印）",
-                _ =>
-                    $"状态：{status.StatusText} · 驱动纸张：{media.PaperWidthMm:0.#}×{media.PaperHeightMm:0.#} mm ({media.DpiX} dpi) · 已核对"
-            };
+            var (text, level) = PageSetupService.FormatCompactPrinterStatus(
+                status,
+                media,
+                paperCheck,
+                includeMatchedSuffix: true);
 
-            DialogPrinterStatusText.Foreground = (status.HasError || status.IsOutOfPaper || !status.IsOnline || hasPaperWarning)
-                ? new SolidColorBrush(Color.FromRgb(180, 83, 9))
-                : new SolidColorBrush(Color.FromRgb(21, 128, 61));
+            DialogPrinterStatusText.Text = text;
+            DialogPrinterStatusText.Foreground = level switch
+            {
+                DriverPaperVisualLevel.Error => new SolidColorBrush(Color.FromRgb(220, 38, 38)),
+                DriverPaperVisualLevel.Warning => new SolidColorBrush(Color.FromRgb(180, 83, 9)),
+                DriverPaperVisualLevel.Info => new SolidColorBrush(Color.FromRgb(29, 78, 216)),
+                _ => new SolidColorBrush(Color.FromRgb(21, 128, 61))
+            };
         }
 
         internal bool TryConfirmSelectionForTest() => TryConfirmSelection();
@@ -447,7 +444,7 @@ namespace AutoLabel.Desktop.Views
             var printer = DialogPrinterCombo.SelectedItem as string;
             if (string.IsNullOrWhiteSpace(printer))
             {
-                ValidationErrorText.Text = "请先选择一台本机打印机。";
+                ValidationErrorText.Text = LocalizationService.TranslateRuntimeText("请先选择一台本机打印机。");
                 ValidationErrorText.Visibility = Visibility.Visible;
                 return false;
             }
@@ -455,7 +452,7 @@ namespace AutoLabel.Desktop.Views
             if (!int.TryParse((DialogCopiesBox.Text ?? string.Empty).Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var copies) ||
                 copies <= 0)
             {
-                ValidationErrorText.Text = "打印份数必须为大于 0 的整数。";
+                ValidationErrorText.Text = LocalizationService.TranslateRuntimeText("打印份数必须为大于 0 的整数。");
                 ValidationErrorText.Visibility = Visibility.Visible;
                 return false;
             }

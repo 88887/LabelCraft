@@ -7,6 +7,7 @@ namespace AutoLabel.Desktop.Views
         public ShortcutGuideDialog()
         {
             InitializeComponent();
+            AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
         }
 
         private void OnCloseClick(object sender, RoutedEventArgs e)

@@ -1,7 +1,7 @@
 <Window x:Class="AutoLabel.Desktop.Views.LayerPropertiesDialog"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="层属性"
+        Title="{DynamicResource Str.Layer.Title}"
         Width="560"
         Height="520"
         MinWidth="500"
@@ -33,7 +33,7 @@
                                 <TextBlock Text="基本信息" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" Margin="0,0,0,10"/>
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="92"/>
+                                        <ColumnDefinition Width="128"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="层名称：" VerticalAlignment="Center" Foreground="#334155"/>
@@ -41,7 +41,7 @@
                                 </Grid>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="92"/>
+                                        <ColumnDefinition Width="128"/>
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Text="备注说明：" VerticalAlignment="Top" Margin="0,5,0,0" Foreground="#334155"/>
@@ -53,12 +53,16 @@
                         <Border Background="{StaticResource SurfaceWhiteBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="14,12">
                             <StackPanel>
                                 <TextBlock Text="设计态显示与编辑保护" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" Margin="0,0,0,10"/>
-                                <CheckBox x:Name="LayerVisibleCheck" Content="在设计画布中可见（仅影响屏幕显示，不影响打印输出）" Margin="0,0,0,8" Foreground="#0F172A"/>
-                                <CheckBox x:Name="LayerLockedCheck" Content="锁定该层（禁止画布命中、拖动、缩放、方向键微调、删除与原位编辑）" Margin="0,0,0,12" Foreground="#0F172A"/>
+                                <CheckBox x:Name="LayerVisibleCheck" Margin="0,0,0,8" Foreground="#0F172A" VerticalContentAlignment="Top">
+                                    <TextBlock Text="在设计画布中可见（仅影响屏幕显示，不影响打印输出）" TextWrapping="Wrap"/>
+                                </CheckBox>
+                                <CheckBox x:Name="LayerLockedCheck" Margin="0,0,0,12" Foreground="#0F172A" VerticalContentAlignment="Top">
+                                    <TextBlock Text="锁定该层（禁止画布命中、拖动、缩放、方向键微调、删除与原位编辑）" TextWrapping="Wrap"/>
+                                </CheckBox>
 
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="108"/>
+                                        <ColumnDefinition Width="136"/>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="54"/>
                                     </Grid.ColumnDefinitions>
@@ -81,9 +85,15 @@
                         <Border Background="{StaticResource SurfaceWhiteBrush}" BorderBrush="{StaticResource HairlineBorderBrush}" BorderThickness="1" CornerRadius="6" Padding="14,12" Margin="0,0,0,10">
                             <StackPanel>
                                 <TextBlock Text="打印输出策略" FontWeight="SemiBold" FontSize="12.5" Foreground="#0F172A" Margin="0,0,0,8"/>
-                                <RadioButton x:Name="PrintAlwaysRadio" GroupName="LayerPrintModeGroup" Content="始终打印（默认，忽略画布隐藏状态）" Margin="0,0,0,6" Checked="OnPrintModeRadioChanged"/>
-                                <RadioButton x:Name="PrintNeverRadio" GroupName="LayerPrintModeGroup" Content="永不打印（预印背景 / 对齐参考层，不参与打印与缺失字体阻断）" Margin="0,0,0,6" Checked="OnPrintModeRadioChanged"/>
-                                <RadioButton x:Name="PrintConditionalRadio" GroupName="LayerPrintModeGroup" Content="条件打印（按每张标签的数据源/变量逐张评估）" Checked="OnPrintModeRadioChanged"/>
+                                <RadioButton x:Name="PrintAlwaysRadio" GroupName="LayerPrintModeGroup" Margin="0,0,0,6" VerticalContentAlignment="Top" Checked="OnPrintModeRadioChanged">
+                                    <TextBlock Text="始终打印（默认，忽略画布隐藏状态）" TextWrapping="Wrap"/>
+                                </RadioButton>
+                                <RadioButton x:Name="PrintNeverRadio" GroupName="LayerPrintModeGroup" Margin="0,0,0,6" VerticalContentAlignment="Top" Checked="OnPrintModeRadioChanged">
+                                    <TextBlock Text="永不打印（预印背景 / 对齐参考层，不参与打印与缺失字体阻断）" TextWrapping="Wrap"/>
+                                </RadioButton>
+                                <RadioButton x:Name="PrintConditionalRadio" GroupName="LayerPrintModeGroup" VerticalContentAlignment="Top" Checked="OnPrintModeRadioChanged">
+                                    <TextBlock Text="条件打印（按每张标签的数据源/变量逐张评估）" TextWrapping="Wrap"/>
+                                </RadioButton>
                             </StackPanel>
                         </Border>
 

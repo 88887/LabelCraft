@@ -1,0 +1,220 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- Common -->
+    <sys:String x:Key="Str.Common.Ok">确定</sys:String>
+    <sys:String x:Key="Str.Common.Cancel">取消</sys:String>
+    <sys:String x:Key="Str.Common.Close">关闭</sys:String>
+    <sys:String x:Key="Str.Common.Save">保存</sys:String>
+    <sys:String x:Key="Str.Common.SaveAs">另存为</sys:String>
+    <sys:String x:Key="Str.Common.Apply">应用</sys:String>
+    <sys:String x:Key="Str.Common.Reset">重置</sys:String>
+    <sys:String x:Key="Str.Common.Delete">删除</sys:String>
+    <sys:String x:Key="Str.Common.Copy">复制</sys:String>
+    <sys:String x:Key="Str.Common.Paste">粘贴</sys:String>
+    <sys:String x:Key="Str.Common.Cut">剪切</sys:String>
+    <sys:String x:Key="Str.Common.Add">添加</sys:String>
+    <sys:String x:Key="Str.Common.Edit">编辑</sys:String>
+    <sys:String x:Key="Str.Common.Refresh">刷新</sys:String>
+    <sys:String x:Key="Str.Common.Browse">浏览...</sys:String>
+    <sys:String x:Key="Str.Common.None">无</sys:String>
+    <sys:String x:Key="Str.Common.Tip">提示</sys:String>
+    <sys:String x:Key="Str.Common.Warning">警告</sys:String>
+    <sys:String x:Key="Str.Common.Error">错误</sys:String>
+    <sys:String x:Key="Str.Common.Success">成功</sys:String>
+
+    <!-- Language Selection Dialog (UI-14) -->
+    <sys:String x:Key="Str.Lang.DialogTitle">界面语言设置</sys:String>
+    <sys:String x:Key="Str.Lang.FirstRunTitle">选择界面语言 / Choose Language / Chọn ngôn ngữ</sys:String>
+    <sys:String x:Key="Str.Lang.Header">选择 AutoLabel 界面语言</sys:String>
+    <sys:String x:Key="Str.Lang.SubHeader">切换后立即生效，无需重启软件。之后可随时在顶部「帮助」菜单中更改。</sys:String>
+    <sys:String x:Key="Str.Lang.ZhDesc">中文（中国大陆）· 默认工业产线术语</sys:String>
+    <sys:String x:Key="Str.Lang.EnDesc">English (United States) · International UI</sys:String>
+    <sys:String x:Key="Str.Lang.ViDesc">Tiếng Việt (Việt Nam) · Giao diện tiếng Việt</sys:String>
+    <sys:String x:Key="Str.Lang.MenuTitle">语言 / Language / Ngôn ngữ...</sys:String>
+    <sys:String x:Key="Str.Lang.MenuToolTip">切换软件界面语言（简体中文 / English / Tiếng Việt），即时生效无需重启</sys:String>
+    <sys:String x:Key="Str.Lang.SwitchedStatus">界面语言已切换为：{0}</sys:String>
+
+    <!-- MainWindow Title Bar & Menus -->
+    <sys:String x:Key="Str.Main.ModeDesign">模板设计</sys:String>
+    <sys:String x:Key="Str.Main.ModeDaily">日常打印</sys:String>
+    <sys:String x:Key="Str.Main.ModeDesignBadge">模板设计模式</sys:String>
+    <sys:String x:Key="Str.Main.ModeDailyBadge">日常打印模式</sys:String>
+    <sys:String x:Key="Str.Main.BlankTemplate">空白模板</sys:String>
+    <sys:String x:Key="Str.Main.MenuFile">文件</sys:String>
+    <sys:String x:Key="Str.Main.MenuFileTip">文件菜单（打开、新建、保存、另存为）</sys:String>
+    <sys:String x:Key="Str.Main.OpenTemplate">打开模板</sys:String>
+    <sys:String x:Key="Str.Main.OpenTemplateTip">打开 .albl 模板文件 (Ctrl+O)</sys:String>
+    <sys:String x:Key="Str.Main.New">新建</sys:String>
+    <sys:String x:Key="Str.Main.NewTip">新建空白标签模板 (Ctrl+N)</sys:String>
+    <sys:String x:Key="Str.Main.SaveTip">覆盖保存当前模板 (Ctrl+S)</sys:String>
+    <sys:String x:Key="Str.Main.SaveAsTip">另存为新 .albl 模板 (Ctrl+Shift+S)</sys:String>
+    <sys:String x:Key="Str.Main.MenuTools">工具</sys:String>
+    <sys:String x:Key="Str.Main.MenuToolsTip">工具菜单（BTW 转换、MCP 与 AI 设置、.albl 文件关联）</sys:String>
+    <sys:String x:Key="Str.Main.BtwConvert">BTW 转换</sys:String>
+    <sys:String x:Key="Str.Main.BtwConvertTip">BarTender 2016 存量模板 (.btw / .xml) 只读迁移转换</sys:String>
+    <sys:String x:Key="Str.Main.McpSettings">MCP 服务设置</sys:String>
+    <sys:String x:Key="Str.Main.McpSettingsTip">打开本机 MCP 服务状态与设置弹窗</sys:String>
+    <sys:String x:Key="Str.Main.AiSettings">AI 模型与连接设置</sys:String>
+    <sys:String x:Key="Str.Main.AiSettingsTip">打开 AI 标签助手模型与连接配置弹窗</sys:String>
+    <sys:String x:Key="Str.Main.RegisterShell">注册/修复 .albl 文件关联</sys:String>
+    <sys:String x:Key="Str.Main.RegisterShellTip">将 .albl 文件与本程序关联并注册资源管理器缩略图（当前用户，免管理员）</sys:String>
+    <sys:String x:Key="Str.Main.UnregisterShell">取消 .albl 文件关联</sys:String>
+    <sys:String x:Key="Str.Main.UnregisterShellTip">取消当前用户的 .albl 文件关联与缩略图注册</sys:String>
+    <sys:String x:Key="Str.Main.MenuHelp">帮助</sys:String>
+    <sys:String x:Key="Str.Main.MenuHelpTip">帮助菜单（界面语言、快捷键说明、诊断日志、检查更新、关于）</sys:String>
+    <sys:String x:Key="Str.Main.ShortcutGuide">快捷键说明</sys:String>
+    <sys:String x:Key="Str.Main.ShortcutGuideTip">查看模板设计与打印常用快捷键</sys:String>
+    <sys:String x:Key="Str.Main.OpenLogs">打开诊断日志目录</sys:String>
+    <sys:String x:Key="Str.Main.OpenLogsTip">在资源管理器中打开本地诊断日志目录</sys:String>
+    <sys:String x:Key="Str.Main.CheckUpdates">检查更新与设置...</sys:String>
+    <sys:String x:Key="Str.Main.CheckUpdatesTip">检查软件新版本或配置更新源（GitHub / 内网 HTTP / 共享目录 / 关闭）</sys:String>
+    <sys:String x:Key="Str.Main.About">关于 AutoLabel</sys:String>
+    <sys:String x:Key="Str.Main.AboutTip">查看软件版本号与运行环境</sys:String>
+    <sys:String x:Key="Str.Main.Print">打印 (F9)</sys:String>
+    <sys:String x:Key="Str.Main.PrintTip">打印当前模板 (Ctrl+P / F9)</sys:String>
+    <sys:String x:Key="Str.Main.Preview">预览 (F5)</sys:String>
+    <sys:String x:Key="Str.Main.PreviewTip">打开逐号打印预览窗口 (F5)</sys:String>
+    <sys:String x:Key="Str.Main.UndoTip">撤销 (Ctrl+Z)</sys:String>
+    <sys:String x:Key="Str.Main.RedoTip">重做 (Ctrl+Y / Ctrl+Shift+Z)</sys:String>
+    <sys:String x:Key="Str.Main.PageSetup">页面与偏移</sys:String>
+    <sys:String x:Key="Str.Main.PageSetupTip">设置标签尺寸、多列排布与整体打印偏移</sys:String>
+    <sys:String x:Key="Str.Main.AiAssistant">AI 助手</sys:String>
+    <sys:String x:Key="Str.Main.EnterDesignMode">进入设计模式</sys:String>
+    <sys:String x:Key="Str.Main.ReturnDailyMode">返回日常打印</sys:String>
+    <sys:String x:Key="Str.Main.StatusReady">就绪 — 请打开或新建 .albl 标签模板</sys:String>
+    <sys:String x:Key="Str.Main.NoTemplateOpened">未打开模板</sys:String>
+    <sys:String x:Key="Str.Main.UpdateAvailableBadge">发现新版本</sys:String>
+    <sys:String x:Key="Str.Main.UpdateAvailableBadgeTip">发现可用更新，点击打开更新窗口查看详情（不会强制重启）</sys:String>
+    <sys:String x:Key="Str.Main.VersionTip">点击查看软件版本与运行环境</sys:String>
+    <sys:String x:Key="Str.Main.ShortcutHint">Ctrl+S 保存 · Ctrl+P 打印 · Ctrl+N/O/W 标签页 · Ctrl+C/X/V/A · Del 删除 · 方向键微调</sys:String>
+
+    <!-- MainWindow Left Panels & Designer Toolbar -->
+    <sys:String x:Key="Str.Main.PanelDataSources">数据源</sys:String>
+    <sys:String x:Key="Str.Main.PanelLayers">层</sys:String>
+    <sys:String x:Key="Str.Main.PanelObjects">画布对象树</sys:String>
+    <sys:String x:Key="Str.Main.TabDataSources">数据源</sys:String>
+    <sys:String x:Key="Str.Main.TabLayers">层</sys:String>
+    <sys:String x:Key="Str.Main.TabObjects">对象</sys:String>
+    <sys:String x:Key="Str.Main.ManageEllipsis">管理...</sys:String>
+    <sys:String x:Key="Str.Main.ManageDataSourcesTip">管理共享数据源、日期/时间与流水号规则</sys:String>
+    <sys:String x:Key="Str.Main.ToolText">文本</sys:String>
+    <sys:String x:Key="Str.Main.ToolBarcode">一维码</sys:String>
+    <sys:String x:Key="Str.Main.ToolQr">二维码</sys:String>
+    <sys:String x:Key="Str.Main.ToolLine">线条</sys:String>
+    <sys:String x:Key="Str.Main.ToolShape">形状</sys:String>
+    <sys:String x:Key="Str.Main.ToolImage">图片</sys:String>
+    <sys:String x:Key="Str.Main.ToolTable">表格</sys:String>
+    <sys:String x:Key="Str.Main.ZoomFit">适应</sys:String>
+
+    <!-- Startup & Single Instance Messages -->
+    <sys:String x:Key="Str.Startup.CannotOpenTemplate">无法打开模板</sys:String>
+    <sys:String x:Key="Str.Startup.MaxArgsExceeded">单次最多支持同时打开 {0} 个模板文件，请分批打开。</sys:String>
+    <sys:String x:Key="Str.Startup.ForwardFailed">已有 AutoLabel 实例正在运行，但无法将打开请求转发至主窗口，请切换至主窗口重试。</sys:String>
+
+    <!-- About Dialog (UI-11) -->
+    <sys:String x:Key="Str.About.Title">关于 AutoLabel — 版本信息</sys:String>
+    <sys:String x:Key="Str.About.Subtitle">内部工业标签设计与产线打印软件</sys:String>
+    <sys:String x:Key="Str.About.VersionLabel">文件版本</sys:String>
+    <sys:String x:Key="Str.About.SchemaLabel">模板格式版本</sys:String>
+    <sys:String x:Key="Str.About.RuntimeLabel">运行框架</sys:String>
+    <sys:String x:Key="Str.About.OsLabel">操作系统</sys:String>
+    <sys:String x:Key="Str.About.ComponentsHeader">核心模块版本（统一由 Directory.Build.props 管控）</sys:String>
+    <sys:String x:Key="Str.About.CopyInfo">复制版本信息</sys:String>
+    <sys:String x:Key="Str.About.CopySuccess">已复制版本信息到剪贴板</sys:String>
+    <sys:String x:Key="Str.About.CopyFailed">复制失败，请重试</sys:String>
+    <sys:String x:Key="Str.About.CheckUpdate">检查更新...</sys:String>
+
+    <!-- Update Settings Dialog (UI-13) -->
+    <sys:String x:Key="Str.Upd.Title">检查更新与更新源设置</sys:String>
+    <sys:String x:Key="Str.Upd.CurrentVersion">当前版本：</sys:String>
+    <sys:String x:Key="Str.Upd.SourceMode">更新源类型</sys:String>
+    <sys:String x:Key="Str.Upd.AutoCheck">启动时在后台静默检查更新（不会强制重启）</sys:String>
+    <sys:String x:Key="Str.Upd.CheckNow">立即检查更新</sys:String>
+    <sys:String x:Key="Str.Upd.DownloadAndRestart">下载并重启更新</sys:String>
+    <sys:String x:Key="Str.Upd.SaveSettings">保存设置</sys:String>
+    <sys:String x:Key="Str.Upd.SavedFeedback">更新设置已保存</sys:String>
+    <sys:String x:Key="Str.Upd.BrowseDirTitle">选择更新包目录（包含 releases.win.json）</sys:String>
+    <sys:String x:Key="Str.Upd.InvalidConfig">更新源配置无效，请检查后重试。</sys:String>
+    <sys:String x:Key="Str.Upd.InvalidConfigBeforeCheck">更新源配置无效，请先修正后再检查更新。</sys:String>
+    <sys:String x:Key="Str.Upd.CheckingBadge">检查中...</sys:String>
+    <sys:String x:Key="Str.Upd.CheckingMessage">正在检查新版本，请稍候...</sys:String>
+    <sys:String x:Key="Str.Upd.DownloadingBadge">下载中</sys:String>
+    <sys:String x:Key="Str.Upd.ReadyToRestartMsg">新版本 {0} 已下载完成。确认无未保存模板与打印任务后，点击「立即重启并更新」。</sys:String>
+    <sys:String x:Key="Str.Upd.ReleaseNotesDefault">更新说明</sys:String>
+    <sys:String x:Key="Str.Upd.ReleaseNotesVersioned">新版本 {0} 更新说明</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeUpToDate">已是最新</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeAvailable">可更新 {0}</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeReadyToRestart">待重启应用</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeNotInstalled">非安装版</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeDisabled">已关闭</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeFailed">检查未完成</sys:String>
+    <sys:String x:Key="Str.Upd.BadgeReady">就绪</sys:String>
+    <sys:String x:Key="Str.UpdSvc.SourceHttp">内网 HTTP 更新源</sys:String>
+    <sys:String x:Key="Str.UpdSvc.SourceLocal">局域网共享目录 / 本地路径</sys:String>
+    <sys:String x:Key="Str.UpdSvc.SourceDisabled">已关闭（纯离线）</sys:String>
+    <sys:String x:Key="Str.UpdSvc.SourceUnknown">未知更新源</sys:String>
+    <sys:String x:Key="Str.UpdSvc.UnsupportedSource">不支持的更新源类型。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.GuardPrinting">当前存在正在进行的打印任务，已阻止重启更新。请等待打印完成后再点击「立即重启并更新」。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.GuardUnsaved">当前存在未保存的模板修改，已阻止重启更新。请先保存或主动放弃修改后再重试。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.GuardReady">满足重启更新条件。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.InvalidConfig">自动更新配置无效，请检查更新源设置。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.Disabled">自动更新已关闭（纯离线模式）。如需检查更新，请在下方选择更新源。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.NotInstalled">当前为开发态或免安装便携运行方式，仅通过安装包安装的桌面端支持一键增量升级。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.UpToDate">当前已是最新版本（{0}）。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.UpdateAvailable">发现新版本 {0}（当前 {1}），可在空闲时下载并重启更新。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.CheckCancelled">已取消检查更新。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.NoPendingDownload">当前没有待下载的新版本，请先点击「立即检查更新」。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.DownloadedReady">新版本 {0} 已下载并校验完成。确认无未保存模板与打印任务后，点击「立即重启并更新」。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.DownloadCancelled">已取消下载更新。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.NotDownloaded">更新包尚未下载完成，请先下载更新。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ApplyingRestart">正在应用更新并重启 AutoLabel...</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ApplyFailed">应用更新失败，请确认当前无占用进程后重试（详情已脱敏记入诊断日志）。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrGitHub">无法连接 GitHub Releases（可能处于离线内网、网络超时或访问受限）。如需离线升级，可切换至内网 HTTP 或局域网共享目录。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrHttp">无法连接配置的内网 HTTP 更新源，请检查网络连通性与更新地址是否正确。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrTimeout">检查或下载更新超时，请稍后重试或检查网络连接。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrNotFound">无法访问配置的更新目录或未找到有效更新清单（releases.win.json），请确认共享目录可达且已放入更新包。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrUnauthorized">没有访问配置更新源的权限，请检查共享目录权限或网络策略。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrIo">读取更新包时发生 I/O 异常，请确认更新源可达且磁盘空间充足。</sys:String>
+    <sys:String x:Key="Str.UpdSvc.ErrGeneric">检查或下载更新未成功，当前设计与打印功能不受影响（已记录脱敏诊断日志）。</sys:String>
+
+    <!-- Validation Alert Window (UI-06) -->
+    <sys:String x:Key="Str.Val.Title">打印已阻止 — 前置校验拦截</sys:String>
+    <sys:String x:Key="Str.Val.HeaderWithCount">打印已阻止 — 发现 {0} 项必须处理的问题</sys:String>
+    <sys:String x:Key="Str.Val.HeaderDefault">打印已阻止 — 请检查当前打印配置</sys:String>
+    <sys:String x:Key="Str.Val.Subtitle">所有问题均在提交打印队列前拦截，流水号进度未发生变化</sys:String>
+    <sys:String x:Key="Str.Val.FooterNote">桌面端与 C# 打印 SDK 共用同一套校验规则</sys:String>
+    <sys:String x:Key="Str.Val.BackToEdit">返回修改</sys:String>
+    <sys:String x:Key="Str.Val.RevalidateAndPrint">重新校验并打印</sys:String>
+    <sys:String x:Key="Str.Val.OpenPageSetup">打开页面与偏移设置</sys:String>
+    <sys:String x:Key="Str.Val.LocateElement">定位异常元素</sys:String>
+
+    <!-- Print Options Dialog -->
+    <sys:String x:Key="Str.Print.Title">打印选项与批量作业</sys:String>
+    <sys:String x:Key="Str.Print.Printer">打印机</sys:String>
+    <sys:String x:Key="Str.Print.Copies">打印份数</sys:String>
+    <sys:String x:Key="Str.Print.PreviewBtn">逐号预览</sys:String>
+    <sys:String x:Key="Str.Print.SubmitBtn">确认并打印</sys:String>
+
+    <!-- Page Setup Dialog (UI-03) -->
+    <sys:String x:Key="Str.Page.Title">页面设置与打印偏移校准</sys:String>
+    <sys:String x:Key="Str.Page.LabelSize">标签尺寸 (mm)</sys:String>
+    <sys:String x:Key="Str.Page.Margins">底纸边距 (mm)</sys:String>
+    <sys:String x:Key="Str.Page.Offset">设备偏移校准 (mm)</sys:String>
+
+    <!-- Other Dialog Titles -->
+    <sys:String x:Key="Str.Elem.Title">元素属性</sys:String>
+    <sys:String x:Key="Str.Field.Title">数据源与流水号规则管理</sys:String>
+    <sys:String x:Key="Str.Layer.Title">层属性与条件打印</sys:String>
+    <sys:String x:Key="Str.BcMethod.Title">条码打印方式设置</sys:String>
+    <sys:String x:Key="Str.Mig.Title">BarTender 存量模板迁移向导</sys:String>
+    <sys:String x:Key="Str.Ai.Title">AI 模型与连接设置</sys:String>
+    <sys:String x:Key="Str.Mcp.Title">MCP 服务状态与设置</sys:String>
+    <sys:String x:Key="Str.Preview.Title">独立逐号打印预览</sys:String>
+    <sys:String x:Key="Str.Shortcut.Title">快捷键说明</sys:String>
+    <sys:String x:Key="Str.Main.DefaultNewText">新文字</sys:String>
+    <sys:String x:Key="Str.Main.UpdateReadyBadge">新版本 {0} 待重启</sys:String>
+    <sys:String x:Key="Str.Main.UpdateReadyBadgeTip">新版本 {0} 已下载就绪，点击打开更新窗口确认重启</sys:String>
+
+</ResourceDictionary>

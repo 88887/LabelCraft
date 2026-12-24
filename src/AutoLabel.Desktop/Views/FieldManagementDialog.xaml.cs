@@ -75,6 +75,16 @@ namespace AutoLabel.Desktop.Views
             bool initialSelectGlobal = false)
         {
             InitializeComponent();
+            AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
+            LocalizationService.AttachAutoTranslateTextBlock(HeaderTitleText);
+            LocalizationService.AttachAutoTranslateTextBlock(SelectedFieldHeaderText);
+            LocalizationService.AttachAutoTranslateTextBlock(ReferenceCountText);
+            LocalizationService.AttachAutoTranslateTextBlock(SourceTypeBadgeText);
+            LocalizationService.AttachAutoTranslateTextBlock(DateTimeSourceHintText);
+            LocalizationService.AttachAutoTranslateTextBlock(GlobalSerialProgressText);
+            LocalizationService.AttachAutoTranslateTextBlock(RuleStatusBadgeText);
+            LocalizationService.AttachAutoTranslateTextBlock(LivePreviewValueText);
+            LocalizationService.AttachAutoTranslateTextBlock(ValidationErrorText);
             _template = template;
             _runtimeState = runtimeState;
             _clock = clock ?? SystemClock.Instance;
@@ -105,7 +115,7 @@ namespace AutoLabel.Desktop.Views
 
             if (_template == null)
             {
-                Title = "全局数据源管理";
+                Title = LocalizationService.TranslateRuntimeText("全局数据源管理");
                 NoTemplateHintText.Visibility = Visibility.Visible;
                 FieldListBox.IsEnabled = false;
                 LocalTabBtn.IsEnabled = false;
@@ -113,9 +123,9 @@ namespace AutoLabel.Desktop.Views
             }
             else
             {
-                Title = string.IsNullOrWhiteSpace(_template.Name)
+                Title = LocalizationService.TranslateRuntimeText(string.IsNullOrWhiteSpace(_template.Name)
                     ? "数据源"
-                    : $"数据源 — {_template.Name}";
+                    : $"数据源 — {_template.Name}");
             }
             HeaderTitleText.Text = Title;
 
@@ -656,7 +666,7 @@ namespace AutoLabel.Desktop.Views
                 if (_template != null)
                 {
                     SwitchScopeBtn.Visibility = Visibility.Visible;
-                    SwitchScopeBtn.Content = _activeScopeIsGlobal ? "转为当前标签" : "提升为全局";
+                    SwitchScopeBtn.Content = LocalizationService.TranslateRuntimeText(_activeScopeIsGlobal ? "转为当前标签" : "提升为全局");
                 }
                 else
                 {

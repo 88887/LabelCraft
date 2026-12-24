@@ -27,6 +27,7 @@ namespace AutoLabel.Desktop.Views
             Func<FileWriteCheckResult>? onRecheckFilePermission = null)
         {
             InitializeComponent();
+            LocalizationService.AttachWindow(this);
             Summary = summary ?? throw new ArgumentNullException(nameof(summary));
             _onOpenPrinterPreferences = onOpenPrinterPreferences;
             _onRecheckFilePermission = onRecheckFilePermission;
@@ -54,19 +55,19 @@ namespace AutoLabel.Desktop.Views
             switch (card.ActionKind)
             {
                 case ValidationAlertActionKind.ShowFontGuide:
-                    card.InlineFeedbackText =
-                        "字体安装指引：请获取对应 TTF/OTF 字体文件，右键选择「为所有用户安装」（或拖入 Windows 控制面板 → 字体），安装完成后点击下方「重新校验并打印」。";
+                    card.InlineFeedbackText = LocalizationService.TranslateRuntimeText(
+                        "字体安装指引：请获取对应 TTF/OTF 字体文件，右键选择「为所有用户安装」（或拖入 Windows 控制面板 → 字体），安装完成后点击下方「重新校验并打印」。");
                     break;
 
                 case ValidationAlertActionKind.OpenPrinterPreferences:
                     if (_onOpenPrinterPreferences != null)
                     {
                         _onOpenPrinterPreferences();
-                        card.InlineFeedbackText = "已尝试打开所选打印机首选项；调整纸张尺寸并保存后，请点击「重新校验并打印」。";
+                        card.InlineFeedbackText = LocalizationService.TranslateRuntimeText("已尝试打开所选打印机首选项；调整纸张尺寸并保存后，请点击「重新校验并打印」。");
                     }
                     else
                     {
-                        card.InlineFeedbackText = "请先在主界面选择本机可用打印机，并在 Windows 打印首选项中核对纸张尺寸。";
+                        card.InlineFeedbackText = LocalizationService.TranslateRuntimeText("请先在主界面选择本机可用打印机，并在 Windows 打印首选项中核对纸张尺寸。");
                     }
                     break;
 
@@ -74,11 +75,11 @@ namespace AutoLabel.Desktop.Views
                     if (_onRecheckFilePermission != null)
                     {
                         var check = _onRecheckFilePermission();
-                        card.InlineFeedbackText = check.StatusMessage;
+                        card.InlineFeedbackText = LocalizationService.TranslateRuntimeText(check.StatusMessage);
                     }
                     else
                     {
-                        card.InlineFeedbackText = "请取消模板文件的只读属性或恢复共享目录连接后，点击「重新校验并打印」。";
+                        card.InlineFeedbackText = LocalizationService.TranslateRuntimeText("请取消模板文件的只读属性或恢复共享目录连接后，点击「重新校验并打印」。");
                     }
                     break;
 

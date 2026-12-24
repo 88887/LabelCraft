@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using AutoLabel.Core.Models;
+using AutoLabel.Desktop.Services;
 using AutoLabel.Printing.Backends;
 
 namespace AutoLabel.Desktop.Views
@@ -14,6 +15,7 @@ namespace AutoLabel.Desktop.Views
         public BarcodePrintMethodDialog(BarcodeElement element)
         {
             InitializeComponent();
+            AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
             _element = element ?? throw new ArgumentNullException(nameof(element));
             SelectedPrintMethod = element.PrintMethod;
 
@@ -48,12 +50,12 @@ namespace AutoLabel.Desktop.Views
             {
                 if (!ZplCommandGenerator.CanUseNativeBarcodeCommand(_element, out var reason))
                 {
-                    NativeFallbackNoticeText.Text = "通道说明：" + reason;
+                    NativeFallbackNoticeText.Text = LocalizationService.TranslateRuntimeText("通道说明：" + reason);
                     NativeFallbackNoticeBorder.Visibility = Visibility.Visible;
                 }
                 else
                 {
-                    NativeFallbackNoticeText.Text = "通道说明：当前条码配置在 ZPL 原生通道下可使用原生条码指令；Windows 驱动、设计与 SDK 预览仍统一使用 1bpp 光栅。";
+                    NativeFallbackNoticeText.Text = LocalizationService.TranslateRuntimeText("通道说明：当前条码配置在 ZPL 原生通道下可使用原生条码指令；Windows 驱动、设计与 SDK 预览仍统一使用 1bpp 光栅。");
                     NativeFallbackNoticeBorder.Visibility = Visibility.Visible;
                 }
             }

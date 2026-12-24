@@ -4,6 +4,7 @@ using System.Windows.Media;
 using AutoLabel.Ai.Client;
 using AutoLabel.Ai.Security;
 using AutoLabel.Core.Configuration;
+using AutoLabel.Desktop.Services;
 using AutoLabel.Core.Errors;
 
 namespace AutoLabel.Desktop.Views
@@ -25,6 +26,7 @@ namespace AutoLabel.Desktop.Views
             ISecretProtector? secretProtector = null)
         {
             InitializeComponent();
+            AutoLabel.Desktop.Services.LocalizationService.AttachWindow(this);
             _initialSettings = (currentSettings ?? new AiAssistantSettings()).Clone();
             _chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
             _secretProtector = secretProtector ?? DpapiSecretProtector.Instance;
@@ -40,11 +42,11 @@ namespace AutoLabel.Desktop.Views
 
             if (!string.IsNullOrWhiteSpace(_initialSettings.ProtectedApiKey))
             {
-                StoredKeyHintText.Text = "已加密保存密钥（留空保持不变）";
+                StoredKeyHintText.Text = LocalizationService.TranslateRuntimeText("已加密保存密钥（留空保持不变）");
             }
             else
             {
-                StoredKeyHintText.Text = "未设置密钥";
+                StoredKeyHintText.Text = LocalizationService.TranslateRuntimeText("未设置密钥");
                 StoredKeyHintText.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#64748B"));
             }
         }

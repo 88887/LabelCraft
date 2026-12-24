@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Linq;
 using AutoLabel.Core.Errors;
+using AutoLabel.Core.Localization;
 using AutoLabel.Core.Models;
 using AutoLabel.Core.Validation;
 
@@ -121,15 +122,78 @@ namespace AutoLabel.Desktop.Services
             var cards = new List<ValidationAlertCard>(safeIssues.Count);
             foreach (var issue in safeIssues)
             {
-                cards.Add(BuildCard(issue, template, printerMedia, templateFilePath));
+                var card = BuildCard(issue, template, printerMedia, templateFilePath);
+                cards.Add(LocalizeCardIfNeeded(card, issue));
             }
 
             var headerTitle = cards.Count > 0
-                ? $"打印已阻止 — 发现 {cards.Count} 项必须处理的问题"
-                : "打印已阻止 — 请检查当前打印配置";
-            var headerSubtitle = "所有问题均在提交打印队列前拦截，流水号进度未发生变化";
+                ? LocalizationService.Format("Str.Val.HeaderWithCount", cards.Count)
+                : LocalizationService.Get("Str.Val.HeaderDefault");
+            var headerSubtitle = LocalizationService.Get("Str.Val.Subtitle");
 
             return new ValidationAlertSummary(headerTitle, headerSubtitle, cards);
+        }
+
+        private static ValidationAlertCard LocalizeCardIfNeeded(ValidationAlertCard card, ValidationIssue issue)
+        {
+            var lang = CoreLocalization.CurrentLanguage;
+            if (string.Equals(lang, CoreLocalization.ChineseSimplified, StringComparison.OrdinalIgnoreCase))
+            {
+                return card;
+            }
+
+            var localizedTitle = CoreLocalization.GetErrorCodeTitle(issue.ErrorCode, lang);
+            var localizedMessage = CoreLocalization.LocalizeIssue(issue, lang);
+            var localizedAction = GetLocalizedActionButtonText(card.ActionKind, lang);
+            var localizedCategory = localizedTitle;
+
+            return new ValidationAlertCard(
+                card.ErrorCode,
+                localizedCategory,
+                localizedTitle,
+                localizedMessage,
+                card.LocationText,
+                card.ActionKind,
+                localizedAction,
+                card.ExpectedSpecText,
+                card.ActualSpecText,
+                card.TargetFieldId,
+                card.TargetFieldName,
+                card.TargetElementId,
+                card.AccentColorHex,
+                card.BadgeBackgroundHex,
+                card.BadgeForegroundHex);
+        }
+
+        private static string GetLocalizedActionButtonText(ValidationAlertActionKind actionKind, string lang)
+        {
+            if (lang == CoreLocalization.EnglishUs)
+            {
+                return actionKind switch
+                {
+                    ValidationAlertActionKind.ShowFontGuide => "Font Install Guide",
+                    ValidationAlertActionKind.OpenPrinterPreferences => "Printer Preferences",
+                    ValidationAlertActionKind.LocateInput => "Locate Input Field",
+                    ValidationAlertActionKind.LocateElement => "Locate Element",
+                    ValidationAlertActionKind.RecheckFilePermission => "Recheck Permissions",
+                    _ => string.Empty
+                };
+            }
+
+            if (lang == CoreLocalization.VietnameseVn)
+            {
+                return actionKind switch
+                {
+                    ValidationAlertActionKind.ShowFontGuide => "Hướng dẫn cài phông",
+                    ValidationAlertActionKind.OpenPrinterPreferences => "Tùy chọn máy in",
+                    ValidationAlertActionKind.LocateInput => "Định vị trường nhập",
+                    ValidationAlertActionKind.LocateElement => "Định vị phần tử",
+                    ValidationAlertActionKind.RecheckFilePermission => "Kiểm tra lại quyền",
+                    _ => string.Empty
+                };
+            }
+
+            return string.Empty;
         }
 
         public static FileWriteCheckResult CheckTemplateFileWritable(string? templateFilePath)
