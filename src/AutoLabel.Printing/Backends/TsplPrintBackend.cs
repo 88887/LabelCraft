@@ -38,6 +38,7 @@ namespace AutoLabel.Printing.Backends
             var media = _mediaBackend.QueryPrinterMedia(printerName);
             var rawInfo = _transport.QueryPrinterInfo(printerName);
             ZebraZplPrintBackend.ApplyZplMediaDpiResolution(media, rawInfo);
+            media.PrintChannel = PrintChannelKind.TsplRaw;
             return media;
         }
 

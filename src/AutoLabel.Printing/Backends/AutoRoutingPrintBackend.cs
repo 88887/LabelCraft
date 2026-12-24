@@ -61,6 +61,13 @@ namespace AutoLabel.Printing.Backends
             var profile = SafeGetProfile(printerName);
             var route = ResolveRoute(rawInfo, profile);
 
+            media.PrintChannel = route switch
+            {
+                PrintRouteTarget.ZplRaw => PrintChannelKind.ZplRaw,
+                PrintRouteTarget.TsplRaw => PrintChannelKind.TsplRaw,
+                _ => PrintChannelKind.WindowsDriver
+            };
+
             if (route == PrintRouteTarget.ZplRaw || route == PrintRouteTarget.TsplRaw)
             {
                 ZebraZplPrintBackend.ApplyZplMediaDpiResolution(media, rawInfo);

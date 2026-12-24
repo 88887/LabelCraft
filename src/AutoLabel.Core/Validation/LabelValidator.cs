@@ -7,10 +7,18 @@ using AutoLabel.Core.Models;
 
 namespace AutoLabel.Core.Validation
 {
+    public enum PrintChannelKind
+    {
+        WindowsDriver = 0,
+        ZplRaw = 1,
+        TsplRaw = 2
+    }
+
     public sealed class PrinterMediaInfo
     {
         public string PrinterName { get; set; } = string.Empty;
         public bool IsAvailable { get; set; }
+        public PrintChannelKind PrintChannel { get; set; } = PrintChannelKind.WindowsDriver;
         public int DpiX { get; set; } = 203;
         public int DpiY { get; set; } = 203;
         public bool IsHardwareDpiMeasured { get; set; }

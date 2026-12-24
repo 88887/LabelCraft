@@ -43,10 +43,10 @@ namespace AutoLabel.Desktop.Tests
                 PaperHeightMm = 53.0
             };
 
-            // Zero margins (80x50) vs 82x53 driver -> Mismatch (explicit, never auto-guessed)
+            // Zero margins (80x50) vs 82x53 GDI driver -> DriverPaperLarger (neutral info, never auto-guessed as Matched)
             var zeroMarginPage = new PageSetup { LabelWidthMm = 80, LabelHeightMm = 50, Columns = 1 };
-            var mismatch = PageSetupService.EvaluateDriverPaperMatch(zeroMarginPage, media82x53);
-            Assert.Equal(DriverPaperCheckState.PaperSizeMismatch, mismatch.State);
+            var larger = PageSetupService.EvaluateDriverPaperMatch(zeroMarginPage, media82x53);
+            Assert.Equal(DriverPaperCheckState.DriverPaperLarger, larger.State);
 
             // Explicit margins L=1, R=1, T=1.5, B=1.5 => Paper 82x53 -> Matched!
             var withMargins = new PageSetup
@@ -88,7 +88,7 @@ namespace AutoLabel.Desktop.Tests
                     queryDriverMedia: () => media82x53,
                     suppressModalDialogs: true);
 
-                Assert.Equal(DriverPaperCheckState.PaperSizeMismatch, dlg.LastDriverCheck?.State);
+                Assert.Equal(DriverPaperCheckState.DriverPaperLarger, dlg.LastDriverCheck?.State);
 
                 dlg.MarginTopBox.Text = "1.5";
                 dlg.MarginBottomBox.Text = "1.5";

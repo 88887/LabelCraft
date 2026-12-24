@@ -531,7 +531,7 @@ namespace AutoLabel.Desktop.Tests
                         PaperHeightMm = 60
                     };
                     window.RefreshPrinterStatusForTest();
-                    Assert.Contains("不一致", window.PrinterStatusTextForTest);
+                    Assert.Contains("超出驱动纸张", window.PrinterStatusTextForTest);
 
                     window.SetDesignMode(true);
                     Assert.True(window.IsDesignModeForTest);

@@ -11,7 +11,17 @@ namespace AutoLabel.Desktop.Services
         PrinterUnavailable = 1,
         PaperSizeUnavailable = 2,
         PaperSizeMismatch = 3,
-        Matched = 4
+        Matched = 4,
+        NativeDirectPrint = 5,
+        DriverPaperLarger = 6
+    }
+
+    public enum DriverPaperVisualLevel
+    {
+        Ok = 0,
+        Info = 1,
+        Warning = 2,
+        Error = 3
     }
 
     public sealed record PageSetupValidationResult(
@@ -636,6 +646,116 @@ namespace AutoLabel.Desktop.Services
             return new PageSetupValidationResult(true, clonedPage, clonedOffset, null);
         }
 
+        public static DriverPaperVisualLevel GetVisualLevel(DriverPaperCheckState state)
+        {
+            return state switch
+            {
+                DriverPaperCheckState.Matched or DriverPaperCheckState.NativeDirectPrint => DriverPaperVisualLevel.Ok,
+                DriverPaperCheckState.DriverPaperLarger => DriverPaperVisualLevel.Info,
+                DriverPaperCheckState.NoPrinterSelected or DriverPaperCheckState.PrinterUnavailable => DriverPaperVisualLevel.Error,
+                _ => DriverPaperVisualLevel.Warning
+            };
+        }
+
+        private static (string ExpectedText, string DriverText) FormatAxisPairMm(
+            double expected,
+            double driver,
+            double toleranceMm)
+        {
+            const double eps = 1e-9;
+            var actualDiff = Math.Abs(expected - driver);
+            if (actualDiff <= toleranceMm + eps)
+            {
+                return (
+                    expected.ToString("0.##", CultureInfo.InvariantCulture),
+                    driver.ToString("0.##", CultureInfo.InvariantCulture));
+            }
+
+            for (var decimals = 2; decimals <= 6; decimals++)
+            {
+                if (Math.Abs(Math.Round(expected, decimals) - Math.Round(driver, decimals)) > toleranceMm + eps)
+                {
+                    var fmt = "0." + new string('#', decimals);
+                    return (
+                        expected.ToString(fmt, CultureInfo.InvariantCulture),
+                        driver.ToString(fmt, CultureInfo.InvariantCulture));
+                }
+            }
+
+            return (
+                expected.ToString("R", CultureInfo.InvariantCulture),
+                driver.ToString("R", CultureInfo.InvariantCulture));
+        }
+
+        private static (string ExpectedDim, string DriverDim) FormatComparisonDimensionsMm(
+            double expectedW,
+            double expectedH,
+            double driverW,
+            double driverH,
+            double toleranceMm)
+        {
+            var (expW, drvW) = FormatAxisPairMm(expectedW, driverW, toleranceMm);
+            var (expH, drvH) = FormatAxisPairMm(expectedH, driverH, toleranceMm);
+            return ($"{expW}×{expH}", $"{drvW}×{drvH}");
+        }
+
+        private static string FormatDimMm(double w, double h)
+        {
+            return $"{w.ToString("0.##", CultureInfo.InvariantCulture)}×{h.ToString("0.##", CultureInfo.InvariantCulture)}";
+        }
+
+        public static (string Text, DriverPaperVisualLevel Level) FormatCompactPrinterStatus(
+            PrinterStatusInfo status,
+            PrinterMediaInfo media,
+            DriverPaperCheckResult check,
+            bool includeMatchedSuffix = false,
+            double toleranceMm = 1.0)
+        {
+            if (!media.IsAvailable)
+            {
+                return ($"⚠ 打印机不可用（{status.StatusText}），请重新选择本机打印机。", DriverPaperVisualLevel.Error);
+            }
+
+            var channelLabel = media.PrintChannel == PrintChannelKind.TsplRaw ? "TSPL" : "ZPL";
+            var dpiPart = media.DpiX > 0 ? $" ({media.DpiX} dpi)" : string.Empty;
+            var effectiveTolerance = Math.Max(0.0, toleranceMm);
+            var (expectedDim, driverDim) =
+                (check.State == DriverPaperCheckState.PaperSizeMismatch ||
+                 check.State == DriverPaperCheckState.DriverPaperLarger)
+                    ? FormatComparisonDimensionsMm(
+                        check.ExpectedTotalRowWidthMm,
+                        check.ExpectedHeightMm,
+                        media.PaperWidthMm,
+                        media.PaperHeightMm,
+                        effectiveTolerance)
+                    : (FormatDimMm(check.ExpectedTotalRowWidthMm, check.ExpectedHeightMm),
+                       FormatDimMm(media.PaperWidthMm, media.PaperHeightMm));
+
+            var text = check.State switch
+            {
+                DriverPaperCheckState.NativeDirectPrint =>
+                    $"状态：{status.StatusText} · 预计 {channelLabel} 原生直发{dpiPart} · 按模板 {expectedDim} mm 下发",
+                DriverPaperCheckState.PaperSizeUnavailable =>
+                    $"状态：{status.StatusText} · ⚠ 无法获取驱动纸张尺寸（仅提示，不阻止打印）",
+                DriverPaperCheckState.PaperSizeMismatch =>
+                    $"状态：{status.StatusText} · ⚠ 模板整排 {expectedDim} mm 超出驱动纸张 {driverDim} mm，可能裁切（仅提示，不阻止打印）",
+                DriverPaperCheckState.DriverPaperLarger =>
+                    $"状态：{status.StatusText} · 驱动纸张 {driverDim} mm 大于模板 {expectedDim} mm（可直接打印）",
+                _ => includeMatchedSuffix
+                    ? $"状态：{status.StatusText} · 驱动纸张：{driverDim} mm{dpiPart} · 已核对"
+                    : $"状态：{status.StatusText} · 驱动纸张：{driverDim} mm{dpiPart}"
+            };
+
+            var level = GetVisualLevel(check.State);
+            if (level != DriverPaperVisualLevel.Error &&
+                (status.HasError || status.IsOutOfPaper || !status.IsOnline))
+            {
+                level = DriverPaperVisualLevel.Warning;
+            }
+
+            return (text, level);
+        }
+
         public static DriverPaperCheckResult EvaluateDriverPaperMatch(
             PageSetup page,
             PrinterMediaInfo? media,
@@ -671,37 +791,79 @@ namespace AutoLabel.Desktop.Services
                     ExpectedHeightMm: expectedH);
             }
 
+            if (media.PrintChannel == PrintChannelKind.TsplRaw || media.PrintChannel == PrintChannelKind.ZplRaw)
+            {
+                var channelLabel = media.PrintChannel == PrintChannelKind.TsplRaw ? "TSPL" : "ZPL";
+                var expectedDim = FormatDimMm(expectedW, expectedH);
+                return new DriverPaperCheckResult(
+                    DriverPaperCheckState.NativeDirectPrint,
+                    CanSubmit: true,
+                    PrinterHeaderText: header,
+                    StatusText: $"预计 {channelLabel} 原生直发 · 按模板整排（{expectedDim} mm）自动下发尺寸",
+                    GuidanceText: "当前预计走热敏原生指令通道，通常无需调整驱动纸张；若提交前发生安全回退至 Windows 驱动（此时可能使用驱动纸张）或需调整浓度/速度/传感器模式，可点击「打开驱动首选项」。",
+                    ExpectedTotalRowWidthMm: expectedW,
+                    ExpectedHeightMm: expectedH);
+            }
+
             if (!media.PaperSizeAvailable || !IsFinitePositive(media.PaperWidthMm) || !IsFinitePositive(media.PaperHeightMm))
             {
+                var expectedDim = FormatDimMm(expectedW, expectedH);
                 return new DriverPaperCheckResult(
                     DriverPaperCheckState.PaperSizeUnavailable,
                     CanSubmit: true,
                     PrinterHeaderText: header,
-                    StatusText: $"无法获取驱动纸张尺寸（模板整排 {expectedW:0.#}×{expectedH:0.#} mm，仅提示，不阻止打印）",
+                    StatusText: $"无法获取驱动纸张尺寸（模板整排 {expectedDim} mm，仅提示，不阻止打印）",
                     GuidanceText: "如需按标签纸规格出纸，可点击「打开驱动首选项」调整纸张规格；当前状态不阻止直接打印。",
                     ExpectedTotalRowWidthMm: expectedW,
                     ExpectedHeightMm: expectedH);
             }
 
-            if (Math.Abs(media.PaperWidthMm - expectedW) > toleranceMm ||
-                Math.Abs(media.PaperHeightMm - expectedH) > toleranceMm)
+            var effectiveTolerance = Math.Max(0.0, toleranceMm);
+            const double eps = 1e-9;
+            var withinWidth = Math.Abs(media.PaperWidthMm - expectedW) <= effectiveTolerance + eps;
+            var withinHeight = Math.Abs(media.PaperHeightMm - expectedH) <= effectiveTolerance + eps;
+
+            if (withinWidth && withinHeight)
+            {
+                var expectedDim = FormatDimMm(expectedW, expectedH);
+                var driverDim = FormatDimMm(media.PaperWidthMm, media.PaperHeightMm);
+                return new DriverPaperCheckResult(
+                    DriverPaperCheckState.Matched,
+                    CanSubmit: true,
+                    PrinterHeaderText: header,
+                    StatusText: $"驱动纸张 {driverDim} mm 与模板整排尺寸 {expectedDim} mm 一致（容差待现场实机定标）",
+                    GuidanceText: "当前驱动纸张核对通过，打印偏移不会修改画布元素设计坐标。",
+                    ExpectedTotalRowWidthMm: expectedW,
+                    ExpectedHeightMm: expectedH);
+            }
+
+            var (expDim, drvDim) = FormatComparisonDimensionsMm(
+                expectedW,
+                expectedH,
+                media.PaperWidthMm,
+                media.PaperHeightMm,
+                effectiveTolerance);
+
+            var exceedsWidth = expectedW - media.PaperWidthMm > effectiveTolerance + eps;
+            var exceedsHeight = expectedH - media.PaperHeightMm > effectiveTolerance + eps;
+            if (exceedsWidth || exceedsHeight)
             {
                 return new DriverPaperCheckResult(
                     DriverPaperCheckState.PaperSizeMismatch,
                     CanSubmit: true,
                     PrinterHeaderText: header,
-                    StatusText: $"驱动纸张（{media.PaperWidthMm:0.#}×{media.PaperHeightMm:0.#} mm）与模板整排（{expectedW:0.#}×{expectedH:0.#} mm）不一致（仅提示，不阻止打印）",
-                    GuidanceText: "可按需点击「打开驱动首选项」调整纸张规格，或直接继续打印。",
+                    StatusText: $"模板整排（{expDim} mm）超出驱动纸张（{drvDim} mm），部分驱动可能裁切（仅提示，不阻止打印）",
+                    GuidanceText: "建议点击「打开驱动首选项」将纸张调整为不小于模板整排尺寸，或直接继续打印。",
                     ExpectedTotalRowWidthMm: expectedW,
                     ExpectedHeightMm: expectedH);
             }
 
             return new DriverPaperCheckResult(
-                DriverPaperCheckState.Matched,
+                DriverPaperCheckState.DriverPaperLarger,
                 CanSubmit: true,
                 PrinterHeaderText: header,
-                StatusText: $"驱动纸张 {media.PaperWidthMm:0.#}×{media.PaperHeightMm:0.#} mm 与模板整排尺寸 {expectedW:0.#}×{expectedH:0.#} mm 一致（容差待现场实机定标）",
-                GuidanceText: "当前驱动纸张核对通过，打印偏移不会修改画布元素设计坐标。",
+                StatusText: $"驱动纸张（{drvDim} mm）大于模板整排（{expDim} mm），可直接打印",
+                GuidanceText: "打印时将自动按模板尺寸下发；若个别驱动走纸长度异常，可点击「打开驱动首选项」调整纸张规格。",
                 ExpectedTotalRowWidthMm: expectedW,
                 ExpectedHeightMm: expectedH);
         }

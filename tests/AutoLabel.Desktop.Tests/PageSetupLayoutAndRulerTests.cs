@@ -598,10 +598,10 @@ namespace AutoLabel.Desktop.Tests
                     },
                     suppressModalDialogs: true);
 
-                // Initial load queries driver once
+                // Initial load queries driver once (82x53 GDI driver > 80x50 template -> DriverPaperLarger)
                 Assert.Equal(1, queryCount);
                 Assert.Equal(1, dlg.DriverQueryCountForTest);
-                Assert.Equal(DriverPaperCheckState.PaperSizeMismatch, dlg.LastDriverCheck?.State);
+                Assert.Equal(DriverPaperCheckState.DriverPaperLarger, dlg.LastDriverCheck?.State);
 
                 // Continuous edits, mode switches, and focus changes must NOT re-query Windows driver (0 blocking calls)
                 dlg.MarginTopBox.Text = "1.5";

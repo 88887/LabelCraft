@@ -483,7 +483,7 @@ namespace AutoLabel.Desktop.Tests
 
                     // Paper size mismatch -> non-blocking warning in status bar, print succeeds
                     win.PrinterCombo.SelectedItem = "Printer-WrongPaper";
-                    Assert.Contains("不一致", win.PrinterStatusTextForTest);
+                    Assert.Contains("超出驱动纸张", win.PrinterStatusTextForTest);
                     var rMismatch = await win.ExecutePrintAsync();
                     Assert.NotNull(rMismatch);
                     Assert.True(rMismatch!.Submitted);
