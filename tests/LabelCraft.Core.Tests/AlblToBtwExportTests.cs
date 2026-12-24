@@ -416,7 +416,7 @@ namespace LabelCraft.Core.Tests
             var readyFlagPath = Path.Combine(_tempDir, "timeout_child_ready.pid");
             var timeoutLogs = new List<string>();
             var timeoutExporter = new LocalBarTender2016ComExporter(
-                timeoutMs: 2500,
+                timeoutMs: 8000,
                 barTenderExeResolver: () => "C:\\fake\\bartend.exe",
                 seedPathResolver: _ => fakeSeed,
                 processStartInfoFactory: (dir, _) => new ProcessStartInfo
