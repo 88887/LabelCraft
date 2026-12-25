@@ -144,7 +144,7 @@ namespace LabelCraft.Rendering.Tests
                 YMm = 3,
                 WidthMm = 35,
                 HeightMm = 8,
-                FontFamily = "微软雅黑",
+                FontFamily = "Arial",
                 FontSizePt = 10,
                 IsBold = true,
                 Segments = new List<DataSegment> { DataSegment.Fixed("新文字中文测试") }
@@ -195,7 +195,7 @@ namespace LabelCraft.Rendering.Tests
                 YMm = 36,
                 WidthMm = 72,
                 HeightMm = 12,
-                FontFamily = "微软雅黑",
+                FontFamily = "Arial",
                 FontSizePt = 8,
                 Segments = new List<DataSegment> { DataSegment.Fixed("新文字122341241234412412421412") }
             });
