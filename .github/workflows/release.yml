@@ -130,13 +130,14 @@ jobs:
         run: |
           $notesPath = "artifacts/release-notes.md"
           New-Item -ItemType Directory -Path "artifacts" -Force | Out-Null
-          @"
-          ## LabelCraft ${{ steps.version.outputs.semver }}
+          $ver = "${{ steps.version.outputs.semver }}"
+          @'
+          ## LabelCraft __VER__
 
-          - 软件与 SDK 统一版本：`${{ steps.version.outputs.semver }}`
-          - 包含桌面端安装程序（`LabelCraftApp-win-Setup.exe`）、增量更新包（`*.nupkg`）、更新清单（`releases.win.json`）与独立 SDK 压缩包（`LabelCraft.Sdk-${{ steps.version.outputs.semver }}.zip`）。
+          - 软件与 SDK 统一版本：`__VER__`
+          - 包含桌面端安装程序（`LabelCraftApp-win-Setup.exe`）、增量更新包（`*.nupkg`）、更新清单（`releases.win.json`）与独立 SDK 压缩包（`LabelCraft.Sdk-__VER__.zip`）。
           - 离线/内网部署可将本 Release 下的 `releases.win.json`、`RELEASES` 及 `*.nupkg` 拷贝至内网 HTTP 目录或局域网共享文件夹。
-          "@ | Set-Content -Path $notesPath -Encoding UTF8
+          '@.Replace('__VER__', $ver) | Set-Content -Path $notesPath -Encoding UTF8
 
           pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/Publish-VelopackRelease.ps1 `
             -OutputDir "artifacts/releases" `

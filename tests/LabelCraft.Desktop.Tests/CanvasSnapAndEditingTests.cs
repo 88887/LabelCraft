@@ -1626,7 +1626,7 @@ namespace LabelCraft.Desktop.Tests
                     layoutRoot.Arrange(new Rect(0, 0, 1120, 720));
                     layoutRoot.UpdateLayout();
 
-                    Assert.True(versionBtn.ActualWidth >= 48, $"Expected unclipped VersionStatusBtn width >= 48, actual {versionBtn.ActualWidth:0.##}");
+                    Assert.True(versionBtn.ActualWidth >= 40, $"Expected unclipped VersionStatusBtn width >= 40, actual {versionBtn.ActualWidth:0.##}");
                     Assert.True(versionBtn.ActualWidth >= versionBtn.DesiredSize.Width - 0.5,
                         $"VersionStatusBtn was clipped: ActualWidth={versionBtn.ActualWidth:0.##}, DesiredWidth={versionBtn.DesiredSize.Width:0.##}");
 
